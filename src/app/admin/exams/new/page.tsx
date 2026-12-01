@@ -1,0 +1,342 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import AdminShell from "@/components/AdminShell";
+import DocxSplitEditor from "@/components/DocxSplitEditor";
+import { ArrowLeft, Plus, Trash2, Save, CheckCircle2, Upload } from "lucide-react";
+
+interface ClassroomOption {
+  id: number;
+  name: string;
+}
+
+interface QuestionDraft {
+  content: string;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+  correct_option: "A" | "B" | "C" | "D";
+}
+
+function emptyQuestion(): QuestionDraft {
+  return {
+    content: "",
+    option_a: "",
+    option_b: "",
+    option_c: "",
+    option_d: "",
+    correct_option: "A",
+  };
+}
+
+export default function NewExamPage() {
+  const router = useRouter();
+  const [mode, setMode] = useState<"docx" | "manual">("docx");
+  const [classrooms, setClassrooms] = useState<ClassroomOption[]>([]);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [classroomIds, setClassroomIds] = useState<number[]>([]);
+  const [durationMinutes, setDurationMinutes] = useState(15);
+  const [showAnswers, setShowAnswers] = useState(false);
+  const [questions, setQuestions] = useState<QuestionDraft[]>([emptyQuestion()]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch("/api/classrooms")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setClassrooms(d.classrooms || []));
+
+    if (typeof window !== "undefined" && window.location.search.includes("mode=manual")) {
+      setMode("manual");
+    }
+  }, []);
+
+  if (mode === "docx") {
+    return (
+      <DocxSplitEditor
+        classrooms={classrooms}
+        onSwitchManual={() => setMode("manual")}
+      />
+    );
+  }
+
+  function updateQuestion(idx: number, patch: Partial<QuestionDraft>) {
+    setQuestions((prev) => prev.map((q, i) => (i === idx ? { ...q, ...patch } : q)));
+  }
+
+  function addQuestion() {
+    setQuestions((prev) => [...prev, emptyQuestion()]);
+  }
+
+  function removeQuestion(idx: number) {
+    if (questions.length <= 1) return;
+    setQuestions((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+
+    const invalid = questions.findIndex(
+      (q) => !q.content.trim() || !q.option_a.trim() || !q.option_b.trim()
+    );
+    if (invalid !== -1) {
+      setError(`Câu hỏi số ${invalid + 1} cần nhập đầy đủ nội dung và ít nhất đáp án A, B.`);
+      return;
+    }
+
+    setSaving(true);
+    const res = await fetch("/api/exams", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title,
+        description,
+        classroom_ids: classroomIds,
+        duration_minutes: durationMinutes,
+        show_answers: showAnswers,
+        questions,
+      }),
+    });
+    const data = await res.json();
+    setSaving(false);
+
+    if (!res.ok) {
+      setError(data.error || "Không thể tạo đề thi.");
+      return;
+    }
+    router.push(`/admin/exams/${data.exam.id}`);
+  }
+
+  return (
+    <AdminShell title="Tạo đề thi trắc nghiệm">
+      <form onSubmit={handleSubmit} className="space-y-6 max-w-4xl">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            href="/admin/exams"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-blue-700"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Quay lại danh sách đề thi</span>
+          </Link>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMode("docx")}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 text-sm font-semibold hover:bg-blue-100 transition cursor-pointer"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Tải từ file Word (.docx)</span>
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              <span>{saving ? "Đang lưu..." : "Xuất bản đề thi"}</span>
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+            {error}
+          </div>
+        )}
+
+        {/* Exam Meta */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4">
+          <h3 className="font-bold text-slate-800 text-base">Thông tin chung</h3>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Tên đề thi *
+            </label>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="VD: Kiểm tra 15 phút Chương 2 - Toán 10"
+              className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Giao cho lớp ({classroomIds.length > 0 ? `đã chọn ${classroomIds.length}` : "Giao tự do"})
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {classrooms.map((c) => {
+                const selected = classroomIds.includes(c.id);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() =>
+                      setClassroomIds((prev) =>
+                        prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id]
+                      )
+                    }
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                      selected
+                        ? "bg-blue-600 border-blue-600 text-white"
+                        : "bg-white border-slate-200 text-slate-700 hover:border-blue-300"
+                    }`}
+                  >
+                    {c.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-4">
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Thời gian làm bài (phút)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={180}
+                value={durationMinutes}
+                onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+
+            <div className="flex items-end pb-2">
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showAnswers}
+                  onChange={(e) => setShowAnswers(e.target.checked)}
+                  className="w-4 h-4 accent-blue-600 rounded"
+                />
+                <span>Bật kết quả (HS thấy điểm &amp; đáp án)</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Hướng dẫn / Mô tả (tùy chọn)
+            </label>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Ghi chú cho học sinh trước khi vào thi..."
+              className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Questions Builder */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-slate-800">
+              Danh sách câu hỏi ({questions.length} câu · thang điểm 10)
+            </h3>
+            <button
+              type="button"
+              onClick={addQuestion}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Thêm câu hỏi</span>
+            </button>
+          </div>
+
+          {questions.map((q, idx) => (
+            <div
+              key={idx}
+              className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
+                  Câu {idx + 1}
+                </span>
+                {questions.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeQuestion(idx)}
+                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <textarea
+                rows={2}
+                required
+                value={q.content}
+                onChange={(e) => updateQuestion(idx, { content: e.target.value })}
+                placeholder={`Nhập nội dung câu hỏi ${idx + 1}...`}
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                {(["A", "B", "C", "D"] as const).map((opt) => {
+                  const key = `option_${opt.toLowerCase()}` as keyof QuestionDraft;
+                  const isCorrect = q.correct_option === opt;
+                  return (
+                    <div
+                      key={opt}
+                      className={`flex items-center gap-2 p-2 rounded-xl border transition ${
+                        isCorrect
+                          ? "border-emerald-400 bg-emerald-50/60"
+                          : "border-slate-200 bg-white"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => updateQuestion(idx, { correct_option: opt })}
+                        title="Chọn làm đáp án đúng"
+                        className={`w-8 h-8 rounded-lg font-bold text-xs flex items-center justify-center shrink-0 transition cursor-pointer ${
+                          isCorrect
+                            ? "bg-emerald-600 text-white"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        }`}
+                      >
+                        {isCorrect ? <CheckCircle2 className="w-4 h-4" /> : opt}
+                      </button>
+                      <input
+                        type="text"
+                        required={opt === "A" || opt === "B"}
+                        value={q[key]}
+                        onChange={(e) => updateQuestion(idx, { [key]: e.target.value })}
+                        placeholder={`Đáp án ${opt}`}
+                        className="flex-1 bg-transparent text-sm outline-none px-1"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Nhấn vào chữ cái A/B/C/D để đánh dấu đáp án đúng (đang chọn:{" "}
+                <strong className="text-emerald-700">{q.correct_option}</strong>).
+              </div>
+            </div>
+          ))}
+
+          <button
+            type="button"
+            onClick={addQuestion}
+            className="w-full py-3 rounded-2xl border-2 border-dashed border-slate-300 hover:border-blue-400 hover:bg-blue-50/40 text-slate-600 hover:text-blue-700 text-sm font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm câu hỏi mới</span>
+          </button>
+        </div>
+      </form>
+    </AdminShell>
+  );
+}

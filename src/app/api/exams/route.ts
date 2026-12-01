@@ -1,0 +1,150 @@
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { generateCode, getCurrentUser } from "@/lib/auth";
+
+export async function GET() {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "teacher") {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const db = getDb();
+  const exams = db
+    .prepare(
+      `SELECT e.*,
+              COALESCE(
+                (SELECT GROUP_CONCAT(cl2.name, ', ')
+                 FROM exam_classrooms ec
+                 JOIN classrooms cl2 ON cl2.id = ec.classroom_id
+                 WHERE ec.exam_id = e.id),
+                cl.name
+              ) as classroom_name,
+              (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count,
+              (SELECT COUNT(*) FROM exam_submissions s WHERE s.exam_id = e.id) as submission_count,
+              (SELECT ROUND(AVG(s.score), 2) FROM exam_submissions s WHERE s.exam_id = e.id) as avg_score
+       FROM exams e
+       LEFT JOIN classrooms cl ON cl.id = e.classroom_id
+       WHERE e.teacher_id = ?
+       ORDER BY e.id DESC`
+    )
+    .all(user.id);
+
+  return NextResponse.json({ exams });
+}
+
+interface QuestionInput {
+  part?: string;
+  question_type?: "multiple_choice" | "true_false" | "short_answer";
+  content: string;
+  option_a?: string;
+  option_b?: string;
+  option_c?: string;
+  option_d?: string;
+  correct_option: string;
+  explanation?: string;
+  points?: number;
+}
+
+export async function POST(request: Request) {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "teacher") {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await request.json();
+  const title = String(body.title || "").trim();
+  const description = String(body.description || "").trim();
+  const rawClassroomIds: number[] = Array.isArray(body.classroom_ids)
+    ? body.classroom_ids.map(Number).filter((n: number) => !Number.isNaN(n) && n > 0)
+    : body.classroom_id
+    ? [Number(body.classroom_id)].filter((n) => !Number.isNaN(n) && n > 0)
+    : [];
+  const classroomId = rawClassroomIds.length > 0 ? rawClassroomIds[0] : null;
+  const durationMinutes = Math.max(1, Number(body.duration_minutes || 15));
+  const showAnswers = body.show_answers === true ? 1 : 0;
+  const rawMarkup = String(body.raw_markup || "");
+  const assetsJson =
+    typeof body.assets === "object" && body.assets !== null
+      ? JSON.stringify(body.assets)
+      : typeof body.assets_json === "string"
+      ? body.assets_json
+      : "{}";
+  const questions: QuestionInput[] = Array.isArray(body.questions) ? body.questions : [];
+
+  if (!title) {
+    return NextResponse.json({ error: "Vui lòng nhập tiêu đề đề thi." }, { status: 400 });
+  }
+  if (questions.length === 0) {
+    return NextResponse.json({ error: "Đề thi cần ít nhất 1 câu hỏi." }, { status: 400 });
+  }
+
+  const db = getDb();
+  let shareCode = generateCode("DE", 4);
+  while (db.prepare("SELECT id FROM exams WHERE share_code = ?").get(shareCode)) {
+    shareCode = generateCode("DE", 4);
+  }
+
+  const createExamTx = db.transaction(() => {
+    const examRes = db
+      .prepare(
+        `INSERT INTO exams (teacher_id, classroom_id, title, description, duration_minutes, share_code, is_published, show_answers, raw_markup, assets_json)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+      )
+      .run(
+        user.id,
+        classroomId,
+        title,
+        description,
+        durationMinutes,
+        shareCode,
+        showAnswers,
+        rawMarkup,
+        assetsJson
+      );
+
+    const examId = Number(examRes.lastInsertRowid);
+
+    if (rawClassroomIds.length > 0) {
+      const insertEc = db.prepare(
+        "INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id) VALUES (?, ?)"
+      );
+      for (const cid of rawClassroomIds) {
+        insertEc.run(examId, cid);
+      }
+    }
+
+    const insertQ = db.prepare(
+      `INSERT INTO exam_questions (exam_id, order_index, part, question_type, content, option_a, option_b, option_c, option_d, correct_option, explanation, points)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+
+    const defaultPoint = Number((10 / questions.length).toFixed(2));
+    questions.forEach((q, idx) => {
+      const qType =
+        q.question_type === "true_false" || q.question_type === "short_answer"
+          ? q.question_type
+          : "multiple_choice";
+      const part = q.part || (qType === "true_false" ? "II" : qType === "short_answer" ? "III" : "I");
+      insertQ.run(
+        examId,
+        idx + 1,
+        part,
+        qType,
+        String(q.content || "").trim(),
+        String(q.option_a || "").trim(),
+        String(q.option_b || "").trim(),
+        String(q.option_c || "").trim(),
+        String(q.option_d || "").trim(),
+        String(q.correct_option || "").trim(),
+        String(q.explanation || "").trim(),
+        q.points ? Number(q.points) : defaultPoint
+      );
+    });
+
+    return examId;
+  });
+
+  const examId = createExamTx();
+  const exam = db.prepare("SELECT * FROM exams WHERE id = ?").get(examId);
+  return NextResponse.json({ exam }, { status: 201 });
+}

@@ -1,0 +1,273 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
+import { formatDateTime } from "@/lib/utils";
+import {
+  ClipboardList,
+  Upload,
+  CheckCircle2,
+  AlertCircle,
+  ArrowLeft,
+  Calendar,
+} from "lucide-react";
+
+interface AssignmentInfo {
+  id: number;
+  title: string;
+  description: string;
+  due_date: string;
+  share_code: string;
+  max_score: number;
+  classroom_name: string | null;
+  teacher_name: string;
+}
+
+export default function SubmitAssignmentPage() {
+  const params = useParams();
+  const code = String(params.code);
+
+  const [assignment, setAssignment] = useState<AssignmentInfo | null>(null);
+  const [notFound, setNotFound] = useState(false);
+
+  const [studentName, setStudentName] = useState("");
+  const [studentClass, setStudentClass] = useState("");
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [content, setContent] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    Promise.all([
+      fetch(`/api/assignments/code/${code}`).then(async (r) => ({
+        ok: r.ok,
+        data: await r.json(),
+      })),
+      fetch("/api/auth/me").then((r) => r.json()),
+    ]).then(([aRes, authRes]) => {
+      if (!aRes.ok) {
+        setNotFound(true);
+        return;
+      }
+      setAssignment(aRes.data.assignment);
+      if (aRes.data.assignment.classroom_name) {
+        setStudentClass(aRes.data.assignment.classroom_name);
+      }
+      if (authRes?.user?.name) {
+        setStudentName(authRes.user.name);
+        setIsLoggedIn(true);
+      }
+    });
+  }, [code]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (!studentName.trim()) {
+      setError("Vui lòng nhập họ tên học sinh.");
+      return;
+    }
+    if (!content.trim() && !file) {
+      setError("Vui lòng nhập nội dung bài làm hoặc đính kèm ảnh/tệp.");
+      return;
+    }
+
+    setSubmitting(true);
+    const formData = new FormData();
+    formData.append("student_name", studentName);
+    formData.append("student_class", studentClass);
+    formData.append("content", content);
+    if (file) {
+      formData.append("file", file);
+    }
+
+    const res = await fetch(`/api/assignments/code/${code}/submit`, {
+      method: "POST",
+      body: formData,
+    });
+    const data = await res.json();
+    setSubmitting(false);
+
+    if (!res.ok) {
+      setError(data.error || "Không thể nộp bài.");
+      return;
+    }
+    setSubmitted(true);
+  }
+
+  if (notFound) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-[#f4f6fa]">
+        <div className="bg-white rounded-2xl p-8 max-w-md w-full text-center shadow-sm border border-slate-200">
+          <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-3" />
+          <h1 className="text-lg font-bold text-slate-800">Không tìm thấy bài tập</h1>
+          <p className="text-sm text-slate-500 mt-1 mb-5">
+            Mã bài tập <strong>{code}</strong> không tồn tại.
+          </p>
+          <Link
+            href="/student"
+            className="inline-flex items-center gap-1.5 bg-blue-600 text-white text-sm font-semibold px-4 py-2 rounded-xl"
+          >
+            <ArrowLeft className="w-4 h-4" /> Quay lại
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!assignment) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f4f6fa] text-slate-500 text-sm">
+        Đang tải thông tin bài tập...
+      </div>
+    );
+  }
+
+  if (submitted) {
+    return (
+      <div className="min-h-screen bg-[#f4f6fa] flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 max-w-md w-full text-center">
+          <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4">
+            <CheckCircle2 className="w-9 h-9" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-800">Nộp bài tập thành công!</h1>
+          <p className="text-sm text-slate-500 mt-2">
+            Bài làm của <strong>{studentName}</strong> cho bài tập{" "}
+            <strong>{assignment.title}</strong> đã được gửi tới giáo viên {assignment.teacher_name}.
+          </p>
+          <div className="mt-6">
+            <Link
+              href="/student"
+              className="inline-block bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition"
+            >
+              Về trang Học sinh
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f4f6fa] py-8 px-4">
+      <div className="max-w-2xl mx-auto space-y-5">
+        <Link
+          href="/student"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-blue-700"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Về cổng Học sinh</span>
+        </Link>
+
+        {/* Prompt Card */}
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="p-6 bg-gradient-to-r from-[#1e3a8a] to-[#2563eb] text-white">
+            <div className="flex items-center gap-2 text-xs text-blue-100 mb-2">
+              <ClipboardList className="w-4 h-4" />
+              <span>TPEdu · Nộp bài tập trực tuyến</span>
+            </div>
+            <h1 className="text-xl font-bold">{assignment.title}</h1>
+            <div className="flex flex-wrap items-center gap-4 mt-3 text-xs text-blue-100">
+              <span>GV: {assignment.teacher_name}</span>
+              {assignment.classroom_name && <span>Lớp: {assignment.classroom_name}</span>}
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5" /> Hạn nộp: {formatDateTime(assignment.due_date)}
+              </span>
+            </div>
+          </div>
+
+          {assignment.description && (
+            <div className="p-6 border-b border-slate-100">
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                Đề bài / Yêu cầu
+              </div>
+              <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
+                {assignment.description}
+              </p>
+            </div>
+          )}
+
+          {/* Submission Form */}
+          <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            {error && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+                {error}
+              </div>
+            )}
+
+            {!isLoggedIn && (
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Họ và tên học sinh *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={studentName}
+                    onChange={(e) => setStudentName(e.target.value)}
+                    placeholder="Nhập họ tên của bạn"
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Lớp
+                  </label>
+                  <input
+                    type="text"
+                    value={studentClass}
+                    onChange={(e) => setStudentClass(e.target.value)}
+                    placeholder="VD: 10A1"
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Nội dung bài làm
+              </label>
+              <textarea
+                rows={6}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder="Gõ câu trả lời của bạn tại đây..."
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                Đính kèm ảnh chụp bài làm / tệp (tùy chọn, tối đa 10MB)
+              </label>
+              <label className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-300 hover:border-blue-400 rounded-xl p-4 cursor-pointer transition bg-slate-50/60">
+                <Upload className="w-4 h-4 text-blue-600" />
+                <span className="text-sm text-slate-600">
+                  {file ? `Đã chọn: ${file.name}` : "Nhấn để chọn ảnh hoặc tệp đính kèm"}
+                </span>
+                <input
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => setFile(e.target.files?.[0] || null)}
+                />
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold py-3 rounded-xl text-sm shadow-md shadow-blue-600/20 transition cursor-pointer"
+            >
+              {submitting ? "Đang nộp bài..." : "Nộp bài tập"}
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}

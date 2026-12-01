@@ -1,0 +1,267 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import AdminShell from "@/components/AdminShell";
+import { useDialog } from "@/components/DialogProvider";
+import { Users, Plus, Copy, Check, Trash2, ArrowRight, X } from "lucide-react";
+
+interface Classroom {
+  id: number;
+  name: string;
+  grade: string;
+  academic_year: string;
+  join_code: string;
+  student_count: number;
+  exam_count: number;
+  assignment_count: number;
+}
+
+export default function ClassesPage() {
+  const dialog = useDialog();
+  const [classrooms, setClassrooms] = useState<Classroom[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showModal, setShowModal] = useState(false);
+  const [name, setName] = useState("");
+  const [grade, setGrade] = useState("Khối 10");
+  const [academicYear, setAcademicYear] = useState("2026-2027");
+  const [saving, setSaving] = useState(false);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+
+  async function loadClasses() {
+    setLoading(true);
+    const res = await fetch("/api/classrooms");
+    if (res.ok) {
+      const data = await res.json();
+      setClassrooms(data.classrooms || []);
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    loadClasses();
+    if (typeof window !== "undefined" && window.location.search.includes("create=1")) {
+      setShowModal(true);
+    }
+  }, []);
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setSaving(true);
+    const res = await fetch("/api/classrooms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, grade, academic_year: academicYear }),
+    });
+    setSaving(false);
+    if (res.ok) {
+      setName("");
+      setShowModal(false);
+      loadClasses();
+    }
+  }
+
+  async function handleDelete(id: number, className: string) {
+    const ok = await dialog.confirm({
+      title: "Xóa lớp học",
+      message: `Bạn có chắc muốn xóa lớp "${className}" và toàn bộ danh sách học sinh trong lớp?`,
+      confirmText: "Xóa lớp",
+      variant: "danger",
+    });
+    if (!ok) return;
+    await fetch(`/api/classrooms/${id}`, { method: "DELETE" });
+    loadClasses();
+  }
+
+  function copyCode(id: number, code: string) {
+    navigator.clipboard.writeText(code);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1500);
+  }
+
+  return (
+    <AdminShell title="Quản lý lớp học">
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-slate-800">Danh sách lớp học</h2>
+            <p className="text-sm text-slate-500">
+              Tạo lớp, quản lý danh sách học sinh và gửi mã lớp để học sinh tự tham gia.
+            </p>
+          </div>
+          <button
+            onClick={() => setShowModal(true)}
+            className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tạo lớp mới</span>
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-44 bg-white rounded-2xl border border-slate-200 animate-pulse" />
+            ))}
+          </div>
+        ) : classrooms.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center">
+            <Users className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+            <div className="font-semibold text-slate-700">Chưa có lớp học nào</div>
+            <p className="text-sm text-slate-500 mt-1 mb-4">
+              Hãy tạo lớp học đầu tiên để bắt đầu thêm học sinh và giao bài.
+            </p>
+            <button
+              onClick={() => setShowModal(true)}
+              className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-xl cursor-pointer"
+            >
+              + Tạo lớp ngay
+            </button>
+          </div>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {classrooms.map((cl) => (
+              <div
+                key={cl.id}
+                className="bg-white rounded-2xl border border-slate-200/90 p-5 flex flex-col justify-between hover:shadow-md hover:border-blue-300 transition"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 mb-2">
+                        {cl.grade || "Lớp học"} · {cl.academic_year}
+                      </span>
+                      <h3 className="font-bold text-slate-800 text-lg leading-snug">
+                        {cl.name}
+                      </h3>
+                    </div>
+                    <button
+                      onClick={() => handleDelete(cl.id, cl.name)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                      title="Xóa lớp"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 mt-4 py-3 border-y border-slate-100 text-center">
+                    <div>
+                      <div className="text-base font-bold text-slate-800">{cl.student_count}</div>
+                      <div className="text-[11px] text-slate-500">Học sinh</div>
+                    </div>
+                    <div>
+                      <div className="text-base font-bold text-indigo-600">{cl.exam_count}</div>
+                      <div className="text-[11px] text-slate-500">Đề thi</div>
+                    </div>
+                    <div>
+                      <div className="text-base font-bold text-blue-600">{cl.assignment_count}</div>
+                      <div className="text-[11px] text-slate-500">Bài tập</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => copyCode(cl.id, cl.join_code)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
+                  >
+                    {copiedId === cl.id ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Đã copy mã</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Mã: {cl.join_code}</span>
+                      </>
+                    )}
+                  </button>
+
+                  <Link
+                    href={`/admin/classes/${cl.id}`}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800"
+                  >
+                    <span>Quản lý HS</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Create Classroom Modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="font-bold text-slate-800">Tạo lớp học mới</h3>
+              <button
+                onClick={() => setShowModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreate} className="p-6 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Tên lớp học *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="VD: 12A1 - Tiếng Anh"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Khối</label>
+                  <input
+                    type="text"
+                    value={grade}
+                    onChange={(e) => setGrade(e.target.value)}
+                    placeholder="Khối 12"
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Năm học</label>
+                  <input
+                    type="text"
+                    value={academicYear}
+                    onChange={(e) => setAcademicYear(e.target.value)}
+                    placeholder="2026-2027"
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60 cursor-pointer"
+                >
+                  {saving ? "Đang tạo..." : "Tạo lớp"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </AdminShell>
+  );
+}

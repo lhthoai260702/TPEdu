@@ -1,0 +1,420 @@
+export type QuestionType = "multiple_choice" | "true_false" | "short_answer";
+
+export interface ParsedQuestion {
+  part: "I" | "II" | "III";
+  part_title: string;
+  question_type: QuestionType;
+  number_in_part: number;
+  content: string;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+  correct_option: string; // "A"|"B"|"C"|"D" for MC; "Đ,S,S,Đ" for TF; "26" / "68,4" for short_answer
+  explanation: string;
+  points: number;
+}
+
+export interface ParsedExamOutput {
+  questions: ParsedQuestion[];
+  summary: {
+    total: number;
+    part1: number;
+    part2: number;
+    part3: number;
+  };
+}
+
+/**
+ * Strip Azota formatting tags like [!b:$text$] -> text for regex matching
+ */
+export function stripAzotaTags(input: string): string {
+  return input
+    .replace(/\[(?:![a-z]+)+:\$([\s\S]*?)\$\]/g, "$1")
+    .replace(/\[img:\$(.*?)\$\]/g, "")
+    .trim();
+}
+
+function detectPartHeader(plainLine: string): { part: "I" | "II" | "III"; type: QuestionType; title: string } | null {
+  const m = plainLine.match(/^PHẦN\s+(III|II|I)\b[.:]?\s*(.*)$/i);
+  if (!m) return null;
+  const roman = m[1].toUpperCase() as "I" | "II" | "III";
+  const rest = m[2].trim();
+  if (roman === "I") {
+    return {
+      part: "I",
+      type: "multiple_choice",
+      title: rest || "Câu trắc nghiệm nhiều phương án lựa chọn",
+    };
+  }
+  if (roman === "II") {
+    return {
+      part: "II",
+      type: "true_false",
+      title: rest || "Câu trắc nghiệm đúng sai",
+    };
+  }
+  return {
+    part: "III",
+    type: "short_answer",
+    title: rest || "Câu trắc nghiệm yêu cầu trả lời ngắn",
+  };
+}
+
+function splitMultipleChoiceOptions(rawBlock: string): {
+  stem: string;
+  options: { A: string; B: string; C: string; D: string };
+  detectedCorrect: string;
+} {
+  // Find positions of A., B., C., D. (possibly wrapped in [!b:$A.$] or preceded by newline/tab/spaces)
+  const optRegex = /(?:^|[\n\t]|\s{2,})(?:\[(?:![a-z]+)+:\$)?([A-D])\.\s*(?:\$\])?\s*/g;
+  const matches: Array<{ letter: "A" | "B" | "C" | "D"; index: number; end: number; rawMarker: string }> = [];
+  let m: RegExpExecArray | null;
+
+  while ((m = optRegex.exec(rawBlock)) !== null) {
+    const letter = m[1] as "A" | "B" | "C" | "D";
+    // Ensure monotonic order A -> B -> C -> D (avoid matching stray "A." inside stem)
+    if (matches.length === 0 && letter !== "A") continue;
+    const prev = matches[matches.length - 1];
+    if (prev && letter.charCodeAt(0) !== prev.letter.charCodeAt(0) + 1) continue;
+    matches.push({
+      letter,
+      index: m.index,
+      end: m.index + m[0].length,
+      rawMarker: m[0],
+    });
+  }
+
+  if (matches.length < 2) {
+    return {
+      stem: rawBlock.trim(),
+      options: { A: "", B: "", C: "", D: "" },
+      detectedCorrect: "",
+    };
+  }
+
+  const stem = rawBlock.slice(0, matches[0].index).trim();
+  const options: { A: string; B: string; C: string; D: string } = { A: "", B: "", C: "", D: "" };
+  let detectedCorrect = "";
+
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const next = matches[i + 1];
+    const slice = rawBlock.slice(cur.end, next ? next.index : rawBlock.length).trim();
+    options[cur.letter] = slice;
+    if (
+      !detectedCorrect &&
+      (cur.rawMarker.includes("!hl") ||
+        cur.rawMarker.includes("!u") ||
+        slice.includes("!hl"))
+    ) {
+      detectedCorrect = cur.letter;
+    }
+  }
+
+  return { stem, options, detectedCorrect };
+}
+
+function splitTrueFalseOptions(rawBlock: string): {
+  stem: string;
+  options: { A: string; B: string; C: string; D: string };
+} {
+  const lines = rawBlock.split("\n");
+  const stemLines: string[] = [];
+  const options: { A: string; B: string; C: string; D: string } = { A: "", B: "", C: "", D: "" };
+  const letterMap: Record<string, "A" | "B" | "C" | "D"> = { a: "A", b: "B", c: "C", d: "D" };
+
+  let currentOpt: "A" | "B" | "C" | "D" | null = null;
+
+  for (const line of lines) {
+    const plain = stripAzotaTags(line);
+    const m = plain.match(/^([a-d])[.)]\s*(.*)$/);
+    if (m && letterMap[m[1]]) {
+      currentOpt = letterMap[m[1]];
+      // Remove the leading a./b./c./d. marker while preserving formatting in the rest of the line
+      const cleaned = line
+        .replace(/^\s*(?:\[(?:![a-z]+)+:\$)?[a-d][.)]\s*(?:\$\])?\s*/, "")
+        .trim();
+      options[currentOpt] = cleaned;
+    } else if (currentOpt) {
+      options[currentOpt] = `${options[currentOpt]}\n${line.trim()}`.trim();
+    } else {
+      stemLines.push(line);
+    }
+  }
+
+  return { stem: stemLines.join("\n").trim(), options };
+}
+
+function parseAnswerKeySection(lines: string[]): {
+  partI: Map<number, string>;
+  partII: Map<number, string>;
+  partIII: Map<number, string>;
+} {
+  const partI = new Map<number, string>();
+  const partII = new Map<number, string>();
+  const partIII = new Map<number, string>();
+
+  let currentPart: "I" | "II" | "III" = "I";
+
+  for (const rawLine of lines) {
+    const plain = stripAzotaTags(rawLine);
+    if (!plain) continue;
+
+    const partMatch = plain.match(/^Phần\s+(III|II|I)\b/i);
+    if (partMatch) {
+      currentPart = partMatch[1].toUpperCase() as "I" | "II" | "III";
+      continue;
+    }
+
+    const qMatch = plain.match(/^Câu\s+(\d+)[.:]?\s*(.+)$/i);
+    if (!qMatch) continue;
+
+    const num = Number(qMatch[1]);
+    const ansText = qMatch[2].trim();
+
+    if (currentPart === "I") {
+      const letter = ansText.match(/^([A-D])\b/i);
+      if (letter) partI.set(num, letter[1].toUpperCase());
+    } else if (currentPart === "II") {
+      // Example: "a Đ  b S  c S  d Đ"
+      const tfMatches = [...ansText.matchAll(/([a-d])[.):\s]+([ĐDS])/gi)];
+      if (tfMatches.length > 0) {
+        const map: Record<string, string> = { a: "Đ", b: "Đ", c: "Đ", d: "Đ" };
+        for (const tm of tfMatches) {
+          const l = tm[1].toLowerCase();
+          const v = tm[2].toUpperCase() === "S" ? "S" : "Đ";
+          map[l] = v;
+        }
+        partII.set(num, `${map.a},${map.b},${map.c},${map.d}`);
+      }
+    } else if (currentPart === "III") {
+      partIII.set(num, ansText.replace(/\.$/, "").trim());
+    }
+  }
+
+  return { partI, partII, partIII };
+}
+
+function parseSolutionsSection(lines: string[]): Map<string, string> {
+  // Key: `${part}-${num}` -> explanation text
+  const map = new Map<string, string>();
+  let currentPart: "I" | "II" | "III" = "I";
+  let currentNum: number | null = null;
+  let buffer: string[] = [];
+
+  const flush = () => {
+    if (currentNum !== null && buffer.length > 0) {
+      const joined = buffer.join("\n").trim();
+      if (joined) {
+        map.set(`${currentPart}-${currentNum}`, joined);
+      }
+    }
+    buffer = [];
+  };
+
+  for (const rawLine of lines) {
+    const plain = stripAzotaTags(rawLine);
+    if ((!plain && !rawLine.includes("[img:$")) || /^-+\s*HẾT\s*-+$/i.test(plain)) continue;
+
+    const partHeader = detectPartHeader(plain);
+    if (partHeader) {
+      flush();
+      currentPart = partHeader.part;
+      currentNum = null;
+      continue;
+    }
+
+    const qMatch = plain.match(/^Câu\s+(\d+)[.:]?\s*(.*)$/i);
+    if (qMatch) {
+      flush();
+      currentNum = Number(qMatch[1]);
+      continue;
+    }
+
+    if (currentNum !== null) {
+      buffer.push(rawLine);
+    }
+  }
+  flush();
+
+  return map;
+}
+
+export function parseAzotaMarkup(markup: string): ParsedExamOutput {
+  const allLines = markup.replace(/\r\n/g, "\n").split("\n");
+
+  // Locate optional sections: "ĐÁP ÁN" table and "HƯỚNG DẪN GIẢI"
+  let answerKeyStart = -1;
+  let solutionStart = -1;
+
+  for (let i = 0; i < allLines.length; i++) {
+    const plain = stripAzotaTags(allLines[i]);
+    if (solutionStart === -1 && /^HƯỚNG DẪN GIẢI\b/i.test(plain)) {
+      solutionStart = i;
+    } else if (
+      answerKeyStart === -1 &&
+      i > 5 &&
+      (/ĐÁP ÁN ĐỀ/i.test(plain) || /^ĐÁP ÁN\s*$/i.test(plain))
+    ) {
+      answerKeyStart = i;
+    }
+  }
+
+  let examEnd = allLines.length;
+  if (answerKeyStart !== -1) examEnd = Math.min(examEnd, answerKeyStart);
+  if (solutionStart !== -1) examEnd = Math.min(examEnd, solutionStart);
+
+  const examLines = allLines.slice(0, examEnd);
+  const answerLines =
+    answerKeyStart !== -1
+      ? allLines.slice(answerKeyStart, solutionStart !== -1 ? solutionStart : allLines.length)
+      : [];
+  const solutionLines = solutionStart !== -1 ? allLines.slice(solutionStart) : [];
+
+  const answerKey = parseAnswerKeySection(answerLines);
+  const solutions = parseSolutionsSection(solutionLines);
+
+  // Parse questions from examLines
+  const questions: ParsedQuestion[] = [];
+  let currentPart: "I" | "II" | "III" = "I";
+  let currentType: QuestionType = "multiple_choice";
+  let currentPartTitle = "Câu trắc nghiệm nhiều phương án lựa chọn";
+
+  let currentQNum: number | null = null;
+  let currentQRawLines: string[] = [];
+
+  const flushQuestion = () => {
+    if (currentQNum === null || currentQRawLines.length === 0) return;
+
+    // Separate inline "Đáp án:" / "Lời giải:" if present inside a question
+    const bodyLines: string[] = [];
+    const inlineExpLines: string[] = [];
+    let inInlineExp = false;
+
+    for (const ln of currentQRawLines) {
+      const plain = stripAzotaTags(ln);
+      if (/^(Đáp án|Lời giải|Hướng dẫn giải)\s*:/i.test(plain)) {
+        inInlineExp = true;
+      }
+      if (inInlineExp) {
+        inlineExpLines.push(ln);
+      } else {
+        bodyLines.push(ln);
+      }
+    }
+
+    const rawBody = bodyLines.join("\n").trim();
+    const inlineExp = inlineExpLines.join("\n").trim();
+    const keyStr = `${currentPart}-${currentQNum}`;
+    const explanation = solutions.get(keyStr) || inlineExp;
+
+    if (currentType === "multiple_choice") {
+      const { stem, options, detectedCorrect } = splitMultipleChoiceOptions(rawBody);
+      const fromKey = answerKey.partI.get(currentQNum);
+      questions.push({
+        part: currentPart,
+        part_title: currentPartTitle,
+        question_type: "multiple_choice",
+        number_in_part: currentQNum,
+        content: stem,
+        option_a: options.A,
+        option_b: options.B,
+        option_c: options.C,
+        option_d: options.D,
+        correct_option: fromKey || detectedCorrect || "A",
+        explanation,
+        points: 0.25,
+      });
+    } else if (currentType === "true_false") {
+      const { stem, options } = splitTrueFalseOptions(rawBody);
+      const fromKey = answerKey.partII.get(currentQNum) || "Đ,Đ,Đ,Đ";
+      questions.push({
+        part: currentPart,
+        part_title: currentPartTitle,
+        question_type: "true_false",
+        number_in_part: currentQNum,
+        content: stem,
+        option_a: options.A,
+        option_b: options.B,
+        option_c: options.C,
+        option_d: options.D,
+        correct_option: fromKey,
+        explanation,
+        points: 1.0,
+      });
+    } else {
+      let fromKey = answerKey.partIII.get(currentQNum) || "";
+      if (!fromKey && inlineExp) {
+        const m = stripAzotaTags(inlineExp).match(/Đáp án\s*:\s*([^\n.]+)/i);
+        if (m) fromKey = m[1].trim();
+      }
+      questions.push({
+        part: currentPart,
+        part_title: currentPartTitle,
+        question_type: "short_answer",
+        number_in_part: currentQNum,
+        content: rawBody,
+        option_a: "",
+        option_b: "",
+        option_c: "",
+        option_d: "",
+        correct_option: fromKey,
+        explanation,
+        points: 0.25,
+      });
+    }
+
+    currentQNum = null;
+    currentQRawLines = [];
+  };
+
+  for (const rawLine of examLines) {
+    const plain = stripAzotaTags(rawLine);
+    if (!plain && !rawLine.includes("[img:$")) continue;
+    if (/^-+\s*HẾT\s*-+$/i.test(plain)) {
+      flushQuestion();
+      break;
+    }
+
+    const partHeader = detectPartHeader(plain);
+    if (partHeader) {
+      flushQuestion();
+      currentPart = partHeader.part;
+      currentType = partHeader.type;
+      currentPartTitle = partHeader.title;
+      continue;
+    }
+
+    const qMatch = plain.match(/^Câu\s+(\d+)[.:]?\s*(.*)$/i);
+    if (qMatch) {
+      flushQuestion();
+      currentQNum = Number(qMatch[1]);
+      // Strip the leading "Câu X." prefix from rawLine while preserving inline formatting tags
+      const strippedFirst = rawLine
+        .replace(/^\s*(?:\[(?:![a-z]+)+:\$)?Câu\s+\d+[.:]?\s*(?:\$\])?\s*/i, "")
+        .trim();
+      currentQRawLines = [strippedFirst];
+      continue;
+    }
+
+    if (currentQNum !== null) {
+      currentQRawLines.push(rawLine);
+    }
+  }
+  flushQuestion();
+
+  const part1 = questions.filter((q) => q.question_type === "multiple_choice").length;
+  const part2 = questions.filter((q) => q.question_type === "true_false").length;
+  const part3 = questions.filter((q) => q.question_type === "short_answer").length;
+
+  return {
+    questions,
+    summary: {
+      total: questions.length,
+      part1,
+      part2,
+      part3,
+    },
+  };
+}
