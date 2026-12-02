@@ -49,15 +49,19 @@ export async function GET() {
 
   const submissionByExamId = new Map<
     number,
-    { id: number; show_answers: boolean; score: number | null }
+    { id: number; show_answers: boolean; score: number | null; count: number }
   >();
   for (const row of examHistoryRows) {
-    if (!submissionByExamId.has(row.exam_id)) {
+    const existing = submissionByExamId.get(row.exam_id);
+    if (!existing) {
       submissionByExamId.set(row.exam_id, {
         id: row.id,
         show_answers: Boolean(row.show_answers),
         score: row.show_answers ? row.score : null,
+        count: 1,
       });
+    } else {
+      existing.count += 1;
     }
   }
 
@@ -97,7 +101,7 @@ export async function GET() {
     const placeholders = classIds.map(() => "?").join(",");
     const rawExams = db
       .prepare(
-        `SELECT DISTINCT e.id, e.title, e.description, e.duration_minutes, e.share_code, e.show_answers,
+        `SELECT DISTINCT e.id, e.title, e.description, e.duration_minutes, e.share_code, e.show_answers, e.max_attempts,
                 COALESCE(
                   (SELECT cl2.name
                    FROM exam_classrooms ec2
@@ -121,15 +125,25 @@ export async function GET() {
       duration_minutes: number;
       share_code: string;
       show_answers: number;
+      max_attempts: number;
       classroom_name: string;
       question_count: number;
     }>;
 
     exams = rawExams.map((e) => {
       const sub = submissionByExamId.get(e.id);
+      const attemptsUsed = sub?.count ?? 0;
+      const maxAttempts = Number(e.max_attempts ?? 1);
+      const isLocked = maxAttempts > 0 && attemptsUsed >= maxAttempts;
+      const remainingAttempts =
+        maxAttempts > 0 ? Math.max(0, maxAttempts - attemptsUsed) : null;
       return {
         ...e,
         show_answers: Boolean(e.show_answers),
+        max_attempts: maxAttempts,
+        attempts_used: attemptsUsed,
+        remaining_attempts: remainingAttempts,
+        is_locked: isLocked,
         completed: Boolean(sub),
         submission_id: sub?.id ?? null,
         score: sub?.score ?? null,

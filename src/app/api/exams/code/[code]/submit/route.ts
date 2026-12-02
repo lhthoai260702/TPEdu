@@ -22,7 +22,7 @@ export async function POST(
        WHERE UPPER(e.share_code) = UPPER(?)`
     )
     .get(code) as
-    | { id: number; show_answers: number; classroom_name: string | null }
+    | { id: number; show_answers: number; max_attempts: number; classroom_name: string | null }
     | undefined;
 
   if (!exam) {
@@ -38,6 +38,32 @@ export async function POST(
 
   if (!studentName) {
     return NextResponse.json({ error: "Vui lòng nhập họ tên học sinh." }, { status: 400 });
+  }
+
+  // Enforce max_attempts (0 = unlimited)
+  const maxAttempts = Number(exam.max_attempts ?? 1);
+  const existingCountRow = user
+    ? (db
+        .prepare(
+          `SELECT COUNT(*) as cnt FROM exam_submissions
+           WHERE exam_id = ? AND (student_user_id = ? OR LOWER(student_name) = LOWER(?))`
+        )
+        .get(exam.id, user.id, user.name) as { cnt: number })
+    : (db
+        .prepare(
+          `SELECT COUNT(*) as cnt FROM exam_submissions
+           WHERE exam_id = ? AND LOWER(student_name) = LOWER(?)`
+        )
+        .get(exam.id, studentName) as { cnt: number });
+  const existingAttempts = existingCountRow?.cnt ?? 0;
+
+  if (maxAttempts > 0 && existingAttempts >= maxAttempts) {
+    return NextResponse.json(
+      {
+        error: `Bạn đã hết số lần nộp bài cho phép (${existingAttempts}/${maxAttempts} lần). Đề thi đã được khóa.`,
+      },
+      { status: 403 }
+    );
   }
 
   const questions = db
@@ -140,6 +166,10 @@ export async function POST(
     );
 
   const canShowResults = Boolean(exam.show_answers);
+  const newAttemptsUsed = existingAttempts + 1;
+  const isNowLocked = maxAttempts > 0 && newAttemptsUsed >= maxAttempts;
+  const remainingAttempts =
+    maxAttempts > 0 ? Math.max(0, maxAttempts - newAttemptsUsed) : null;
 
   return NextResponse.json(
     {
@@ -151,6 +181,12 @@ export async function POST(
         duration_seconds: durationSeconds,
         correct_count: canShowResults ? correctCount : null,
         score: canShowResults ? score : null,
+      },
+      attempt_info: {
+        max_attempts: maxAttempts,
+        attempts_used: newAttemptsUsed,
+        remaining_attempts: remainingAttempts,
+        is_locked: isNowLocked,
       },
       show_answers: canShowResults,
       breakdown: canShowResults ? breakdown : [],

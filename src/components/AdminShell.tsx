@@ -8,6 +8,8 @@ import {
   ClipboardList,
   FileText,
   Users,
+  BarChart3,
+  UserCog,
   LogOut,
   GraduationCap,
   Menu,
@@ -42,6 +44,16 @@ const navItems = [
     href: "/admin/classes",
     icon: Users,
   },
+  {
+    label: "Thống kê",
+    href: "/admin/statistics",
+    icon: BarChart3,
+  },
+  {
+    label: "Thông tin cá nhân",
+    href: "/profile",
+    icon: UserCog,
+  },
 ];
 
 export default function AdminShell({
@@ -57,20 +69,26 @@ export default function AdminShell({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => r.json())
-      .then((data) => {
-        if (!data.user) {
-          router.replace("/login");
-        } else if (data.user.role === "admin") {
-          router.replace("/admin/users");
-        } else if (data.user.role !== "teacher") {
-          router.replace("/student");
-        } else {
-          setUser(data.user);
-        }
-      })
-      .catch(() => router.replace("/login"));
+    const loadMe = () => {
+      fetch("/api/auth/me")
+        .then((r) => r.json())
+        .then((data) => {
+          if (!data.user) {
+            router.replace("/login");
+          } else if (data.user.role === "admin") {
+            router.replace("/admin/users");
+          } else if (data.user.role !== "teacher") {
+            router.replace("/student");
+          } else {
+            setUser(data.user);
+          }
+        })
+        .catch(() => router.replace("/login"));
+    };
+
+    loadMe();
+    window.addEventListener("user-profile-updated", loadMe);
+    return () => window.removeEventListener("user-profile-updated", loadMe);
   }, [router]);
 
   async function handleLogout() {
@@ -197,14 +215,18 @@ export default function AdminShell({
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <Link
+            href="/profile"
+            className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-slate-100 transition"
+            title="Chỉnh sửa thông tin"
+          >
             <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center">
               {user?.name?.charAt(0)?.toUpperCase() || "G"}
             </div>
             <span className="hidden lg:inline text-sm font-medium text-slate-700">
               {user?.name}
             </span>
-          </div>
+          </Link>
         </header>
 
         <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto">{children}</main>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/utils";
 import { useDialog } from "@/components/DialogProvider";
@@ -13,6 +14,12 @@ import {
   BookOpen,
   Users,
   CheckCircle2,
+  UserCog,
+  KeyRound,
+  X,
+  Eye,
+  EyeOff,
+  AlertCircle,
 } from "lucide-react";
 
 interface UserRecord {
@@ -37,6 +44,14 @@ export default function AdminUsersPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  // Reset password modal state
+  const [pwTarget, setPwTarget] = useState<UserRecord | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [savingPw, setSavingPw] = useState(false);
+  const [pwError, setPwError] = useState("");
+  const [toastMsg, setToastMsg] = useState("");
 
   const loadUsers = useCallback(async () => {
     const res = await fetch("/api/admin/users");
@@ -105,6 +120,49 @@ export default function AdminUsersPage() {
     }
   }
 
+  function openResetPassword(u: UserRecord) {
+    setPwTarget(u);
+    setNewPassword("");
+    setShowNewPw(false);
+    setPwError("");
+  }
+
+  async function handleResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pwTarget) return;
+    setPwError("");
+
+    if (newPassword.length < 6) {
+      setPwError("Mật khẩu mới phải có tối thiểu 6 ký tự.");
+      return;
+    }
+
+    setSavingPw(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: pwTarget.id,
+          newPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPwError(data.error || "Không thể cập nhật mật khẩu.");
+      } else {
+        setPwTarget(null);
+        setNewPassword("");
+        setToastMsg(data.message || "Đã cập nhật mật khẩu thành công.");
+        setTimeout(() => setToastMsg(""), 4000);
+      }
+    } catch {
+      setPwError("Lỗi kết nối máy chủ.");
+    } finally {
+      setSavingPw(false);
+    }
+  }
+
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
@@ -131,10 +189,19 @@ export default function AdminUsersPage() {
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="text-right hidden sm:block">
-              <div className="text-sm font-semibold leading-tight">{currentUser?.name}</div>
-              <div className="text-[11px] text-blue-200">{currentUser?.email}</div>
-            </div>
+            <Link
+              href="/profile"
+              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/10 transition"
+              title="Chỉnh sửa thông tin"
+            >
+              <div className="text-right hidden sm:block">
+                <div className="text-sm font-semibold leading-tight">{currentUser?.name}</div>
+                <div className="text-[11px] text-blue-200">{currentUser?.email}</div>
+              </div>
+              <span className="p-1.5 rounded-lg bg-white/10">
+                <UserCog className="w-4 h-4" />
+              </span>
+            </Link>
             <button
               onClick={handleLogout}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium transition cursor-pointer"
@@ -147,6 +214,13 @@ export default function AdminUsersPage() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+        {toastMsg && (
+          <div className="flex items-center gap-2 text-sm font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{toastMsg}</span>
+          </div>
+        )}
+
         {/* Summary Stats */}
         <div className="grid grid-cols-3 gap-4">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center gap-3">
@@ -311,13 +385,22 @@ export default function AdminUsersPage() {
                     </td>
                     <td className="px-5 py-3 text-right">
                       {u.role !== "admin" ? (
-                        <button
-                          onClick={() => handleDeleteUser(u)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                          title="Xóa tài khoản"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            onClick={() => openResetPassword(u)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
+                            title="Cập nhật mật khẩu"
+                          >
+                            <KeyRound className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteUser(u)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                            title="Xóa tài khoản"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       ) : (
                         <span className="text-xs text-slate-300">—</span>
                       )}
@@ -329,6 +412,113 @@ export default function AdminUsersPage() {
           </div>
         </div>
       </main>
+
+      {/* Reset Password Modal */}
+      {pwTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => !savingPw && setPwTarget(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">
+                    Cập nhật mật khẩu {pwTarget.role === "teacher" ? "giáo viên" : "học sinh"}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {pwTarget.name} ({pwTarget.email})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !savingPw && setPwTarget(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleResetPassword} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="admin-user-new-password"
+                  className="block text-xs font-semibold text-slate-600 mb-1.5"
+                >
+                  Mật khẩu mới
+                </label>
+                <div className="relative">
+                  <input
+                    id="admin-user-new-password"
+                    type={showNewPw ? "text" : "password"}
+                    value={newPassword}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      if (pwError) setPwError("");
+                    }}
+                    placeholder="Nhập mật khẩu mới (tối thiểu 6 ký tự)"
+                    minLength={6}
+                    required
+                    autoFocus
+                    className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPw((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    aria-label={showNewPw ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  >
+                    {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewPassword("123456");
+                    setShowNewPw(true);
+                    if (pwError) setPwError("");
+                  }}
+                  className="mt-2 text-xs font-medium text-blue-600 hover:text-blue-700 cursor-pointer"
+                >
+                  Đặt nhanh mật khẩu mặc định (123456)
+                </button>
+              </div>
+
+              {pwError && (
+                <div className="flex items-center gap-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{pwError}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={savingPw}
+                  onClick={() => setPwTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-sm font-medium transition cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPw || newPassword.length < 6}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition cursor-pointer"
+                >
+                  {savingPw ? "Đang lưu..." : "Cập nhật mật khẩu"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

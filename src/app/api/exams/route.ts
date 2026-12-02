@@ -9,7 +9,7 @@ export async function GET() {
   }
 
   const db = getDb();
-  const exams = db
+  const rawExams = db
     .prepare(
       `SELECT e.*,
               COALESCE(
@@ -19,6 +19,9 @@ export async function GET() {
                  WHERE ec.exam_id = e.id),
                 cl.name
               ) as classroom_name,
+              (SELECT GROUP_CONCAT(ec.classroom_id, ',')
+               FROM exam_classrooms ec
+               WHERE ec.exam_id = e.id) as classroom_ids_csv,
               (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count,
               (SELECT COUNT(*) FROM exam_submissions s WHERE s.exam_id = e.id) as submission_count,
               (SELECT ROUND(AVG(s.score), 2) FROM exam_submissions s WHERE s.exam_id = e.id) as avg_score
@@ -27,9 +30,42 @@ export async function GET() {
        WHERE e.teacher_id = ?
        ORDER BY e.id DESC`
     )
+    .all(user.id) as Array<
+    Record<string, unknown> & {
+      classroom_id: number | null;
+      classroom_ids_csv: string | null;
+    }
+  >;
+
+  const exams = rawExams.map((row) => {
+    const idSet = new Set<number>();
+    if (row.classroom_ids_csv) {
+      for (const part of String(row.classroom_ids_csv).split(",")) {
+        const n = Number(part.trim());
+        if (!Number.isNaN(n) && n > 0) idSet.add(n);
+      }
+    }
+    if (idSet.size === 0 && row.classroom_id) {
+      idSet.add(Number(row.classroom_id));
+    }
+    const { classroom_ids_csv: _omit, ...rest } = row;
+    void _omit;
+    return {
+      ...rest,
+      classroom_ids: [...idSet],
+    };
+  });
+
+  const classrooms = db
+    .prepare(
+      `SELECT id, name, grade, academic_year
+       FROM classrooms
+       WHERE teacher_id = ?
+       ORDER BY LOWER(name) ASC`
+    )
     .all(user.id);
 
-  return NextResponse.json({ exams });
+  return NextResponse.json({ exams, classrooms });
 }
 
 interface QuestionInput {
@@ -62,6 +98,13 @@ export async function POST(request: Request) {
   const classroomId = rawClassroomIds.length > 0 ? rawClassroomIds[0] : null;
   const durationMinutes = Math.max(1, Number(body.duration_minutes || 15));
   const showAnswers = body.show_answers === true ? 1 : 0;
+  const shuffleQuestions = body.shuffle_questions === true ? 1 : 0;
+  const rawMaxAttempts =
+    body.max_attempts !== undefined && body.max_attempts !== null
+      ? Number(body.max_attempts)
+      : 1;
+  const maxAttempts =
+    Number.isFinite(rawMaxAttempts) && rawMaxAttempts >= 0 ? Math.floor(rawMaxAttempts) : 1;
   const rawMarkup = String(body.raw_markup || "");
   const assetsJson =
     typeof body.assets === "object" && body.assets !== null
@@ -87,8 +130,8 @@ export async function POST(request: Request) {
   const createExamTx = db.transaction(() => {
     const examRes = db
       .prepare(
-        `INSERT INTO exams (teacher_id, classroom_id, title, description, duration_minutes, share_code, is_published, show_answers, raw_markup, assets_json)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+        `INSERT INTO exams (teacher_id, classroom_id, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, max_attempts, raw_markup, assets_json)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`
       )
       .run(
         user.id,
@@ -98,6 +141,8 @@ export async function POST(request: Request) {
         durationMinutes,
         shareCode,
         showAnswers,
+        shuffleQuestions,
+        maxAttempts,
         rawMarkup,
         assetsJson
       );

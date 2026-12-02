@@ -21,6 +21,9 @@ import {
   EyeOff,
   Eye,
   X,
+  UserCog,
+  Lock,
+  RotateCcw,
 } from "lucide-react";
 
 interface UserInfo {
@@ -49,6 +52,10 @@ interface OverviewData {
     submission_id: number | null;
     show_answers: boolean;
     score: number | null;
+    max_attempts: number;
+    attempts_used: number;
+    remaining_attempts: number | null;
+    is_locked: boolean;
   }>;
   assignments: Array<{
     id: number;
@@ -206,10 +213,19 @@ export default function StudentPortalPage() {
                 Trang Giáo viên
               </Link>
             )}
-            <div className="text-right hidden sm:block">
-              <div className="text-sm font-semibold leading-tight">{user?.name}</div>
-              <div className="text-[11px] text-blue-200">{user?.email}</div>
-            </div>
+            <Link
+              href="/profile"
+              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/10 transition"
+              title="Chỉnh sửa thông tin"
+            >
+              <div className="text-right hidden sm:block">
+                <div className="text-sm font-semibold leading-tight">{user?.name}</div>
+                <div className="text-[11px] text-blue-200">{user?.email}</div>
+              </div>
+              <span className="p-1.5 rounded-lg bg-white/10">
+                <UserCog className="w-4 h-4" />
+              </span>
+            </Link>
             <button
               onClick={handleLogout}
               className="p-2 rounded-lg bg-white/10 hover:bg-white/20 transition cursor-pointer"
@@ -330,45 +346,67 @@ export default function StudentPortalPage() {
                         <span className="font-semibold text-sm text-slate-800 truncate">
                           {exam.title}
                         </span>
-                        {exam.completed && (
+                        {exam.is_locked ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 shrink-0">
+                            <Lock className="w-3 h-3" />
+                            Đã khóa
+                          </span>
+                        ) : exam.completed ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 shrink-0">
                             <CheckCircle2 className="w-3 h-3" />
-                            Đã làm
+                            {exam.max_attempts > 0
+                              ? `Đã nộp ${exam.attempts_used}/${exam.max_attempts}`
+                              : `Đã nộp ${exam.attempts_used} lần`}
                           </span>
-                        )}
+                        ) : null}
                       </div>
-                      <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
                         <span>{exam.classroom_name}</span>
                         <span className="inline-flex items-center gap-1">
                           <Clock className="w-3 h-3" /> {exam.duration_minutes} phút
                         </span>
                         <span>{exam.question_count} câu</span>
+                        <span className="text-slate-400">
+                          {exam.max_attempts > 0
+                            ? `Tối đa ${exam.max_attempts} lần nộp`
+                            : "Không giới hạn lượt"}
+                        </span>
                       </div>
                     </div>
-                    {exam.completed ? (
-                      exam.show_answers && exam.submission_id ? (
+                    <div className="shrink-0 flex items-center gap-2">
+                      {exam.completed && exam.show_answers && exam.submission_id && (
                         <button
                           onClick={() => openReview(exam.submission_id!)}
-                          className="shrink-0 inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold px-3 py-2 rounded-xl transition cursor-pointer"
+                          className="inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold px-3 py-2 rounded-xl transition cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          <span>{exam.score}đ · Xem đáp án</span>
+                          <span>{exam.score}đ</span>
                         </button>
-                      ) : (
-                        <span className="shrink-0 inline-flex items-center gap-1 bg-slate-100 text-slate-600 text-xs font-semibold px-3 py-2 rounded-xl">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Đã hoàn thành</span>
+                      )}
+                      {exam.is_locked ? (
+                        <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-500 text-xs font-semibold px-3 py-2 rounded-xl">
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Hết lượt ({exam.attempts_used}/{exam.max_attempts})</span>
                         </span>
-                      )
-                    ) : (
-                      <Link
-                        href={`/exam/${exam.share_code}`}
-                        className="shrink-0 inline-flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition"
-                      >
-                        <span>Làm bài</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </Link>
-                    )}
+                      ) : (
+                        <Link
+                          href={`/exam/${exam.share_code}`}
+                          className="inline-flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition"
+                        >
+                          {exam.completed ? (
+                            <>
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Làm lại</span>
+                            </>
+                          ) : (
+                            <>
+                              <span>Làm bài</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </>
+                          )}
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 ))
               ) : (

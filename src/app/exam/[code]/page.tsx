@@ -7,6 +7,11 @@ import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import { useDialog } from "@/components/DialogProvider";
 import { formatDuration } from "@/lib/utils";
 import {
+  prepareExamQuestions,
+  mapCanonicalAnswerToDisplay,
+  PreparedExamQuestion,
+} from "@/lib/exam-shuffle";
+import {
   Clock,
   GraduationCap,
   CheckCircle2,
@@ -15,6 +20,9 @@ import {
   AlertCircle,
   ArrowLeft,
   EyeOff,
+  Shuffle,
+  Lock,
+  RotateCcw,
 } from "lucide-react";
 
 interface ExamInfo {
@@ -24,9 +32,19 @@ interface ExamInfo {
   duration_minutes: number;
   share_code: string;
   show_answers: number;
+  shuffle_questions?: number;
+  max_attempts?: number;
+  question_count?: number;
   assets_json?: string;
   classroom_name: string | null;
   teacher_name: string;
+}
+
+interface AttemptInfo {
+  max_attempts: number;
+  attempts_used: number;
+  remaining_attempts: number | null;
+  is_locked: boolean;
 }
 
 interface ExamQuestion {
@@ -53,6 +71,7 @@ interface GradedResult {
     duration_seconds: number;
   };
   show_answers: boolean;
+  attempt_info?: AttemptInfo;
   breakdown: Array<{
     question_id: number;
     order_index: number;
@@ -74,7 +93,9 @@ export default function TakeExamPage() {
   const code = String(params.code);
 
   const [exam, setExam] = useState<ExamInfo | null>(null);
-  const [questions, setQuestions] = useState<ExamQuestion[]>([]);
+  const [rawQuestions, setRawQuestions] = useState<ExamQuestion[]>([]);
+  const [questions, setQuestions] = useState<PreparedExamQuestion<ExamQuestion>[]>([]);
+  const [attemptInfo, setAttemptInfo] = useState<AttemptInfo | null>(null);
   const [notFound, setNotFound] = useState(false);
 
   const [studentName, setStudentName] = useState("");
@@ -108,7 +129,14 @@ export default function TakeExamPage() {
         return;
       }
       setExam(examRes.data.exam);
-      setQuestions(examRes.data.questions || []);
+      const fetchedQuestions: ExamQuestion[] = examRes.data.questions || [];
+      setRawQuestions(fetchedQuestions);
+      setQuestions(
+        prepareExamQuestions(fetchedQuestions, Boolean(examRes.data.exam.shuffle_questions))
+      );
+      if (examRes.data.attempt_info) {
+        setAttemptInfo(examRes.data.attempt_info);
+      }
       setSecondsLeft((examRes.data.exam.duration_minutes || 15) * 60);
       if (examRes.data.exam.classroom_name) {
         setStudentClass(examRes.data.exam.classroom_name);
@@ -140,6 +168,9 @@ export default function TakeExamPage() {
     setSubmitting(false);
     if (res.ok) {
       setResult(data);
+      if (data.attempt_info) {
+        setAttemptInfo(data.attempt_info);
+      }
     } else {
       hasSubmittedRef.current = false;
       await dialog.alert({
@@ -167,7 +198,18 @@ export default function TakeExamPage() {
 
   function handleStart(e: React.FormEvent) {
     e.preventDefault();
-    if (!studentName.trim()) return;
+    if (!studentName.trim() || attemptInfo?.is_locked) return;
+    startTimeRef.current = Date.now();
+    setStarted(true);
+  }
+
+  function handleRetake() {
+    if (!exam || attemptInfo?.is_locked) return;
+    hasSubmittedRef.current = false;
+    setAnswers({});
+    setResult(null);
+    setQuestions(prepareExamQuestions(rawQuestions, Boolean(exam.shuffle_questions)));
+    setSecondsLeft((exam.duration_minutes || 15) * 60);
     startTimeRef.current = Date.now();
     setStarted(true);
   }
@@ -274,7 +316,22 @@ export default function TakeExamPage() {
               </div>
             )}
 
-            <div className="mt-6 flex justify-center gap-3">
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              {result.attempt_info && !result.attempt_info.is_locked && rawQuestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRetake}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-sm font-semibold transition cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>
+                    Làm lại
+                    {result.attempt_info.remaining_attempts !== null
+                      ? ` (còn ${result.attempt_info.remaining_attempts} lượt)`
+                      : ""}
+                  </span>
+                </button>
+              )}
               <Link
                 href="/student"
                 className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition"
@@ -282,61 +339,103 @@ export default function TakeExamPage() {
                 Về trang Học sinh
               </Link>
             </div>
+            {result.attempt_info && (
+              <div className="mt-3 text-xs text-slate-500">
+                {result.attempt_info.max_attempts > 0 ? (
+                  result.attempt_info.is_locked ? (
+                    <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                      <Lock className="w-3.5 h-3.5" />
+                      Đã sử dụng hết {result.attempt_info.attempts_used}/
+                      {result.attempt_info.max_attempts} lần nộp cho phép.
+                    </span>
+                  ) : (
+                    <span>
+                      Đã nộp {result.attempt_info.attempts_used}/{result.attempt_info.max_attempts}{" "}
+                      lần
+                    </span>
+                  )
+                ) : (
+                  <span>Đã nộp {result.attempt_info.attempts_used} lần (không giới hạn lượt)</span>
+                )}
+              </div>
+            )}
           </div>
 
           {result.show_answers && (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
               <h2 className="font-bold text-slate-800">Chi tiết bài làm &amp; Hướng dẫn giải</h2>
               <div className="space-y-3">
-                {result.breakdown.map((item) => (
-                  <div
-                    key={item.question_id}
-                    className={`p-4 rounded-xl border ${
-                      item.is_correct
-                        ? "border-emerald-200 bg-emerald-50/40"
-                        : item.earned_points > 0
-                        ? "border-amber-200 bg-amber-50/40"
-                        : "border-red-200 bg-red-50/40"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="text-sm font-semibold text-slate-800">
-                        <span className="text-blue-700 mr-1.5">
-                          Câu {item.order_index} (Phần {item.part}):
-                        </span>
-                        <AzotaRichText text={item.content} assets={assets} />
+                {(() => {
+                  const qById = new Map(questions.map((q) => [q.id, q]));
+                  const orderedBreakdown = [...result.breakdown].sort((a, b) => {
+                    const da = qById.get(a.question_id)?.display_index ?? a.order_index;
+                    const db = qById.get(b.question_id)?.display_index ?? b.order_index;
+                    return da - db;
+                  });
+                  return orderedBreakdown.map((item) => {
+                    const pq = qById.get(item.question_id);
+                    const displayNum = pq?.display_index ?? item.order_index;
+                    const displaySelected = pq
+                      ? mapCanonicalAnswerToDisplay(pq, item.selected)
+                      : item.selected;
+                    const displayCorrect =
+                      pq && item.correct_option
+                        ? mapCanonicalAnswerToDisplay(pq, item.correct_option)
+                        : item.correct_option;
+
+                    return (
+                      <div
+                        key={item.question_id}
+                        className={`p-4 rounded-xl border ${
+                          item.is_correct
+                            ? "border-emerald-200 bg-emerald-50/40"
+                            : item.earned_points > 0
+                            ? "border-amber-200 bg-amber-50/40"
+                            : "border-red-200 bg-red-50/40"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-sm font-semibold text-slate-800">
+                            <span className="text-blue-700 mr-1.5">
+                              Câu {displayNum} (Phần {item.part}):
+                            </span>
+                            <AzotaRichText text={item.content} assets={assets} />
+                          </div>
+                          {item.is_correct ? (
+                            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                          ) : (
+                            <XCircle className="w-5 h-5 text-red-500 shrink-0" />
+                          )}
+                        </div>
+                        <div className="mt-2 text-xs flex flex-wrap gap-4">
+                          <span>
+                            Bạn trả lời:{" "}
+                            <strong
+                              className={item.is_correct ? "text-emerald-700" : "text-red-600"}
+                            >
+                              {displaySelected || "Bỏ trống"}
+                            </strong>
+                          </span>
+                          {displayCorrect && (
+                            <span>
+                              Đáp án đúng:{" "}
+                              <strong className="text-emerald-700">{displayCorrect}</strong>
+                            </span>
+                          )}
+                          <span className="text-slate-500">
+                            (+{item.earned_points}/{item.max_points}đ)
+                          </span>
+                        </div>
+                        {item.explanation && (
+                          <div className="mt-3 pt-2 border-t border-slate-200/70 text-xs text-slate-600">
+                            <div className="font-bold text-amber-700 mb-1">Hướng dẫn giải:</div>
+                            <AzotaRichText text={item.explanation} assets={assets} />
+                          </div>
+                        )}
                       </div>
-                      {item.is_correct ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                      ) : (
-                        <XCircle className="w-5 h-5 text-red-500 shrink-0" />
-                      )}
-                    </div>
-                    <div className="mt-2 text-xs flex flex-wrap gap-4">
-                      <span>
-                        Bạn trả lời:{" "}
-                        <strong className={item.is_correct ? "text-emerald-700" : "text-red-600"}>
-                          {item.selected || "Bỏ trống"}
-                        </strong>
-                      </span>
-                      {item.correct_option && (
-                        <span>
-                          Đáp án đúng:{" "}
-                          <strong className="text-emerald-700">{item.correct_option}</strong>
-                        </span>
-                      )}
-                      <span className="text-slate-500">
-                        (+{item.earned_points}/{item.max_points}đ)
-                      </span>
-                    </div>
-                    {item.explanation && (
-                      <div className="mt-3 pt-2 border-t border-slate-200/70 text-xs text-slate-600">
-                        <div className="font-bold text-amber-700 mb-1">Hướng dẫn giải:</div>
-                        <AzotaRichText text={item.explanation} assets={assets} />
-                      </div>
-                    )}
-                  </div>
-                ))}
+                    );
+                  });
+                })()}
               </div>
             </div>
           )}
@@ -364,15 +463,57 @@ export default function TakeExamPage() {
                 ⏱ Thời gian: <strong>{exam.duration_minutes} phút</strong>
               </span>
               <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200">
-                📝 Số câu: <strong>{questions.length} câu</strong>
+                📝 Số câu: <strong>{exam.question_count ?? questions.length} câu</strong>
               </span>
               <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200">
                 👩‍🏫 GV: <strong>{exam.teacher_name}</strong>
               </span>
+              {attemptInfo && (
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200">
+                  🔁 Lượt nộp:{" "}
+                  <strong>
+                    {attemptInfo.max_attempts > 0
+                      ? `${attemptInfo.attempts_used}/${attemptInfo.max_attempts} lần`
+                      : "Không giới hạn"}
+                  </strong>
+                </span>
+              )}
+              {Boolean(exam.shuffle_questions) && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold">
+                  <Shuffle className="w-3.5 h-3.5" />
+                  <span>Trộn câu hỏi &amp; đáp án</span>
+                </span>
+              )}
             </div>
           </div>
 
-          <form onSubmit={handleStart} className="p-6 space-y-4">
+          {attemptInfo?.is_locked ? (
+            <div className="p-6 text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center mx-auto">
+                <Lock className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="font-bold text-slate-900 text-base">
+                  Đề thi đã bị khóa với tài khoản của bạn
+                </h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  Bạn đã nộp bài đủ{" "}
+                  <strong>
+                    {attemptInfo.attempts_used}/{attemptInfo.max_attempts} lần
+                  </strong>{" "}
+                  cho phép.
+                </p>
+              </div>
+              <Link
+                href="/student"
+                className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Về trang Học sinh</span>
+              </Link>
+            </div>
+          ) : (
+            <form onSubmit={handleStart} className="p-6 space-y-4">
             {isLoggedIn ? (
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between text-sm">
                 <div>
@@ -421,6 +562,7 @@ export default function TakeExamPage() {
               Bắt đầu làm bài
             </button>
           </form>
+          )}
         </div>
       </div>
     );
@@ -486,12 +628,12 @@ export default function TakeExamPage() {
             return (
               <div
                 key={q.id}
-                id={`q-${q.order_index}`}
+                id={`q-${q.display_index}`}
                 className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 scroll-mt-20"
               >
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <span className="text-xs font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700">
-                    Câu {q.order_index} · Phần {q.part || "I"}
+                    Câu {q.display_index} · Phần {q.part || "I"}
                   </span>
                   <span className="text-[11px] text-slate-400 font-medium">
                     {qType === "true_false"
@@ -508,16 +650,17 @@ export default function TakeExamPage() {
 
                 {qType === "multiple_choice" && (
                   <div className="grid sm:grid-cols-2 gap-3">
-                    {(["A", "B", "C", "D"] as const).map((opt) => {
-                      const text = q[`option_${opt.toLowerCase()}` as keyof ExamQuestion] as string;
-                      if (!text) return null;
-                      const active = chosen === opt;
+                    {q.display_options.map((opt) => {
+                      const active = chosen === opt.originalKey;
                       return (
                         <button
-                          key={opt}
+                          key={opt.displayKey}
                           type="button"
                           onClick={() =>
-                            setAnswers((prev) => ({ ...prev, [String(q.id)]: opt }))
+                            setAnswers((prev) => ({
+                              ...prev,
+                              [String(q.id)]: opt.originalKey,
+                            }))
                           }
                           className={`text-left p-3.5 rounded-xl border transition flex items-start gap-3 cursor-pointer ${
                             active
@@ -530,10 +673,10 @@ export default function TakeExamPage() {
                               active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600"
                             }`}
                           >
-                            {opt}
+                            {opt.displayKey}
                           </span>
                           <span className="text-sm pt-0.5">
-                            <AzotaRichText text={text} assets={assets} />
+                            <AzotaRichText text={opt.text} assets={assets} />
                           </span>
                         </button>
                       );
@@ -543,25 +686,22 @@ export default function TakeExamPage() {
 
                 {qType === "true_false" && (
                   <div className="space-y-2.5">
-                    {(["A", "B", "C", "D"] as const).map((opt, subIdx) => {
-                      const text = q[`option_${opt.toLowerCase()}` as keyof ExamQuestion] as string;
-                      if (!text) return null;
+                    {q.display_tf_options.map((opt) => {
                       const tfParts = chosen.split(",");
-                      const curVal = tfParts[subIdx] || "";
-                      const subLabel = ["a)", "b)", "c)", "d)"][subIdx];
+                      const curVal = tfParts[opt.originalIdx] || "";
                       return (
                         <div
-                          key={opt}
+                          key={opt.displayIdx}
                           className="p-3 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                         >
                           <div className="text-sm text-slate-800 flex-1">
-                            <strong className="text-blue-700 mr-1.5">{subLabel}</strong>
-                            <AzotaRichText text={text} assets={assets} />
+                            <strong className="text-blue-700 mr-1.5">{opt.label}</strong>
+                            <AzotaRichText text={opt.text} assets={assets} />
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              onClick={() => setTfAnswer(q.id, subIdx, "Đ")}
+                              onClick={() => setTfAnswer(q.id, opt.originalIdx, "Đ")}
                               className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
                                 curVal === "Đ"
                                   ? "bg-emerald-600 border-emerald-600 text-white"
@@ -572,7 +712,7 @@ export default function TakeExamPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setTfAnswer(q.id, subIdx, "S")}
+                              onClick={() => setTfAnswer(q.id, opt.originalIdx, "S")}
                               className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
                                 curVal === "S"
                                   ? "bg-rose-600 border-rose-600 text-white"
@@ -623,14 +763,14 @@ export default function TakeExamPage() {
                 return (
                   <a
                     key={q.id}
-                    href={`#q-${q.order_index}`}
+                    href={`#q-${q.display_index}`}
                     className={`h-9 rounded-lg text-xs font-bold flex items-center justify-center border transition ${
                       done
                         ? "bg-blue-600 border-blue-600 text-white"
                         : "bg-slate-50 border-slate-200 text-slate-600 hover:border-blue-400"
                     }`}
                   >
-                    {q.order_index}
+                    {q.display_index}
                   </a>
                 );
               })}

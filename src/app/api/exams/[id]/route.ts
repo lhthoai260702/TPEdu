@@ -76,9 +76,18 @@ export async function PATCH(
   const db = getDb();
 
   const existing = db
-    .prepare("SELECT id, show_answers, classroom_id, duration_minutes FROM exams WHERE id = ? AND teacher_id = ?")
+    .prepare(
+      "SELECT id, show_answers, shuffle_questions, max_attempts, classroom_id, duration_minutes FROM exams WHERE id = ? AND teacher_id = ?"
+    )
     .get(examId, user.id) as
-    | { id: number; show_answers: number; classroom_id: number | null; duration_minutes: number }
+    | {
+        id: number;
+        show_answers: number;
+        shuffle_questions: number;
+        max_attempts: number;
+        classroom_id: number | null;
+        duration_minutes: number;
+      }
     | undefined;
 
   if (!existing) {
@@ -87,6 +96,18 @@ export async function PATCH(
 
   const showAnswers =
     body.show_answers !== undefined ? (body.show_answers ? 1 : 0) : existing.show_answers;
+  const shuffleQuestions =
+    body.shuffle_questions !== undefined
+      ? body.shuffle_questions
+        ? 1
+        : 0
+      : existing.shuffle_questions;
+  const maxAttempts =
+    body.max_attempts !== undefined &&
+    Number.isFinite(Number(body.max_attempts)) &&
+    Number(body.max_attempts) >= 0
+      ? Math.floor(Number(body.max_attempts))
+      : existing.max_attempts;
   const durationMinutes =
     body.duration_minutes !== undefined
       ? Math.max(1, Number(body.duration_minutes))
@@ -118,8 +139,8 @@ export async function PATCH(
     }
 
     db.prepare(
-      "UPDATE exams SET show_answers = ?, classroom_id = ?, duration_minutes = ? WHERE id = ?"
-    ).run(showAnswers, classroomId, durationMinutes, examId);
+      "UPDATE exams SET show_answers = ?, shuffle_questions = ?, max_attempts = ?, classroom_id = ?, duration_minutes = ? WHERE id = ?"
+    ).run(showAnswers, shuffleQuestions, maxAttempts, classroomId, durationMinutes, examId);
   });
 
   updateTx();

@@ -41,6 +41,8 @@ export default function NewExamPage() {
   const [classroomIds, setClassroomIds] = useState<number[]>([]);
   const [durationMinutes, setDurationMinutes] = useState(15);
   const [showAnswers, setShowAnswers] = useState(false);
+  const [shuffleQuestions, setShuffleQuestions] = useState(false);
+  const [maxAttempts, setMaxAttempts] = useState(1);
   const [questions, setQuestions] = useState<QuestionDraft[]>([emptyQuestion()]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -99,6 +101,8 @@ export default function NewExamPage() {
         classroom_ids: classroomIds,
         duration_minutes: durationMinutes,
         show_answers: showAnswers,
+        shuffle_questions: shuffleQuestions,
+        max_attempts: maxAttempts,
         questions,
       }),
     });
@@ -195,8 +199,7 @@ export default function NewExamPage() {
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-4">
-
+          <div className="grid sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
                 Thời gian làm bài (phút)
@@ -211,7 +214,23 @@ export default function NewExamPage() {
               />
             </div>
 
-            <div className="flex items-end pb-2">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Số lần nộp (0 = không giới hạn)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={99}
+                value={maxAttempts}
+                onChange={(e) =>
+                  setMaxAttempts(Math.max(0, Math.floor(Number(e.target.value) || 0)))
+                }
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col justify-end gap-2 pb-1">
               <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -220,6 +239,15 @@ export default function NewExamPage() {
                   className="w-4 h-4 accent-blue-600 rounded"
                 />
                 <span>Bật kết quả (HS thấy điểm &amp; đáp án)</span>
+              </label>
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={shuffleQuestions}
+                  onChange={(e) => setShuffleQuestions(e.target.checked)}
+                  className="w-4 h-4 accent-indigo-600 rounded"
+                />
+                <span>Trộn câu hỏi &amp; đáp án trong từng phần</span>
               </label>
             </div>
           </div>

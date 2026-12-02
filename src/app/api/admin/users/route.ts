@@ -54,6 +54,56 @@ export async function POST(request: Request) {
   return NextResponse.json({ user: created }, { status: 201 });
 }
 
+export async function PATCH(request: Request) {
+  const currentUser = await getCurrentUser();
+  if (!currentUser || currentUser.role !== "admin") {
+    return NextResponse.json(
+      { error: "Chỉ quản trị viên mới có quyền cập nhật mật khẩu." },
+      { status: 403 }
+    );
+  }
+
+  const body = await request.json();
+  const targetId = Number(body.userId);
+  const newPassword = String(body.newPassword || "");
+
+  if (!targetId) {
+    return NextResponse.json({ error: "Thiếu thông tin tài khoản." }, { status: 400 });
+  }
+
+  if (newPassword.length < 6) {
+    return NextResponse.json(
+      { error: "Mật khẩu mới phải có tối thiểu 6 ký tự." },
+      { status: 400 }
+    );
+  }
+
+  const db = getDb();
+  const targetUser = db
+    .prepare("SELECT id, name, role FROM users WHERE id = ?")
+    .get(targetId) as { id: number; name: string; role: string } | undefined;
+
+  if (!targetUser) {
+    return NextResponse.json({ error: "Không tìm thấy tài khoản." }, { status: 404 });
+  }
+
+  if (targetUser.role === "admin") {
+    return NextResponse.json(
+      { error: "Chỉ có thể cập nhật mật khẩu cho tài khoản giáo viên và học sinh." },
+      { status: 403 }
+    );
+  }
+
+  const passwordHash = bcrypt.hashSync(newPassword, 10);
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, targetUser.id);
+
+  const roleLabel = targetUser.role === "teacher" ? "giáo viên" : "học sinh";
+  return NextResponse.json({
+    ok: true,
+    message: `Đã cập nhật mật khẩu mới cho ${roleLabel} ${targetUser.name}.`,
+  });
+}
+
 export async function DELETE(request: Request) {
   const currentUser = await getCurrentUser();
   if (!currentUser || currentUser.role !== "admin") {

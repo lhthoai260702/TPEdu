@@ -1,0 +1,330 @@
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
+
+function normalizeShortAnswer(val: string): string {
+  return val.trim().toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
+}
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "teacher") {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  const examId = Number(id);
+  const url = new URL(request.url);
+  const classroomIdParam = url.searchParams.get("classroomId");
+  const classroomId = classroomIdParam ? Number(classroomIdParam) : null;
+
+  const db = getDb();
+
+  const exam = db
+    .prepare(
+      `SELECT id, title, share_code, duration_minutes, assets_json
+       FROM exams
+       WHERE id = ? AND teacher_id = ?`
+    )
+    .get(examId, user.id) as
+    | {
+        id: number;
+        title: string;
+        share_code: string;
+        duration_minutes: number;
+        assets_json: string;
+      }
+    | undefined;
+
+  if (!exam) {
+    return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
+  }
+
+  let classroom: { id: number; name: string } | null = null;
+  if (classroomId) {
+    const cl = db
+      .prepare("SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?")
+      .get(classroomId, user.id) as { id: number; name: string } | undefined;
+    if (cl) classroom = cl;
+  }
+
+  const questions = db
+    .prepare(
+      `SELECT id, order_index, part, question_type, content, option_a, option_b, option_c, option_d, correct_option, points
+       FROM exam_questions
+       WHERE exam_id = ?
+       ORDER BY order_index ASC`
+    )
+    .all(examId) as Array<{
+    id: number;
+    order_index: number;
+    part: string;
+    question_type: "multiple_choice" | "true_false" | "short_answer";
+    content: string;
+    option_a: string;
+    option_b: string;
+    option_c: string;
+    option_d: string;
+    correct_option: string;
+    points: number;
+  }>;
+
+  const submissions = (
+    classroom
+      ? db
+          .prepare(
+            `SELECT id, student_user_id, student_name, score, answers_json, duration_seconds
+             FROM exam_submissions
+             WHERE exam_id = ?
+               AND (
+                 LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))
+                 OR student_user_id IN (
+                   SELECT s.user_id FROM students s WHERE s.classroom_id = ? AND s.user_id IS NOT NULL
+                 )
+               )
+             ORDER BY id ASC`
+          )
+          .all(examId, classroom.name, classroom.id)
+      : db
+          .prepare(
+            `SELECT id, student_user_id, student_name, score, answers_json, duration_seconds
+             FROM exam_submissions
+             WHERE exam_id = ?
+             ORDER BY id ASC`
+          )
+          .all(examId)
+  ) as Array<{
+    id: number;
+    student_user_id: number | null;
+    student_name: string;
+    score: number;
+    answers_json: string;
+    duration_seconds: number;
+  }>;
+
+  // Assign chronological attempt_number per student
+  const attemptCounter = new Map<string, number>();
+  const enrichedSubmissions = submissions.map((s) => {
+    const sKey = s.student_user_id
+      ? `u:${s.student_user_id}`
+      : `n:${(s.student_name || "").trim().toLowerCase()}`;
+    const attemptNumber = (attemptCounter.get(sKey) ?? 0) + 1;
+    attemptCounter.set(sKey, attemptNumber);
+
+    let answersMap: Record<string, string> = {};
+    try {
+      const obj = JSON.parse(s.answers_json || "{}");
+      if (obj && typeof obj === "object") answersMap = obj as Record<string, string>;
+    } catch {
+      answersMap = {};
+    }
+
+    return {
+      ...s,
+      attempt_number: attemptNumber,
+      answersMap,
+    };
+  });
+
+  const uniqueStudents = new Set(
+    submissions.map((s) =>
+      s.student_user_id
+        ? `u:${s.student_user_id}`
+        : `n:${(s.student_name || "").trim().toLowerCase()}`
+    )
+  ).size;
+
+  const totalSubmissions = submissions.length;
+  const avgScore =
+    totalSubmissions > 0
+      ? Math.round((submissions.reduce((sum, s) => sum + s.score, 0) / totalSubmissions) * 100) /
+        100
+      : null;
+  const maxScore = totalSubmissions > 0 ? Math.max(...submissions.map((s) => s.score)) : null;
+  const minScore = totalSubmissions > 0 ? Math.min(...submissions.map((s) => s.score)) : null;
+
+  const scoreDistribution = {
+    excellent: submissions.filter((s) => s.score >= 8).length,
+    good: submissions.filter((s) => s.score >= 6.5 && s.score < 8).length,
+    average: submissions.filter((s) => s.score >= 5 && s.score < 6.5).length,
+    weak: submissions.filter((s) => s.score < 5).length,
+  };
+
+  const questionStats = questions.map((q) => {
+    const qType = q.question_type || "multiple_choice";
+    let correctCount = 0;
+    let wrongCount = 0;
+    let blankCount = 0;
+    const optionCounts: Record<string, number> = { A: 0, B: 0, C: 0, D: 0 };
+    const wrongStudents: Array<{
+      submission_id: number;
+      student_name: string;
+      attempt_number: number;
+      selected: string;
+      is_blank: boolean;
+    }> = [];
+    const correctStudents: Array<{
+      submission_id: number;
+      student_name: string;
+      attempt_number: number;
+      selected: string;
+    }> = [];
+
+    for (const sub of enrichedSubmissions) {
+      const raw = String(sub.answersMap[String(q.id)] || "").trim();
+
+      if (!raw || (qType === "true_false" && raw.replace(/,/g, "").trim() === "")) {
+        blankCount++;
+        wrongStudents.push({
+          submission_id: sub.id,
+          student_name: sub.student_name,
+          attempt_number: sub.attempt_number,
+          selected: "",
+          is_blank: true,
+        });
+        continue;
+      }
+
+      if (qType === "multiple_choice") {
+        const chosen = raw.toUpperCase();
+        if (chosen in optionCounts) {
+          optionCounts[chosen] += 1;
+        }
+        if (chosen === q.correct_option.trim().toUpperCase()) {
+          correctCount++;
+          correctStudents.push({
+            submission_id: sub.id,
+            student_name: sub.student_name,
+            attempt_number: sub.attempt_number,
+            selected: chosen,
+          });
+        } else {
+          wrongCount++;
+          wrongStudents.push({
+            submission_id: sub.id,
+            student_name: sub.student_name,
+            attempt_number: sub.attempt_number,
+            selected: chosen,
+            is_blank: false,
+          });
+        }
+      } else if (qType === "true_false") {
+        const expected = q.correct_option.split(",").map((s) => s.trim().toUpperCase());
+        const student = raw.split(",").map((s) => s.trim().toUpperCase());
+        let matched = 0;
+        for (let i = 0; i < 4; i++) {
+          if (student[i] && expected[i] && student[i] === expected[i]) {
+            matched++;
+          }
+        }
+        if (matched === 4) {
+          correctCount++;
+          correctStudents.push({
+            submission_id: sub.id,
+            student_name: sub.student_name,
+            attempt_number: sub.attempt_number,
+            selected: raw,
+          });
+        } else {
+          wrongCount++;
+          wrongStudents.push({
+            submission_id: sub.id,
+            student_name: sub.student_name,
+            attempt_number: sub.attempt_number,
+            selected: raw,
+            is_blank: false,
+          });
+        }
+      } else if (qType === "short_answer") {
+        if (normalizeShortAnswer(raw) === normalizeShortAnswer(q.correct_option)) {
+          correctCount++;
+          correctStudents.push({
+            submission_id: sub.id,
+            student_name: sub.student_name,
+            attempt_number: sub.attempt_number,
+            selected: raw,
+          });
+        } else {
+          wrongCount++;
+          wrongStudents.push({
+            submission_id: sub.id,
+            student_name: sub.student_name,
+            attempt_number: sub.attempt_number,
+            selected: raw,
+            is_blank: false,
+          });
+        }
+      }
+    }
+
+    const totalWrongOrBlank = wrongCount + blankCount;
+    const correctRate =
+      totalSubmissions > 0 ? Math.round((correctCount / totalSubmissions) * 1000) / 10 : 0;
+    const wrongRate =
+      totalSubmissions > 0 ? Math.round((totalWrongOrBlank / totalSubmissions) * 1000) / 10 : 0;
+
+    return {
+      id: q.id,
+      order_index: q.order_index,
+      part: q.part || "I",
+      question_type: qType,
+      content: q.content,
+      correct_option: q.correct_option,
+      correct_count: correctCount,
+      wrong_count: wrongCount,
+      blank_count: blankCount,
+      total_attempts: totalSubmissions,
+      correct_rate: correctRate,
+      wrong_rate: wrongRate,
+      option_counts: qType === "multiple_choice" ? optionCounts : null,
+      wrong_students: wrongStudents,
+      correct_students: correctStudents,
+    };
+  });
+
+  const mostWrong =
+    totalSubmissions > 0
+      ? [...questionStats]
+          .filter((q) => q.wrong_count + q.blank_count > 0)
+          .sort(
+            (a, b) =>
+              b.wrong_rate - a.wrong_rate ||
+              b.wrong_count + b.blank_count - (a.wrong_count + a.blank_count) ||
+              a.order_index - b.order_index
+          )
+          .slice(0, 5)
+      : [];
+
+  const mostCorrect =
+    totalSubmissions > 0
+      ? [...questionStats]
+          .filter((q) => q.correct_count > 0)
+          .sort(
+            (a, b) =>
+              b.correct_rate - a.correct_rate ||
+              b.correct_count - a.correct_count ||
+              a.order_index - b.order_index
+          )
+          .slice(0, 5)
+      : [];
+
+  return NextResponse.json({
+    exam,
+    classroom,
+    summary: {
+      total_submissions: totalSubmissions,
+      unique_students: uniqueStudents,
+      question_count: questions.length,
+      avg_score: avgScore,
+      max_score: maxScore,
+      min_score: minScore,
+    },
+    scoreDistribution,
+    questions: questionStats,
+    mostWrong,
+    mostCorrect,
+  });
+}

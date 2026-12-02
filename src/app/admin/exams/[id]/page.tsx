@@ -12,6 +12,8 @@ import {
   Check,
   ExternalLink,
   CheckCircle2,
+  XCircle,
+  X,
   Eye,
   EyeOff,
   Users,
@@ -21,6 +23,10 @@ import {
   BarChart3,
   ClipboardCheck,
   ChevronDown,
+  Shuffle,
+  Repeat,
+  Save,
+  RotateCcw,
 } from "lucide-react";
 
 interface ExamDetail {
@@ -30,6 +36,8 @@ interface ExamDetail {
   duration_minutes: number;
   share_code: string;
   show_answers: number;
+  shuffle_questions?: number;
+  max_attempts?: number;
   classroom_id: number | null;
   classroom_ids?: number[];
   classrooms?: ClassroomOption[];
@@ -59,13 +67,20 @@ interface Question {
 
 interface Submission {
   id: number;
+  student_user_id?: number | null;
   student_name: string;
   student_class: string;
+  answers_json?: string;
   correct_count: number;
   total_questions: number;
   score: number;
   duration_seconds: number;
   submitted_at: string;
+}
+
+interface RankedSubmission extends Submission {
+  attempt_number: number;
+  total_attempts: number;
 }
 
 export default function AdminExamDetailPage() {
@@ -77,10 +92,23 @@ export default function AdminExamDetailPage() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [tab, setTab] = useState<"submissions" | "questions">("submissions");
+  const [attemptTab, setAttemptTab] = useState<number | "best">(1);
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>("ALL");
   const [showClassDropdown, setShowClassDropdown] = useState(false);
+  const [showAttemptsDropdown, setShowAttemptsDropdown] = useState(false);
+  const [customAttempts, setCustomAttempts] = useState("");
+  const [savingAttempts, setSavingAttempts] = useState(false);
   const [copied, setCopied] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [togglingShuffle, setTogglingShuffle] = useState(false);
+  const [detailSub, setDetailSub] = useState<RankedSubmission | null>(null);
+  const [detailFilter, setDetailFilter] = useState<"all" | "correct" | "wrong">("all");
+  const [answerDrafts, setAnswerDrafts] = useState<Record<number, string>>({});
+  const [savingQuestionId, setSavingQuestionId] = useState<number | null>(null);
+  const [savedQuestionNotice, setSavedQuestionNotice] = useState<{
+    qId: number;
+    text: string;
+  } | null>(null);
 
   const assets = useMemo<Record<string, AssetItem>>(() => {
     if (!exam?.assets_json) return {};
@@ -146,6 +174,99 @@ export default function AdminExamDetailPage() {
     setToggling(false);
   }
 
+  async function toggleShuffle() {
+    if (!exam || togglingShuffle) return;
+    setTogglingShuffle(true);
+    const nextVal = exam.shuffle_questions ? 0 : 1;
+    const res = await fetch(`/api/exams/${exam.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shuffle_questions: Boolean(nextVal) }),
+    });
+    if (res.ok) {
+      setExam((prev) => (prev ? { ...prev, shuffle_questions: nextVal } : prev));
+    }
+    setTogglingShuffle(false);
+  }
+
+  async function updateMaxAttempts(nextVal: number) {
+    if (!exam || savingAttempts) return;
+    const safeVal = Math.max(0, Math.floor(nextVal));
+    setSavingAttempts(true);
+    const res = await fetch(`/api/exams/${exam.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ max_attempts: safeVal }),
+    });
+    if (res.ok) {
+      setExam((prev) => (prev ? { ...prev, max_attempts: safeVal } : prev));
+      setShowAttemptsDropdown(false);
+      setCustomAttempts("");
+    }
+    setSavingAttempts(false);
+  }
+
+  function setQuestionDraft(qId: number, originalVal: string, nextVal: string) {
+    if (savedQuestionNotice?.qId === qId) setSavedQuestionNotice(null);
+    setAnswerDrafts((prev) => {
+      const next = { ...prev };
+      if (nextVal.trim() === originalVal.trim()) {
+        delete next[qId];
+      } else {
+        next[qId] = nextVal;
+      }
+      return next;
+    });
+  }
+
+  function cancelQuestionDraft(qId: number) {
+    setAnswerDrafts((prev) => {
+      const next = { ...prev };
+      delete next[qId];
+      return next;
+    });
+  }
+
+  function toggleTfDraft(q: Question, subIdx: number) {
+    const currentVal = answerDrafts[q.id] ?? q.correct_option;
+    const parts = (currentVal || "Đ,Đ,Đ,Đ").split(",").map((s) => s.trim().toUpperCase() || "Đ");
+    while (parts.length < 4) parts.push("Đ");
+    parts[subIdx] = parts[subIdx] === "Đ" ? "S" : "Đ";
+    setQuestionDraft(q.id, q.correct_option, parts.join(","));
+  }
+
+  async function handleSaveSingleQuestion(q: Question) {
+    if (!exam || savingQuestionId !== null) return;
+    const draft = (answerDrafts[q.id] ?? "").trim();
+    if (!draft) return;
+
+    setSavingQuestionId(q.id);
+    try {
+      const res = await fetch(`/api/exams/${exam.id}/answers`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          updates: [{ question_id: q.id, correct_option: draft }],
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (Array.isArray(data.questions)) setQuestions(data.questions);
+        if (Array.isArray(data.submissions)) setSubmissions(data.submissions);
+        cancelQuestionDraft(q.id);
+        setSavedQuestionNotice({
+          qId: q.id,
+          text:
+            data.regradedSubmissionCount > 0
+              ? `Đã cập nhật đáp án và chấm lại ${data.regradedSubmissionCount} bài nộp.`
+              : "Đã cập nhật đáp án mới.",
+        });
+      }
+    } finally {
+      setSavingQuestionId(null);
+    }
+  }
+
   const avgScore =
     submissions.length > 0
       ? (submissions.reduce((s, r) => s + r.score, 0) / submissions.length).toFixed(2)
@@ -155,21 +276,161 @@ export default function AdminExamDetailPage() {
       ? Math.max(...submissions.map((s) => s.score)).toFixed(2)
       : "—";
 
-  // Group submissions by classroom name (sorted alphabetically)
-  const groupedByClass = useMemo(() => {
-    const groups = new Map<string, Submission[]>();
+  // Assign attempt_number (1, 2, ...) per student chronologically, and compute best score per student
+  const attemptData = useMemo(() => {
+    const byStudent = new Map<string, Submission[]>();
+    const chrono = [...submissions].sort((a, b) => a.id - b.id);
+    for (const sub of chrono) {
+      const sKey = sub.student_user_id
+        ? `u:${sub.student_user_id}`
+        : `n:${(sub.student_name || "").trim().toLowerCase()}`;
+      if (!byStudent.has(sKey)) byStudent.set(sKey, []);
+      byStudent.get(sKey)!.push(sub);
+    }
+
+    const byAttempt = new Map<number, RankedSubmission[]>();
+    const bestPerStudent: RankedSubmission[] = [];
+    let maxRecordedAttempt = 0;
+
+    for (const list of byStudent.values()) {
+      const totalAttempts = list.length;
+      if (totalAttempts > maxRecordedAttempt) {
+        maxRecordedAttempt = totalAttempts;
+      }
+
+      let best: RankedSubmission | null = null;
+      list.forEach((sub, idx) => {
+        const attemptNumber = idx + 1;
+        const ranked: RankedSubmission = {
+          ...sub,
+          attempt_number: attemptNumber,
+          total_attempts: totalAttempts,
+        };
+        if (!byAttempt.has(attemptNumber)) byAttempt.set(attemptNumber, []);
+        byAttempt.get(attemptNumber)!.push(ranked);
+
+        if (
+          !best ||
+          ranked.score > best.score ||
+          (ranked.score === best.score && ranked.duration_seconds < best.duration_seconds)
+        ) {
+          best = ranked;
+        }
+      });
+
+      if (best) {
+        bestPerStudent.push(best);
+      }
+    }
+
+    for (const [k, arr] of byAttempt.entries()) {
+      arr.sort((a, b) => b.score - a.score || a.duration_seconds - b.duration_seconds || b.id - a.id);
+      byAttempt.set(k, arr);
+    }
+    bestPerStudent.sort(
+      (a, b) => b.score - a.score || a.duration_seconds - b.duration_seconds || b.id - a.id
+    );
+
+    const configuredMax = exam?.max_attempts ?? 1;
+    const tabCount = Math.max(
+      maxRecordedAttempt,
+      configuredMax > 0 ? Math.min(configuredMax, 10) : 1,
+      1
+    );
+    const attemptNumbers = Array.from({ length: tabCount }, (_, i) => i + 1);
+
+    return {
+      byAttempt,
+      bestPerStudent,
+      attemptNumbers,
+      uniqueStudentCount: byStudent.size,
+    };
+  }, [submissions, exam?.max_attempts]);
+
+  const activeSubmissions = useMemo<RankedSubmission[]>(() => {
+    if (attemptTab === "best") {
+      return attemptData.bestPerStudent;
+    }
+    return attemptData.byAttempt.get(attemptTab) || [];
+  }, [attemptData, attemptTab]);
+
+  // All class names present in any submission (for stable class filter chips)
+  const allClassNames = useMemo(() => {
+    const set = new Set<string>();
     for (const sub of submissions) {
+      set.add((sub.student_class || "").trim() || "Chưa phân lớp");
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, "vi"));
+  }, [submissions]);
+
+  // Group active-tab submissions by classroom name (sorted alphabetically)
+  const groupedByClass = useMemo(() => {
+    const groups = new Map<string, RankedSubmission[]>();
+    for (const sub of activeSubmissions) {
       const key = (sub.student_class || "").trim() || "Chưa phân lớp";
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(sub);
     }
     return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], "vi"));
-  }, [submissions]);
+  }, [activeSubmissions]);
 
   const visibleGroups =
     selectedClassFilter === "ALL"
       ? groupedByClass
       : groupedByClass.filter(([cls]) => cls === selectedClassFilter);
+
+  // Per-question graded breakdown for the currently inspected student submission
+  const detailBreakdown = useMemo(() => {
+    if (!detailSub) return [];
+    let answersMap: Record<string, string> = {};
+    try {
+      const parsed = JSON.parse(detailSub.answers_json || "{}");
+      if (parsed && typeof parsed === "object") answersMap = parsed as Record<string, string>;
+    } catch {
+      answersMap = {};
+    }
+
+    const normShort = (v: string) => v.trim().toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
+
+    return questions.map((q) => {
+      const qType = q.question_type || "multiple_choice";
+      const selectedRaw = String(answersMap[String(q.id)] || "").trim();
+      const isBlank =
+        !selectedRaw || (qType === "true_false" && selectedRaw.replace(/,/g, "").trim() === "");
+
+      let isCorrect = false;
+      let earnedPoints = 0;
+
+      if (!isBlank) {
+        if (qType === "multiple_choice") {
+          isCorrect = selectedRaw.toUpperCase() === q.correct_option.trim().toUpperCase();
+          if (isCorrect) earnedPoints = q.points;
+        } else if (qType === "true_false") {
+          const expected = q.correct_option.split(",").map((s) => s.trim().toUpperCase());
+          const student = selectedRaw.split(",").map((s) => s.trim().toUpperCase());
+          let matched = 0;
+          for (let i = 0; i < 4; i++) {
+            if (student[i] && expected[i] && student[i] === expected[i]) matched += 1;
+          }
+          const ratioMap: Record<number, number> = { 0: 0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0 };
+          earnedPoints = Math.round(q.points * (ratioMap[matched] ?? 0) * 100) / 100;
+          if (matched === 4) isCorrect = true;
+        } else if (qType === "short_answer") {
+          isCorrect = normShort(selectedRaw) === normShort(q.correct_option);
+          if (isCorrect) earnedPoints = q.points;
+        }
+      }
+
+      return {
+        question: q,
+        qType,
+        selectedRaw,
+        isBlank,
+        isCorrect,
+        earnedPoints,
+      };
+    });
+  }, [detailSub, questions]);
 
   const selectedClassIds = exam?.classroom_ids || (exam?.classroom_id ? [exam.classroom_id] : []);
   const selectedClassNames =
@@ -247,7 +508,7 @@ export default function AdminExamDetailPage() {
               </div>
 
               {/* Right: Clean Quick Settings Controls */}
-              <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-3 shrink-0 pt-4 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+              <div className="flex flex-wrap items-stretch gap-3 shrink-0 pt-4 lg:pt-0 border-t lg:border-t-0 border-slate-100">
                 {/* Multi-Classroom Select Popover */}
                 <div className="relative flex-1 sm:flex-initial min-w-[210px]">
                   <button
@@ -349,6 +610,122 @@ export default function AdminExamDetailPage() {
                     <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
                   </span>
                 </button>
+
+                {/* Shuffle Questions Toggle Switch */}
+                <button
+                  type="button"
+                  onClick={toggleShuffle}
+                  disabled={togglingShuffle}
+                  title="Trộn câu hỏi và thứ tự đáp án trong từng phần (không trộn thứ tự các phần)"
+                  className="flex-1 sm:flex-initial min-w-[185px] bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:opacity-60"
+                >
+                  <div>
+                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
+                      <Shuffle
+                        className={`w-3 h-3 ${
+                          exam.shuffle_questions ? "text-indigo-600" : "text-slate-400"
+                        }`}
+                      />
+                      <span>Trộn đề</span>
+                    </div>
+                    <div
+                      className={`text-sm font-semibold ${
+                        exam.shuffle_questions ? "text-indigo-700" : "text-slate-600"
+                      }`}
+                    >
+                      {exam.shuffle_questions ? "Đang bật trộn" : "Không trộn"}
+                    </div>
+                  </div>
+                  <span
+                    className={`w-10 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                      exam.shuffle_questions
+                        ? "bg-indigo-600 justify-end"
+                        : "bg-slate-300 justify-start"
+                    }`}
+                  >
+                    <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+                  </span>
+                </button>
+
+                {/* Max Attempts Selector Popover */}
+                <div className="relative flex-1 sm:flex-initial min-w-[165px]">
+                  <button
+                    type="button"
+                    disabled={savingAttempts}
+                    onClick={() => setShowAttemptsDropdown((v) => !v)}
+                    className="w-full h-full bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl px-3.5 py-2 text-left transition cursor-pointer disabled:opacity-60"
+                  >
+                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
+                      <Repeat className="w-3 h-3 text-blue-600" />
+                      <span>Số lần nộp</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-800">
+                        {(exam.max_attempts ?? 1) === 0
+                          ? "Không giới hạn"
+                          : `${exam.max_attempts ?? 1} lần`}
+                      </span>
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    </div>
+                  </button>
+
+                  {showAttemptsDropdown && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-20"
+                        onClick={() => setShowAttemptsDropdown(false)}
+                      />
+                      <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-30 space-y-1">
+                        <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 uppercase">
+                          Số lần nộp tối đa
+                        </div>
+                        {[
+                          { label: "1 lần (mặc định)", val: 1 },
+                          { label: "2 lần", val: 2 },
+                          { label: "3 lần", val: 3 },
+                          { label: "5 lần", val: 5 },
+                          { label: "Không giới hạn", val: 0 },
+                        ].map((opt) => {
+                          const active = (exam.max_attempts ?? 1) === opt.val;
+                          return (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              onClick={() => updateMaxAttempts(opt.val)}
+                              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                                active
+                                  ? "bg-blue-50 text-blue-800 font-semibold"
+                                  : "text-slate-700 hover:bg-slate-50"
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              {active && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                            </button>
+                          );
+                        })}
+                        <div className="pt-1.5 mt-1 border-t border-slate-100 flex items-center gap-1.5 px-1">
+                          <input
+                            type="number"
+                            min={0}
+                            max={99}
+                            value={customAttempts}
+                            onChange={(e) => setCustomAttempts(e.target.value)}
+                            placeholder="Nhập số khác..."
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                          <button
+                            type="button"
+                            disabled={customAttempts.trim() === "" || savingAttempts}
+                            onClick={() => updateMaxAttempts(Number(customAttempts))}
+                            className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer shrink-0"
+                          >
+                            Lưu
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -422,46 +799,107 @@ export default function AdminExamDetailPage() {
 
         {tab === "submissions" ? (
           <div className="space-y-4">
-            {/* Class Filter Bar */}
-            {groupedByClass.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
+            {/* Attempt Tabs Bar (Lần 1, Lần 2, ..., Điểm cao nhất) */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {attemptData.attemptNumbers.map((num) => {
+                  const count = attemptData.byAttempt.get(num)?.length ?? 0;
+                  const active = attemptTab === num;
+                  return (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => setAttemptTab(num)}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                        active
+                          ? "bg-blue-600 text-white shadow-xs"
+                          : "bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200/70"
+                      }`}
+                    >
+                      <span>Lần {num}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                          active ? "bg-white/20 text-white" : "bg-slate-200/80 text-slate-600"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+
                 <button
                   type="button"
-                  onClick={() => setSelectedClassFilter("ALL")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                    selectedClassFilter === "ALL"
-                      ? "bg-slate-800 border-slate-800 text-white"
-                      : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+                  onClick={() => setAttemptTab("best")}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    attemptTab === "best"
+                      ? "bg-emerald-600 text-white shadow-xs"
+                      : "bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
                   }`}
                 >
-                  Tất cả các lớp ({submissions.length})
-                </button>
-                {groupedByClass.map(([className, list]) => (
-                  <button
-                    key={className}
-                    type="button"
-                    onClick={() => setSelectedClassFilter(className)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                      selectedClassFilter === className
-                        ? "bg-blue-600 border-blue-600 text-white"
-                        : "bg-white border-slate-200 text-slate-600 hover:border-blue-300"
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>Điểm cao nhất</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                      attemptTab === "best"
+                        ? "bg-white/20 text-white"
+                        : "bg-emerald-200/70 text-emerald-800"
                     }`}
                   >
-                    {className} ({list.length})
-                  </button>
-                ))}
+                    {attemptData.uniqueStudentCount}
+                  </span>
+                </button>
               </div>
-            )}
+
+              {allClassNames.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedClassFilter("ALL")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                      selectedClassFilter === "ALL"
+                        ? "bg-slate-800 border-slate-800 text-white"
+                        : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+                    }`}
+                  >
+                    Tất cả lớp ({activeSubmissions.length})
+                  </button>
+                  {allClassNames.map((className) => {
+                    const cnt =
+                      groupedByClass.find(([cls]) => cls === className)?.[1].length ?? 0;
+                    return (
+                      <button
+                        key={className}
+                        type="button"
+                        onClick={() => setSelectedClassFilter(className)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                          selectedClassFilter === className
+                            ? "bg-blue-600 border-blue-600 text-white"
+                            : "bg-white border-slate-200 text-slate-600 hover:border-blue-300"
+                        }`}
+                      >
+                        {className} ({cnt})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             {visibleGroups.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center text-sm text-slate-400">
-                Chưa có học sinh nào nộp bài cho đề thi này.
+                {submissions.length === 0
+                  ? "Chưa có học sinh nào nộp bài cho đề thi này."
+                  : attemptTab === "best"
+                  ? "Không có dữ liệu điểm cao nhất cho lớp đã chọn."
+                  : `Chưa có học sinh nào nộp bài ở Lần ${attemptTab}.`}
               </div>
             ) : (
               visibleGroups.map(([className, classSubs]) => {
                 const classAvg = (
                   classSubs.reduce((sum, s) => sum + s.score, 0) / classSubs.length
                 ).toFixed(2);
+                const isBestTab = attemptTab === "best";
                 return (
                   <div
                     key={className}
@@ -471,12 +909,20 @@ export default function AdminExamDetailPage() {
                       <div className="flex items-center gap-2">
                         <Users className="w-4 h-4 text-blue-600" />
                         <span className="font-bold text-sm text-slate-800">{className}</span>
-                        <span className="text-xs px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-semibold">
-                          {classSubs.length} bài nộp
+                        <span
+                          className={`text-xs px-2 py-0.5 rounded-md font-semibold ${
+                            isBestTab
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-blue-50 text-blue-700"
+                          }`}
+                        >
+                          {isBestTab
+                            ? `${classSubs.length} học sinh · Điểm cao nhất`
+                            : `Lần ${attemptTab} · ${classSubs.length} bài nộp`}
                         </span>
                       </div>
                       <div className="text-xs text-slate-500">
-                        Điểm TB lớp:{" "}
+                        {isBestTab ? "Điểm TB cao nhất lớp: " : `Điểm TB lớp (Lần ${attemptTab}): `}
                         <strong className="text-indigo-700">{classAvg} / 10</strong>
                       </div>
                     </div>
@@ -488,9 +934,13 @@ export default function AdminExamDetailPage() {
                             <th className="px-5 py-3">STT</th>
                             <th className="px-5 py-3">Học sinh</th>
                             <th className="px-5 py-3">Đúng trọn vẹn</th>
-                            <th className="px-5 py-3">Điểm số</th>
+                            <th className="px-5 py-3">
+                              {isBestTab ? "Điểm cao nhất" : "Điểm số"}
+                            </th>
+                            {isBestTab && <th className="px-5 py-3">Đạt ở lần</th>}
                             <th className="px-5 py-3">Thời gian làm</th>
                             <th className="px-5 py-3">Nộp lúc</th>
+                            <th className="px-5 py-3 text-right">Chi tiết</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -516,11 +966,31 @@ export default function AdminExamDetailPage() {
                                   {sub.score} / 10
                                 </span>
                               </td>
+                              {isBestTab && (
+                                <td className="px-5 py-3">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200/70 text-xs font-semibold">
+                                    Lần {sub.attempt_number}/{sub.total_attempts}
+                                  </span>
+                                </td>
+                              )}
                               <td className="px-5 py-3 text-slate-600">
                                 {formatDuration(sub.duration_seconds)}
                               </td>
                               <td className="px-5 py-3 text-slate-500 text-xs">
                                 {formatDateTime(sub.submitted_at)}
+                              </td>
+                              <td className="px-5 py-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDetailSub(sub);
+                                    setDetailFilter("all");
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Xem chi tiết</span>
+                                </button>
                               </td>
                             </tr>
                           ))}
@@ -533,18 +1003,39 @@ export default function AdminExamDetailPage() {
             )}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200/80 px-5 py-3 text-xs text-slate-600">
+              Nhấn trực tiếp vào đáp án (<strong>A/B/C/D</strong>, <strong>Đúng/Sai</strong> hoặc ô{" "}
+              <strong>Trả lời ngắn</strong>) trên từng câu để chỉnh sửa và xác nhận chấm lại điểm
+              ngay tại câu đó.
+            </div>
+
+            <div className="space-y-3">
             {questions.map((q) => {
               const qType = q.question_type || "multiple_choice";
+              const effectiveCorrect = answerDrafts[q.id] ?? q.correct_option;
+              const isModified = answerDrafts[q.id] !== undefined;
+              const isSavingThis = savingQuestionId === q.id;
+              const savedNotice =
+                savedQuestionNotice?.qId === q.id ? savedQuestionNotice.text : null;
               return (
                 <div
                   key={q.id}
-                  className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3 shadow-2xs"
+                  className={`bg-white rounded-2xl border p-5 space-y-3 shadow-2xs transition ${
+                    isModified ? "border-amber-300 ring-1 ring-amber-200" : "border-slate-200/80"
+                  }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700">
-                      Câu {q.order_index} · Phần {q.part || "I"} ({q.points}đ)
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700">
+                        Câu {q.order_index} · Phần {q.part || "I"} ({q.points}đ)
+                      </span>
+                      {isModified && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-800">
+                          Đã sửa (gốc: {q.correct_option})
+                        </span>
+                      )}
+                    </div>
                     <span className="text-xs text-slate-400">
                       {qType === "true_false"
                         ? "Trắc nghiệm Đúng/Sai"
@@ -563,14 +1054,17 @@ export default function AdminExamDetailPage() {
                       {(["A", "B", "C", "D"] as const).map((opt) => {
                         const text = q[`option_${opt.toLowerCase()}` as keyof Question] as string;
                         if (!text) return null;
-                        const isRight = q.correct_option === opt;
+                        const isRight = effectiveCorrect.trim().toUpperCase() === opt;
                         return (
-                          <div
+                          <button
                             key={opt}
-                            className={`px-3 py-2 rounded-xl border flex items-start gap-2 ${
+                            type="button"
+                            onClick={() => setQuestionDraft(q.id, q.correct_option, opt)}
+                            title="Nhấn để chọn làm đáp án đúng"
+                            className={`text-left px-3 py-2 rounded-xl border flex items-start gap-2 transition cursor-pointer ${
                               isRight
                                 ? "border-emerald-300 bg-emerald-50 text-emerald-900 font-medium"
-                                : "border-slate-100 bg-slate-50/70 text-slate-700"
+                                : "border-slate-200/80 bg-slate-50/70 hover:border-blue-300 hover:bg-blue-50/40 text-slate-700"
                             }`}
                           >
                             <span className="font-bold">{opt}.</span>
@@ -580,7 +1074,7 @@ export default function AdminExamDetailPage() {
                             {isRight && (
                               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                             )}
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -591,21 +1085,26 @@ export default function AdminExamDetailPage() {
                       {(["A", "B", "C", "D"] as const).map((opt, idx) => {
                         const text = q[`option_${opt.toLowerCase()}` as keyof Question] as string;
                         if (!text) return null;
-                        const tfVal = (q.correct_option.split(",")[idx] || "Đ").trim();
+                        const tfVal = (effectiveCorrect.split(",")[idx] || "Đ")
+                          .trim()
+                          .toUpperCase();
                         return (
                           <div
                             key={opt}
                             className="px-3 py-2 rounded-xl border border-slate-100 bg-slate-50/70 flex items-start gap-2"
                           >
-                            <span
-                              className={`px-2 py-0.5 rounded text-xs font-bold shrink-0 ${
+                            <button
+                              type="button"
+                              onClick={() => toggleTfDraft(q, idx)}
+                              title="Nhấn để đổi Đúng / Sai"
+                              className={`px-2 py-0.5 rounded text-xs font-bold shrink-0 transition cursor-pointer ${
                                 tfVal === "Đ"
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-rose-100 text-rose-800"
+                                  ? "bg-emerald-100 hover:bg-emerald-200 text-emerald-800"
+                                  : "bg-rose-100 hover:bg-rose-200 text-rose-800"
                               }`}
                             >
                               {tfVal === "Đ" ? "Đúng" : "Sai"}
-                            </span>
+                            </button>
                             <span className="font-bold text-blue-700">
                               {["a)", "b)", "c)", "d)"][idx]}
                             </span>
@@ -619,8 +1118,16 @@ export default function AdminExamDetailPage() {
                   )}
 
                   {qType === "short_answer" && (
-                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold">
-                      Đáp án: {q.correct_option || "—"}
+                    <div className="flex items-center gap-2 max-w-xs">
+                      <span className="text-xs font-semibold text-slate-600 shrink-0">
+                        Đáp án đúng:
+                      </span>
+                      <input
+                        type="text"
+                        value={effectiveCorrect}
+                        onChange={(e) => setQuestionDraft(q.id, q.correct_option, e.target.value)}
+                        className="flex-1 px-3 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-emerald-900 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                      />
                     </div>
                   )}
 
@@ -630,12 +1137,363 @@ export default function AdminExamDetailPage() {
                       <AzotaRichText text={q.explanation} assets={assets} />
                     </div>
                   )}
+
+                  {isModified && (
+                    <div className="pt-3 border-t border-amber-200/80 flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs text-amber-900">
+                        Đổi đáp án từ <strong>{q.correct_option || "—"}</strong> thành{" "}
+                        <strong className="text-emerald-700">{effectiveCorrect}</strong>
+                        {submissions.length > 0
+                          ? ` (sẽ chấm lại ${submissions.length} bài nộp)`
+                          : ""}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isSavingThis}
+                          onClick={() => cancelQuestionDraft(q.id)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Hủy</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingThis || !effectiveCorrect.trim()}
+                          onClick={() => handleSaveSingleQuestion(q)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>{isSavingThis ? "Đang lưu..." : "Xác nhận & Chấm lại"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {savedNotice && !isModified && (
+                    <div className="pt-2 border-t border-emerald-100 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{savedNotice}</span>
+                    </div>
+                  )}
                 </div>
               );
             })}
+            </div>
           </div>
         )}
       </div>
+
+      {/* Student Submission Detail Modal */}
+      {detailSub && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setDetailSub(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-bold text-slate-900 text-base">
+                    Bài làm của {detailSub.student_name}
+                  </h3>
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700">
+                    Lần {detailSub.attempt_number}/{detailSub.total_attempts}
+                  </span>
+                  <span
+                    className={`text-xs font-bold px-2.5 py-0.5 rounded-md ${
+                      detailSub.score >= 8
+                        ? "bg-emerald-50 text-emerald-700"
+                        : detailSub.score >= 5
+                        ? "bg-blue-50 text-blue-700"
+                        : "bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {detailSub.score} / 10 điểm
+                  </span>
+                </div>
+                <div className="text-xs text-slate-500 mt-1 flex flex-wrap gap-3">
+                  {detailSub.student_class && <span>Lớp: {detailSub.student_class}</span>}
+                  <span>
+                    Đúng trọn vẹn: <strong>{detailSub.correct_count}/{detailSub.total_questions}</strong>
+                  </span>
+                  <span>Thời gian: {formatDuration(detailSub.duration_seconds)}</span>
+                  <span>Nộp lúc: {formatDateTime(detailSub.submitted_at)}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailSub(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Filter & Quick Question Palette */}
+            {(() => {
+              const correctItems = detailBreakdown.filter((b) => b.isCorrect);
+              const wrongItems = detailBreakdown.filter((b) => !b.isCorrect);
+              const visibleItems =
+                detailFilter === "correct"
+                  ? correctItems
+                  : detailFilter === "wrong"
+                  ? wrongItems
+                  : detailBreakdown;
+
+              return (
+                <>
+                  <div className="px-6 py-3.5 bg-slate-50/80 border-b border-slate-100 space-y-3 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDetailFilter("all")}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                          detailFilter === "all"
+                            ? "bg-slate-800 text-white"
+                            : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        Tất cả ({detailBreakdown.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailFilter("correct")}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                          detailFilter === "correct"
+                            ? "bg-emerald-600 text-white"
+                            : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Đúng ({correctItems.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailFilter("wrong")}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                          detailFilter === "wrong"
+                            ? "bg-rose-600 text-white"
+                            : "bg-rose-50 text-rose-700 hover:bg-rose-100"
+                        }`}
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Sai / Bỏ trống ({wrongItems.length})</span>
+                      </button>
+                    </div>
+
+                    {/* Quick Jump Grid */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {detailBreakdown.map((item) => (
+                        <button
+                          key={item.question.id}
+                          type="button"
+                          onClick={() => {
+                            setDetailFilter("all");
+                            setTimeout(() => {
+                              document
+                                .getElementById(`sub-detail-q-${item.question.id}`)
+                                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            }, 30);
+                          }}
+                          className={`w-7 h-7 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                            item.isCorrect
+                              ? "bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100"
+                              : item.earnedPoints > 0
+                              ? "bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100"
+                              : "bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100"
+                          }`}
+                          title={`Câu ${item.question.order_index}: ${
+                            item.isCorrect ? "Đúng" : item.isBlank ? "Bỏ trống" : "Sai"
+                          }`}
+                        >
+                          {item.question.order_index}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Questions List */}
+                  <div className="flex-1 overflow-y-auto p-6 space-y-3">
+                    {visibleItems.length === 0 ? (
+                      <div className="py-10 text-center text-sm text-slate-400">
+                        Không có câu hỏi nào trong mục lọc này.
+                      </div>
+                    ) : (
+                      visibleItems.map((item) => {
+                        const q = item.question;
+                        return (
+                          <div
+                            key={q.id}
+                            id={`sub-detail-q-${q.id}`}
+                            className={`p-4 rounded-xl border space-y-2.5 ${
+                              item.isCorrect
+                                ? "border-emerald-200 bg-emerald-50/30"
+                                : item.earnedPoints > 0
+                                ? "border-amber-200 bg-amber-50/30"
+                                : "border-rose-200 bg-rose-50/30"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-white border border-slate-200 text-blue-700">
+                                  Câu {q.order_index} · Phần {q.part || "I"}
+                                </span>
+                                <span className="text-xs text-slate-500">
+                                  (+{item.earnedPoints}/{q.points}đ)
+                                </span>
+                              </div>
+                              {item.isCorrect ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 shrink-0">
+                                  <CheckCircle2 className="w-4 h-4" /> Đúng
+                                </span>
+                              ) : item.isBlank ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 shrink-0">
+                                  <XCircle className="w-4 h-4" /> Bỏ trống
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 shrink-0">
+                                  <XCircle className="w-4 h-4" /> Sai
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="text-sm font-medium text-slate-800 leading-relaxed">
+                              <AzotaRichText text={q.content} assets={assets} />
+                            </div>
+
+                            {item.qType === "multiple_choice" && (
+                              <div className="grid sm:grid-cols-2 gap-2 text-xs">
+                                {(["A", "B", "C", "D"] as const).map((opt) => {
+                                  const text = q[
+                                    `option_${opt.toLowerCase()}` as keyof Question
+                                  ] as string;
+                                  if (!text) return null;
+                                  const isRight = q.correct_option.trim().toUpperCase() === opt;
+                                  const isChosen = item.selectedRaw.toUpperCase() === opt;
+                                  return (
+                                    <div
+                                      key={opt}
+                                      className={`px-3 py-2 rounded-lg border flex items-start gap-2 ${
+                                        isRight
+                                          ? "border-emerald-300 bg-emerald-50 text-emerald-900 font-semibold"
+                                          : isChosen
+                                          ? "border-rose-300 bg-rose-50 text-rose-900 font-semibold"
+                                          : "border-slate-200/70 bg-white text-slate-600"
+                                      }`}
+                                    >
+                                      <span className="font-bold">{opt}.</span>
+                                      <span className="flex-1">
+                                        <AzotaRichText text={text} assets={assets} />
+                                      </span>
+                                      {isChosen && (
+                                        <span
+                                          className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
+                                            isRight
+                                              ? "bg-emerald-600 text-white"
+                                              : "bg-rose-600 text-white"
+                                          }`}
+                                        >
+                                          HS chọn
+                                        </span>
+                                      )}
+                                      {isRight && !isChosen && (
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded font-bold bg-emerald-600 text-white shrink-0">
+                                          Đáp án
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {item.qType === "true_false" && (
+                              <div className="space-y-1.5 text-xs">
+                                {(["A", "B", "C", "D"] as const).map((opt, subIdx) => {
+                                  const text = q[
+                                    `option_${opt.toLowerCase()}` as keyof Question
+                                  ] as string;
+                                  if (!text) return null;
+                                  const exp = (q.correct_option.split(",")[subIdx] || "")
+                                    .trim()
+                                    .toUpperCase();
+                                  const stu = (item.selectedRaw.split(",")[subIdx] || "")
+                                    .trim()
+                                    .toUpperCase();
+                                  const subRight = Boolean(stu && exp && stu === exp);
+                                  return (
+                                    <div
+                                      key={opt}
+                                      className={`px-3 py-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 ${
+                                        subRight
+                                          ? "border-emerald-200 bg-white"
+                                          : "border-rose-200 bg-white"
+                                      }`}
+                                    >
+                                      <div className="flex items-start gap-1.5 flex-1 min-w-0">
+                                        <strong className="text-blue-700">
+                                          {["a)", "b)", "c)", "d)"][subIdx]}
+                                        </strong>
+                                        <span className="text-slate-700">
+                                          <AzotaRichText text={text} assets={assets} />
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <span
+                                          className={`px-2 py-0.5 rounded font-bold ${
+                                            subRight
+                                              ? "bg-emerald-100 text-emerald-800"
+                                              : "bg-rose-100 text-rose-700"
+                                          }`}
+                                        >
+                                          HS: {stu || "Trống"}
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded font-bold bg-slate-100 text-slate-700">
+                                          ĐA: {exp}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {item.qType === "short_answer" && (
+                              <div className="flex flex-wrap items-center gap-3 text-xs">
+                                <span>
+                                  HS trả lời:{" "}
+                                  <strong
+                                    className={
+                                      item.isCorrect ? "text-emerald-700" : "text-rose-600"
+                                    }
+                                  >
+                                    {item.selectedRaw || "Bỏ trống"}
+                                  </strong>
+                                </span>
+                                <span>
+                                  Đáp án đúng:{" "}
+                                  <strong className="text-emerald-700">
+                                    {q.correct_option}
+                                  </strong>
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
     </AdminShell>
   );
 }

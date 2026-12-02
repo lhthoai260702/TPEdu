@@ -61,6 +61,8 @@ function initSchema(db: Database.Database) {
       share_code TEXT UNIQUE NOT NULL,
       is_published INTEGER NOT NULL DEFAULT 1,
       show_answers INTEGER NOT NULL DEFAULT 1,
+      shuffle_questions INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 1,
       raw_markup TEXT DEFAULT '',
       assets_json TEXT DEFAULT '{}',
       created_at TEXT DEFAULT (datetime('now', 'localtime'))
@@ -141,6 +143,12 @@ function initSchema(db: Database.Database) {
   }
   if (!examCols.some((c) => c.name === "assets_json")) {
     db.exec("ALTER TABLE exams ADD COLUMN assets_json TEXT DEFAULT '{}'");
+  }
+  if (!examCols.some((c) => c.name === "shuffle_questions")) {
+    db.exec("ALTER TABLE exams ADD COLUMN shuffle_questions INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!examCols.some((c) => c.name === "max_attempts")) {
+    db.exec("ALTER TABLE exams ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1");
   }
 
   const qCols = db.prepare("PRAGMA table_info(exam_questions)").all() as Array<{ name: string }>;
