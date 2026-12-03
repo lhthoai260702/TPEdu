@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isAdminRole } from "@/lib/auth";
 
 function normalizeShortAnswer(val: string): string {
   return val.trim().toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
@@ -66,7 +66,7 @@ export async function POST(
     user.email
   );
 
-  if (!enrolled && user.role !== "admin" && user.role !== "teacher") {
+  if (!enrolled && !isAdminRole(user.role) && user.role !== "teacher") {
     return NextResponse.json(
       { error: "Bạn không thuộc lớp học đang tổ chức trò chơi này." },
       { status: 403 }

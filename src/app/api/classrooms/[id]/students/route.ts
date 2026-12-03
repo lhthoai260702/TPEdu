@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
 import { getCurrentUser, invalidateUserSessions } from "@/lib/auth";
+import { encryptPasswordForVault } from "@/lib/password-vault";
 
 export async function POST(
   request: Request,
@@ -158,7 +159,13 @@ export async function PATCH(
   }
 
   const passwordHash = bcrypt.hashSync(newPassword, 10);
-  await db.run("UPDATE users SET password_hash = ? WHERE id = ?", passwordHash, targetUser.id);
+  const passwordEncrypted = encryptPasswordForVault(newPassword);
+  await db.run(
+    "UPDATE users SET password_hash = ?, password_encrypted = ? WHERE id = ?",
+    passwordHash,
+    passwordEncrypted,
+    targetUser.id
+  );
   await invalidateUserSessions(targetUser.id);
 
   return NextResponse.json({

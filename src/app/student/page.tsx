@@ -39,7 +39,7 @@ interface UserInfo {
   id: number;
   name: string;
   email: string;
-  role: "admin" | "teacher" | "student";
+  role: "superadmin" | "admin" | "teacher" | "student";
 }
 
 interface ClassroomItem {

@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { generateCode, getCurrentUser } from "@/lib/auth";
+import { generateCode, getCurrentUser, isAdminRole } from "@/lib/auth";
 
 export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "teacher" && user.role !== "admin")) {
+  if (!user || (user.role !== "teacher" && !isAdminRole(user.role))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   if (user.role === "teacher" && !user.permissions.classroom_games) {
@@ -26,7 +26,7 @@ export async function GET(
     classroomId
   );
 
-  if (!classroom || (user.role !== "admin" && classroom.teacher_id !== user.id)) {
+  if (!classroom || (!isAdminRole(user.role) && classroom.teacher_id !== user.id)) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
   }
 
@@ -70,7 +70,7 @@ export async function POST(
 ) {
   try {
     const user = await getCurrentUser();
-    if (!user || (user.role !== "teacher" && user.role !== "admin")) {
+    if (!user || (user.role !== "teacher" && !isAdminRole(user.role))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     if (user.role === "teacher" && !user.permissions.classroom_games) {
@@ -89,7 +89,7 @@ export async function POST(
       classroomId
     );
 
-    if (!classroom || (user.role !== "admin" && classroom.teacher_id !== user.id)) {
+    if (!classroom || (!isAdminRole(user.role) && classroom.teacher_id !== user.id)) {
       return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
     }
 

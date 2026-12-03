@@ -28,7 +28,7 @@ export interface TeacherUserInfo {
   id: number;
   name: string;
   email: string;
-  role: "admin" | "teacher" | "student";
+  role: "superadmin" | "admin" | "teacher" | "student";
   permissions: TeacherPermissions;
 }
 
@@ -149,7 +149,7 @@ export default function AdminShell({
             setUser(null);
             setLoaded(true);
             router.replace("/login");
-          } else if (data.user.role === "admin") {
+          } else if (data.user.role === "admin" || data.user.role === "superadmin") {
             cachedAdminUser = null;
             setUser(null);
             setLoaded(true);

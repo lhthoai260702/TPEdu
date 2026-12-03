@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
-import { createSession } from "@/lib/auth";
+import { createSession, type UserRole } from "@/lib/auth";
 import { parseTeacherPermissions } from "@/lib/teacher-permissions";
 import { checkRateLimit, getClientIp, resetRateLimit } from "@/lib/rate-limit";
 
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
       name: string;
       email: string;
       password_hash: string;
-      role: "admin" | "teacher" | "student";
+      role: UserRole;
       permissions_json: string | null;
     }>(
       "SELECT id, name, email, password_hash, role, permissions_json FROM users WHERE LOWER(email) = ?",

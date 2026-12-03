@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
-import { getCurrentUser, invalidateUserSessions } from "@/lib/auth";
+import { getCurrentUser, invalidateUserSessions, type UserRole } from "@/lib/auth";
+import { encryptPasswordForVault } from "@/lib/password-vault";
 
 export async function PATCH(request: Request) {
   try {
@@ -28,7 +29,7 @@ export async function PATCH(request: Request) {
       name: string;
       email: string;
       password_hash: string;
-      role: "admin" | "teacher" | "student";
+      role: UserRole;
     }>("SELECT id, name, email, password_hash, role FROM users WHERE id = ?", currentUser.id);
 
     if (!userRow) {
@@ -55,6 +56,7 @@ export async function PATCH(request: Request) {
     }
 
     let newPasswordHash: string | null = null;
+    let newPasswordEncrypted: string | null = null;
     if (hasPasswordChange) {
       const currentPassword = String(body.currentPassword || "");
       const newPassword = String(body.newPassword || "");
@@ -81,19 +83,26 @@ export async function PATCH(request: Request) {
       }
 
       newPasswordHash = bcrypt.hashSync(newPassword, 10);
+      newPasswordEncrypted = encryptPasswordForVault(newPassword);
     }
 
     if (hasName && newPasswordHash) {
       await db.run(
-        "UPDATE users SET name = ?, password_hash = ? WHERE id = ?",
+        "UPDATE users SET name = ?, password_hash = ?, password_encrypted = ? WHERE id = ?",
         updatedName,
         newPasswordHash,
+        newPasswordEncrypted,
         userRow.id
       );
     } else if (hasName) {
       await db.run("UPDATE users SET name = ? WHERE id = ?", updatedName, userRow.id);
     } else if (newPasswordHash) {
-      await db.run("UPDATE users SET password_hash = ? WHERE id = ?", newPasswordHash, userRow.id);
+      await db.run(
+        "UPDATE users SET password_hash = ?, password_encrypted = ? WHERE id = ?",
+        newPasswordHash,
+        newPasswordEncrypted,
+        userRow.id
+      );
     }
 
     if (newPasswordHash) {

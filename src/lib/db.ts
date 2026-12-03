@@ -1,13 +1,13 @@
 import { createClient, type Client, type InValue, type Row, type Transaction } from "@libsql/client";
 import path from "path";
 import fs from "fs";
-import crypto from "crypto";
 import bcrypt from "bcryptjs";
+import { encryptPasswordForVault } from "./password-vault";
 
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 export interface RunResult {
   changes: number;
@@ -110,7 +110,8 @@ async function initSchema(db: DbClient) {
       name TEXT NOT NULL,
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('admin', 'teacher', 'student')),
+      password_encrypted TEXT DEFAULT NULL,
+      role TEXT NOT NULL CHECK(role IN ('superadmin', 'admin', 'teacher', 'student')),
       permissions_json TEXT DEFAULT NULL,
       created_at TEXT DEFAULT (datetime('now', 'localtime'))
     );
@@ -352,11 +353,14 @@ async function initSchema(db: DbClient) {
     `);
   }
 
-  // Safe migration: allow 'admin' role in users table CHECK constraint
+  // Safe migration: allow 'superadmin' and 'admin' roles in users table CHECK constraint
   const usersSqlRow = await db.get<{ sql?: string }>(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
   );
-  if (usersSqlRow?.sql && !usersSqlRow.sql.includes("'admin'")) {
+  if (usersSqlRow?.sql && !usersSqlRow.sql.includes("'superadmin'")) {
+    const existingUserCols = await db.all<{ name: string }>("PRAGMA table_info(users)");
+    const hasPermsCol = existingUserCols.some((c) => c.name === "permissions_json");
+    const hasEncCol = existingUserCols.some((c) => c.name === "password_encrypted");
     await db.exec(`
       PRAGMA foreign_keys = OFF;
       PRAGMA legacy_alter_table = ON;
@@ -367,11 +371,13 @@ async function initSchema(db: DbClient) {
         name TEXT NOT NULL,
         email TEXT UNIQUE NOT NULL,
         password_hash TEXT NOT NULL,
-        role TEXT NOT NULL CHECK(role IN ('admin', 'teacher', 'student')),
+        password_encrypted TEXT DEFAULT NULL,
+        role TEXT NOT NULL CHECK(role IN ('superadmin', 'admin', 'teacher', 'student')),
+        permissions_json TEXT DEFAULT NULL,
         created_at TEXT DEFAULT (datetime('now', 'localtime'))
       );
-      INSERT INTO users (id, name, email, password_hash, role, created_at)
-      SELECT id, name, email, password_hash, role, created_at FROM users_old;
+      INSERT INTO users (id, name, email, password_hash, password_encrypted, role, permissions_json, created_at)
+      SELECT id, name, email, password_hash, ${hasEncCol ? "password_encrypted" : "NULL"}, role, ${hasPermsCol ? "permissions_json" : "NULL"}, created_at FROM users_old;
       DROP TABLE users_old;
       COMMIT;
       PRAGMA legacy_alter_table = OFF;
@@ -379,46 +385,109 @@ async function initSchema(db: DbClient) {
     `);
   }
 
-  // Safe migration: add permissions_json column to users for teacher feature permissions
+  // Safe migration: add permissions_json and password_encrypted columns to users
   const userCols = await db.all<{ name: string }>("PRAGMA table_info(users)");
   if (!userCols.some((c) => c.name === "permissions_json")) {
     await db.exec("ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT NULL");
   }
+  if (!userCols.some((c) => c.name === "password_encrypted")) {
+    await db.exec("ALTER TABLE users ADD COLUMN password_encrypted TEXT DEFAULT NULL");
+  }
+}
+
+async function performOneTimeResetV6(db: DbClient) {
+  await db.exec(
+    "CREATE TABLE IF NOT EXISTS _app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+  );
+  const flag = await db.get<{ value: string }>(
+    "SELECT value FROM _app_meta WHERE key = 'reset_v6_done'"
+  );
+  if (flag?.value === "1") return;
+
+  // Wipe all application data cleanly
+  await db.exec(`
+    PRAGMA foreign_keys = OFF;
+    DELETE FROM quiz_game_answers;
+    DELETE FROM quiz_game_participants;
+    DELETE FROM quiz_game_questions;
+    DELETE FROM quiz_games;
+    DELETE FROM exam_attempts;
+    DELETE FROM exam_submissions;
+    DELETE FROM exam_classrooms;
+    DELETE FROM exam_questions;
+    DELETE FROM exams;
+    DELETE FROM assignment_submissions;
+    DELETE FROM assignments;
+    DELETE FROM students;
+    DELETE FROM classrooms;
+    DELETE FROM sessions;
+    DELETE FROM rate_limits;
+    DELETE FROM users;
+    DELETE FROM sqlite_sequence;
+    PRAGMA foreign_keys = ON;
+  `);
+
+  const superadminPassword = process.env.SUPERADMIN_INITIAL_PASSWORD || "wvh?o2sb!WAUz7%*ML";
+  const adminPassword = process.env.ADMIN_INITIAL_PASSWORD || "*2iBf35&a8znCz#$";
+
+  await db.run(
+    "INSERT INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
+    "Super Admin",
+    "superadmin",
+    bcrypt.hashSync(superadminPassword, 10),
+    encryptPasswordForVault(superadminPassword),
+    "superadmin"
+  );
+
+  await db.run(
+    "INSERT INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
+    "Quản trị viên",
+    "admin",
+    bcrypt.hashSync(adminPassword, 10),
+    encryptPasswordForVault(adminPassword),
+    "admin"
+  );
+
+  await db.run(
+    "INSERT OR REPLACE INTO _app_meta (key, value) VALUES ('reset_v6_done', '1')"
+  );
 }
 
 async function ensureAdminUser(db: DbClient) {
-  // Normalize legacy demo emails to clean usernames
-  await db.run("UPDATE users SET email = 'admin' WHERE email = 'admin@azotalite.vn'");
-  await db.run("UPDATE users SET email = 'giaovien' WHERE email = 'giaovien@azotalite.vn'");
-  await db.run("UPDATE users SET email = 'hocsinh' WHERE email = 'hocsinh@azotalite.vn'");
-  await db.run("UPDATE students SET email = 'hocsinh' WHERE email = 'hocsinh@azotalite.vn'");
+  const existingSuper = await db.get<{ id: number }>(
+    "SELECT id FROM users WHERE role = 'superadmin'"
+  );
+  if (!existingSuper) {
+    const superPw = process.env.SUPERADMIN_INITIAL_PASSWORD || "wvh?o2sb!WAUz7%*ML";
+    await db.run(
+      "INSERT OR IGNORE INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
+      "Super Admin",
+      "superadmin",
+      bcrypt.hashSync(superPw, 10),
+      encryptPasswordForVault(superPw),
+      "superadmin"
+    );
+  }
 
   const existing = await db.get<{ id: number }>(
     "SELECT id FROM users WHERE role = 'admin' OR email = 'admin'"
   );
   if (!existing) {
-    let initialAdminPassword = process.env.ADMIN_INITIAL_PASSWORD || "";
-    if (!initialAdminPassword) {
-      if (process.env.NODE_ENV === "production") {
-        initialAdminPassword = crypto.randomBytes(12).toString("base64url");
-        console.warn(
-          `[Security] ADMIN_INITIAL_PASSWORD is not set in production. Generated one-time initial password for 'admin': ${initialAdminPassword} — please change it immediately.`
-        );
-      } else {
-        initialAdminPassword = "123456";
-      }
-    }
+    const initialAdminPassword =
+      process.env.ADMIN_INITIAL_PASSWORD || "*2iBf35&a8znCz#$";
     const adminHash = bcrypt.hashSync(initialAdminPassword, 10);
     await db.run(
-      "INSERT OR IGNORE INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
+      "INSERT OR IGNORE INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
       "Quản trị viên",
       "admin",
       adminHash,
+      encryptPasswordForVault(initialAdminPassword),
       "admin"
     );
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 async function seedDemoData(db: DbClient) {
   if (process.env.NODE_ENV === "production" && process.env.ENABLE_DEMO_SEED !== "true") {
     return;
@@ -681,7 +750,7 @@ export async function getDb(): Promise<DbClient> {
 
         if (currentVersion < SCHEMA_VERSION) {
           await initSchema(db);
-          await seedDemoData(db);
+          await performOneTimeResetV6(db);
           await ensureAdminUser(db);
           await db.exec(
             "CREATE TABLE IF NOT EXISTS _app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"

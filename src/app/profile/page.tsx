@@ -24,10 +24,19 @@ interface UserInfo {
   id: number;
   name: string;
   email: string;
-  role: "admin" | "teacher" | "student";
+  role: "superadmin" | "admin" | "teacher" | "student";
 }
 
 function getRoleMeta(role: UserInfo["role"]) {
+  if (role === "superadmin") {
+    return {
+      label: "Super Admin",
+      badgeClass: "bg-rose-100 text-rose-800 border-rose-200",
+      homeHref: "/admin/users",
+      homeLabel: "Quay lại Quản trị",
+      portalSubtitle: "Quản trị tối cao (Super Admin)",
+    };
+  }
   if (role === "admin") {
     return {
       label: "Quản trị viên",
@@ -458,10 +467,14 @@ export default function ProfilePage() {
           <Link href={roleMeta.homeHref} className="flex items-center gap-2.5">
             <div
               className={`w-9 h-9 rounded-lg flex items-center justify-center shadow ${
-                user.role === "admin" ? "bg-purple-500" : "bg-blue-500"
+                user.role === "superadmin"
+                  ? "bg-rose-500"
+                  : user.role === "admin"
+                    ? "bg-purple-500"
+                    : "bg-blue-500"
               }`}
             >
-              {user.role === "admin" ? (
+              {user.role === "admin" || user.role === "superadmin" ? (
                 <ShieldCheck className="w-5 h-5" />
               ) : (
                 <GraduationCap className="w-5 h-5" />

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { getDb } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isAdminRole } from "@/lib/auth";
 
 function toAsciiSlug(input: string): string {
   return input
@@ -19,7 +19,7 @@ export async function GET(
   context: { params: Promise<{ code: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "teacher" && user.role !== "admin")) {
+  if (!user || (user.role !== "teacher" && !isAdminRole(user.role))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   if (user.role === "teacher" && !user.permissions.classroom_games) {
@@ -47,7 +47,7 @@ export async function GET(
     code
   );
 
-  if (!game || (user.role !== "admin" && game.teacher_id !== user.id)) {
+  if (!game || (!isAdminRole(user.role) && game.teacher_id !== user.id)) {
     return NextResponse.json({ error: "Không tìm thấy phòng chơi." }, { status: 404 });
   }
 

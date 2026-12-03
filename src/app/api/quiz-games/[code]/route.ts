@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isAdminRole } from "@/lib/auth";
 import { shuffleArray } from "@/lib/exam-shuffle";
 
 function createSeededRng(seed: number): () => number {
@@ -62,7 +62,7 @@ export async function GET(
   }
 
   const isTeacherOwner =
-    user.role === "admin" || (user.role === "teacher" && game.teacher_id === user.id);
+    isAdminRole(user.role) || (user.role === "teacher" && game.teacher_id === user.id);
 
   // If student, verify membership in this classroom
   if (!isTeacherOwner) {
@@ -248,7 +248,7 @@ export async function PATCH(
   context: { params: Promise<{ code: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "teacher" && user.role !== "admin")) {
+  if (!user || (user.role !== "teacher" && !isAdminRole(user.role))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -260,7 +260,7 @@ export async function PATCH(
     code
   );
 
-  if (!game || (user.role !== "admin" && game.teacher_id !== user.id)) {
+  if (!game || (!isAdminRole(user.role) && game.teacher_id !== user.id)) {
     return NextResponse.json({ error: "Không tìm thấy phòng chơi." }, { status: 404 });
   }
 
@@ -281,7 +281,7 @@ export async function DELETE(
   context: { params: Promise<{ code: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "teacher" && user.role !== "admin")) {
+  if (!user || (user.role !== "teacher" && !isAdminRole(user.role))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -293,7 +293,7 @@ export async function DELETE(
     code
   );
 
-  if (!game || (user.role !== "admin" && game.teacher_id !== user.id)) {
+  if (!game || (!isAdminRole(user.role) && game.teacher_id !== user.id)) {
     return NextResponse.json({ error: "Không tìm thấy phòng chơi." }, { status: 404 });
   }
 

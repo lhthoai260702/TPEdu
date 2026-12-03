@@ -8,11 +8,17 @@ import {
 
 export const SESSION_COOKIE = "azota_lite_session";
 
+export type UserRole = "superadmin" | "admin" | "teacher" | "student";
+
+export function isAdminRole(role: string | null | undefined): boolean {
+  return role === "admin" || role === "superadmin";
+}
+
 export interface AuthUser {
   id: number;
   name: string;
   email: string;
-  role: "admin" | "teacher" | "student";
+  role: UserRole;
   permissions: TeacherPermissions;
 }
 
@@ -34,7 +40,7 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     id: number;
     name: string;
     email: string;
-    role: "admin" | "teacher" | "student";
+    role: UserRole;
     permissions_json: string | null;
   }>(
     `SELECT u.id, u.name, u.email, u.role, u.permissions_json

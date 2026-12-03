@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { encryptPasswordForVault } from "@/lib/password-vault";
 import {
   buildStudentTemplateWorkbook,
   parseStudentsFromExcelBuffer,
@@ -210,7 +211,7 @@ export async function POST(
 
   // Perform actual import in a transaction
   const insertUserSql =
-    "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'student')";
+    "INSERT INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, 'student')";
   const insertStudentSql =
     "INSERT INTO students (classroom_id, user_id, student_code, full_name, email) VALUES (?, ?, ?, ?, ?)";
 
@@ -262,8 +263,16 @@ export async function POST(
         if (existingUser) {
           userId = existingUser.id;
         } else {
-          const passwordHash = getPasswordHash(st.password);
-          const userRes = await tx.run(insertUserSql, fullName, usernameLower, passwordHash);
+          const rawPwd = st.password || "123456";
+          const passwordHash = getPasswordHash(rawPwd);
+          const passwordEncrypted = encryptPasswordForVault(rawPwd);
+          const userRes = await tx.run(
+            insertUserSql,
+            fullName,
+            usernameLower,
+            passwordHash,
+            passwordEncrypted
+          );
           userId = Number(userRes.lastInsertRowid);
           accountsCreated++;
         }

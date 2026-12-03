@@ -30,14 +30,16 @@ import {
   AlertCircle,
   SlidersHorizontal,
   Check,
+  Copy,
 } from "lucide-react";
 
 interface UserRecord {
   id: number;
   name: string;
   email: string;
-  role: "admin" | "teacher" | "student";
+  role: "superadmin" | "admin" | "teacher" | "student";
   permissions?: TeacherPermissions;
+  visible_password?: string | null;
   created_at: string;
 }
 
@@ -157,12 +159,15 @@ export default function AdminUsersPage() {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<UserRecord | null>(null);
   const [users, setUsers] = useState<UserRecord[]>([]);
-  const [filter, setFilter] = useState<"all" | "teacher" | "student" | "admin">("all");
+  const [filter, setFilter] = useState<"all" | "teacher" | "student" | "admin" | "superadmin">("all");
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"teacher" | "student">("teacher");
+  const [role, setRole] = useState<"admin" | "teacher" | "student">("teacher");
+  const [revealedIds, setRevealedIds] = useState<Record<number, boolean>>({});
+  const [revealAllPasswords, setRevealAllPasswords] = useState(false);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
   const [createPerms, setCreatePerms] = useState<TeacherPermissions>({
     ...EMPTY_TEACHER_PERMISSIONS,
   });
@@ -201,7 +206,7 @@ export default function AdminUsersPage() {
       .then((d) => {
         if (!d.user) {
           router.replace("/login");
-        } else if (d.user.role !== "admin") {
+        } else if (d.user.role !== "admin" && d.user.role !== "superadmin") {
           router.replace(d.user.role === "teacher" ? "/admin/dashboard-welcome" : "/student");
         } else {
           setCurrentUser(d.user);
@@ -234,7 +239,9 @@ export default function AdminUsersPage() {
         setSuccess(
           role === "teacher"
             ? `Đã tạo tài khoản Giáo viên (${data.user.email}) với ${permCount}/${TEACHER_PERMISSION_LIST.length} quyền chức năng!`
-            : `Đã tạo tài khoản Học sinh (${data.user.email}) thành công!`
+            : role === "admin"
+              ? `Đã tạo tài khoản Admin (${data.user.email}) thành công!`
+              : `Đã tạo tài khoản Học sinh (${data.user.email}) thành công!`
         );
         setName("");
         setEmail("");
@@ -337,6 +344,7 @@ export default function AdminUsersPage() {
         setNewPassword("");
         setToastMsg(data.message || "Đã cập nhật mật khẩu thành công.");
         setTimeout(() => setToastMsg(""), 4000);
+        loadUsers();
       }
     } catch {
       setPwError("Lỗi kết nối máy chủ.");
@@ -458,7 +466,7 @@ export default function AdminUsersPage() {
               <select
                 value={role}
                 onChange={(e) => {
-                  const nextRole = e.target.value as "teacher" | "student";
+                  const nextRole = e.target.value as "admin" | "teacher" | "student";
                   setRole(nextRole);
                   if (nextRole === "teacher") {
                     setCreatePerms({ ...EMPTY_TEACHER_PERMISSIONS });
@@ -468,6 +476,9 @@ export default function AdminUsersPage() {
               >
                 <option value="teacher">Vai trò: Giáo viên</option>
                 <option value="student">Vai trò: Học sinh</option>
+                {currentUser?.role === "superadmin" && (
+                  <option value="admin">Vai trò: Admin</option>
+                )}
               </select>
 
               <input
@@ -525,14 +536,38 @@ export default function AdminUsersPage() {
         {/* Users List */}
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="font-bold text-slate-800">Danh sách tài khoản ({filtered.length})</h3>
-            <div className="flex gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h3 className="font-bold text-slate-800">Danh sách tài khoản ({filtered.length})</h3>
+              {currentUser?.role === "superadmin" && (
+                <button
+                  type="button"
+                  onClick={() => setRevealAllPasswords((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  {revealAllPasswords ? (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5" />
+                      <span>Ẩn tất cả mật khẩu</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Hiện tất cả mật khẩu</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
               {(
                 [
                   { id: "all", label: "Tất cả" },
                   { id: "teacher", label: "Giáo viên" },
                   { id: "student", label: "Học sinh" },
                   { id: "admin", label: "Admin" },
+                  ...(currentUser?.role === "superadmin"
+                    ? [{ id: "superadmin" as const, label: "Super Admin" }]
+                    : []),
                 ] as const
               ).map((tab) => (
                 <button
@@ -557,6 +592,9 @@ export default function AdminUsersPage() {
                   <th className="px-5 py-3">ID</th>
                   <th className="px-5 py-3">Họ và tên</th>
                   <th className="px-5 py-3">Tên đăng nhập</th>
+                  {currentUser?.role === "superadmin" && (
+                    <th className="px-5 py-3">Mật khẩu</th>
+                  )}
                   <th className="px-5 py-3">Vai trò</th>
                   <th className="px-5 py-3">Quyền chức năng</th>
                   <th className="px-5 py-3">Ngày tạo</th>
@@ -565,18 +603,73 @@ export default function AdminUsersPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((u) => {
+                  const isSuperAdmin = currentUser?.role === "superadmin";
                   const enabledPerms =
                     u.role === "teacher" && u.permissions
                       ? TEACHER_PERMISSION_LIST.filter((p) => u.permissions?.[p.key])
                       : [];
+                  const isPwRevealed = revealAllPasswords || Boolean(revealedIds[u.id]);
+                  const canEditTarget =
+                    u.role === "teacher" ||
+                    u.role === "student" ||
+                    (isSuperAdmin && u.role === "admin");
+                  const canResetPwTarget =
+                    canEditTarget || (isSuperAdmin && u.id === currentUser?.id);
 
                   return (
                     <tr key={u.id} className="hover:bg-slate-50/70">
                       <td className="px-5 py-3 text-slate-400 font-mono text-xs">#{u.id}</td>
                       <td className="px-5 py-3 font-semibold text-slate-800">{u.name}</td>
-                      <td className="px-5 py-3 text-slate-600">{u.email}</td>
+                      <td className="px-5 py-3 text-slate-600 font-mono text-xs">{u.email}</td>
+                      {isSuperAdmin && (
+                        <td className="px-5 py-3">
+                          {u.visible_password ? (
+                            <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
+                              <span className="font-mono text-xs text-slate-800 select-all">
+                                {isPwRevealed ? u.visible_password : "••••••••"}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealedIds((prev) => ({ ...prev, [u.id]: !prev[u.id] }))
+                                }
+                                className="p-0.5 text-slate-400 hover:text-blue-600 cursor-pointer"
+                                title={isPwRevealed ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                              >
+                                {isPwRevealed ? (
+                                  <EyeOff className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(u.visible_password || "");
+                                  setCopiedId(u.id);
+                                  setTimeout(() => setCopiedId(null), 1500);
+                                }}
+                                className="p-0.5 text-slate-400 hover:text-emerald-600 cursor-pointer"
+                                title="Sao chép mật khẩu"
+                              >
+                                {copiedId === u.id ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-400 italic">Chưa lưu</span>
+                          )}
+                        </td>
+                      )}
                       <td className="px-5 py-3">
-                        {u.role === "admin" ? (
+                        {u.role === "superadmin" ? (
+                          <span className="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                            Super Admin
+                          </span>
+                        ) : u.role === "admin" ? (
                           <span className="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-purple-50 text-purple-700">
                             Admin
                           </span>
@@ -616,7 +709,7 @@ export default function AdminUsersPage() {
                         {formatDateTime(u.created_at)}
                       </td>
                       <td className="px-5 py-3 text-right">
-                        {u.role !== "admin" ? (
+                        {canResetPwTarget ? (
                           <div className="inline-flex items-center gap-1">
                             {u.role === "teacher" && (
                               <button
@@ -634,13 +727,15 @@ export default function AdminUsersPage() {
                             >
                               <KeyRound className="w-4 h-4" />
                             </button>
-                            <button
-                              onClick={() => handleDeleteUser(u)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                              title="Xóa tài khoản"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {canEditTarget && u.id !== currentUser?.id && (
+                              <button
+                                onClick={() => handleDeleteUser(u)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                                title="Xóa tài khoản"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         ) : (
                           <span className="text-xs text-slate-300">—</span>
