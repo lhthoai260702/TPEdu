@@ -55,9 +55,13 @@ export async function GET() {
 
   const isSuperAdmin = user.role === "superadmin";
   const db = await getDb();
-  const rows = await db.all<DbUserRow>(
-    "SELECT id, name, email, role, permissions_json, password_encrypted, created_at FROM users ORDER BY id DESC"
-  );
+  const rows = isSuperAdmin
+    ? await db.all<DbUserRow>(
+        "SELECT id, name, email, role, permissions_json, password_encrypted, created_at FROM users ORDER BY id DESC"
+      )
+    : await db.all<DbUserRow>(
+        "SELECT id, name, email, role, permissions_json, password_encrypted, created_at FROM users WHERE role != 'superadmin' ORDER BY id DESC"
+      );
 
   return NextResponse.json({
     users: rows.map((row) => serializeUser(row, isSuperAdmin)),
@@ -176,11 +180,16 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Không tìm thấy tài khoản." }, { status: 404 });
   }
 
-  if (targetUser.role === "superadmin" && (!isSuperAdmin || targetUser.id !== currentUser.id)) {
-    return NextResponse.json(
-      { error: "Không thể cập nhật tài khoản Super Admin khác." },
-      { status: 403 }
-    );
+  if (targetUser.role === "superadmin") {
+    if (!isSuperAdmin) {
+      return NextResponse.json({ error: "Không tìm thấy tài khoản." }, { status: 404 });
+    }
+    if (targetUser.id !== currentUser.id) {
+      return NextResponse.json(
+        { error: "Không thể cập nhật tài khoản Super Admin khác." },
+        { status: 403 }
+      );
+    }
   }
 
   if (targetUser.role === "admin" && !isSuperAdmin) {
