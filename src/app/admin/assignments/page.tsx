@@ -5,6 +5,7 @@ import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import { useDialog } from "@/components/DialogProvider";
 import { formatDateTime } from "@/lib/utils";
+import { getCached, setCached } from "@/lib/client-cache";
 import {
   ClipboardList,
   Plus,
@@ -34,9 +35,10 @@ interface ClassroomOption {
 
 export default function AdminAssignmentsPage() {
   const dialog = useDialog();
-  const [assignments, setAssignments] = useState<AssignmentItem[]>([]);
-  const [classrooms, setClassrooms] = useState<ClassroomOption[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedAssign = getCached<{ assignments: AssignmentItem[]; classrooms: ClassroomOption[] }>("/api/assignments");
+  const [assignments, setAssignments] = useState<AssignmentItem[]>(cachedAssign?.assignments || []);
+  const [classrooms, setClassrooms] = useState<ClassroomOption[]>(cachedAssign?.classrooms || []);
+  const [loading, setLoading] = useState(!cachedAssign);
   const [showModal, setShowModal] = useState(false);
 
   const [title, setTitle] = useState("");
@@ -46,25 +48,24 @@ export default function AdminAssignmentsPage() {
   const [maxScore, setMaxScore] = useState(10);
   const [saving, setSaving] = useState(false);
 
-  async function loadAll() {
-    setLoading(true);
-    const [aRes, cRes] = await Promise.all([fetch("/api/assignments"), fetch("/api/classrooms")]);
+  async function loadAll(background = false) {
+    if (!background) setLoading(true);
+    const aRes = await fetch("/api/assignments");
     if (aRes.ok) {
       const d = await aRes.json();
+      setCached("/api/assignments", d);
       setAssignments(d.assignments || []);
-    }
-    if (cRes.ok) {
-      const d = await cRes.json();
       setClassrooms(d.classrooms || []);
     }
     setLoading(false);
   }
 
   useEffect(() => {
-    loadAll();
+    loadAll(Boolean(cachedAssign));
     if (typeof window !== "undefined" && window.location.search.includes("create=1")) {
       setShowModal(true);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function handleCreate(e: React.FormEvent) {

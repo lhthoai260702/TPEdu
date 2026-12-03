@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { clearClientCache } from "@/lib/client-cache";
 import {
   LayoutDashboard,
   ClipboardList,
@@ -106,6 +107,7 @@ export default function AdminShell({
 
   async function handleLogout() {
     cachedAdminUser = null;
+    clearClientCache();
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();

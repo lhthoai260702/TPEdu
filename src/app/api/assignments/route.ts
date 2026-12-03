@@ -9,19 +9,25 @@ export async function GET() {
   }
 
   const db = await getDb();
-  const assignments = await db.all(
-    `SELECT a.*,
-            cl.name as classroom_name,
-            (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id) as submission_count,
-            (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') as graded_count
-     FROM assignments a
-     LEFT JOIN classrooms cl ON cl.id = a.classroom_id
-     WHERE a.teacher_id = ?
-     ORDER BY a.id DESC`,
-    user.id
-  );
+  const [assignments, classrooms] = await Promise.all([
+    db.all(
+      `SELECT a.*,
+              cl.name as classroom_name,
+              (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id) as submission_count,
+              (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') as graded_count
+       FROM assignments a
+       LEFT JOIN classrooms cl ON cl.id = a.classroom_id
+       WHERE a.teacher_id = ?
+       ORDER BY a.id DESC`,
+      user.id
+    ),
+    db.all(
+      `SELECT id, name FROM classrooms WHERE teacher_id = ? ORDER BY LOWER(name) ASC`,
+      user.id
+    ),
+  ]);
 
-  return NextResponse.json({ assignments });
+  return NextResponse.json({ assignments, classrooms });
 }
 
 export async function POST(request: Request) {

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import { useDialog } from "@/components/DialogProvider";
+import { getCached, setCached } from "@/lib/client-cache";
 import {
   FileText,
   Plus,
@@ -48,18 +49,20 @@ type SelectedFolder = number | "unassigned" | null;
 
 export default function AdminExamsPage() {
   const dialog = useDialog();
-  const [exams, setExams] = useState<ExamItem[]>([]);
-  const [classrooms, setClassrooms] = useState<ClassroomInfo[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedExams = getCached<{ exams: ExamItem[]; classrooms: ClassroomInfo[] }>("/api/exams");
+  const [exams, setExams] = useState<ExamItem[]>(cachedExams?.exams || []);
+  const [classrooms, setClassrooms] = useState<ClassroomInfo[]>(cachedExams?.classrooms || []);
+  const [loading, setLoading] = useState(!cachedExams);
   const [viewMode, setViewMode] = useState<"all" | "by_class">("all");
   const [selectedFolder, setSelectedFolder] = useState<SelectedFolder>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
-  async function loadExams() {
-    setLoading(true);
+  async function loadExams(background = false) {
+    if (!background) setLoading(true);
     const res = await fetch("/api/exams");
     if (res.ok) {
       const data = await res.json();
+      setCached("/api/exams", data);
       setExams(data.exams || []);
       setClassrooms(data.classrooms || []);
     }
@@ -67,7 +70,8 @@ export default function AdminExamsPage() {
   }
 
   useEffect(() => {
-    loadExams();
+    loadExams(Boolean(cachedExams));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function handleDelete(id: number, title: string) {

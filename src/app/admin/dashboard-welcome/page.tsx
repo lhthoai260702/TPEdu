@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
+import { getCached, setCached } from "@/lib/client-cache";
 import {
   ClipboardList,
   FileText,
@@ -44,12 +45,17 @@ interface DashboardData {
 }
 
 export default function DashboardWelcomePage() {
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [data, setData] = useState<DashboardData | null>(() => getCached<DashboardData>("/api/dashboard"));
 
   useEffect(() => {
     fetch("/api/dashboard")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setData(d));
+      .then((d) => {
+        if (d) {
+          setCached("/api/dashboard", d);
+          setData(d);
+        }
+      });
   }, []);
 
   return (

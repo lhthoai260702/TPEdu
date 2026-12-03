@@ -9,32 +9,43 @@ export async function GET() {
   }
 
   const db = await getDb();
-  const rawExams = await db.all<
-    Record<string, unknown> & {
-      classroom_id: number | null;
-      classroom_ids_csv: string | null;
-    }
-  >(
-    `SELECT e.*,
-            COALESCE(
-              (SELECT GROUP_CONCAT(cl2.name, ', ')
+  const [rawExams, classrooms] = await Promise.all([
+    db.all<
+      Record<string, unknown> & {
+        classroom_id: number | null;
+        classroom_ids_csv: string | null;
+      }
+    >(
+      `SELECT e.id, e.teacher_id, e.classroom_id, e.title, e.description,
+              e.duration_minutes, e.share_code, e.is_published, e.show_answers,
+              e.shuffle_questions, e.max_attempts, e.due_date, e.created_at,
+              COALESCE(
+                (SELECT GROUP_CONCAT(cl2.name, ', ')
+                 FROM exam_classrooms ec
+                 JOIN classrooms cl2 ON cl2.id = ec.classroom_id
+                 WHERE ec.exam_id = e.id),
+                cl.name
+              ) as classroom_name,
+              (SELECT GROUP_CONCAT(ec.classroom_id, ',')
                FROM exam_classrooms ec
-               JOIN classrooms cl2 ON cl2.id = ec.classroom_id
-               WHERE ec.exam_id = e.id),
-              cl.name
-            ) as classroom_name,
-            (SELECT GROUP_CONCAT(ec.classroom_id, ',')
-             FROM exam_classrooms ec
-             WHERE ec.exam_id = e.id) as classroom_ids_csv,
-            (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count,
-            (SELECT COUNT(*) FROM exam_submissions s WHERE s.exam_id = e.id) as submission_count,
-            (SELECT ROUND(AVG(s.score), 2) FROM exam_submissions s WHERE s.exam_id = e.id) as avg_score
-     FROM exams e
-     LEFT JOIN classrooms cl ON cl.id = e.classroom_id
-     WHERE e.teacher_id = ?
-     ORDER BY e.id DESC`,
-    user.id
-  );
+               WHERE ec.exam_id = e.id) as classroom_ids_csv,
+              (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count,
+              (SELECT COUNT(*) FROM exam_submissions s WHERE s.exam_id = e.id) as submission_count,
+              (SELECT ROUND(AVG(s.score), 2) FROM exam_submissions s WHERE s.exam_id = e.id) as avg_score
+       FROM exams e
+       LEFT JOIN classrooms cl ON cl.id = e.classroom_id
+       WHERE e.teacher_id = ?
+       ORDER BY e.id DESC`,
+      user.id
+    ),
+    db.all(
+      `SELECT id, name, grade, academic_year
+       FROM classrooms
+       WHERE teacher_id = ?
+       ORDER BY LOWER(name) ASC`,
+      user.id
+    ),
+  ]);
 
   const exams = rawExams.map((row) => {
     const idSet = new Set<number>();
@@ -54,14 +65,6 @@ export async function GET() {
       classroom_ids: [...idSet],
     };
   });
-
-  const classrooms = await db.all(
-    `SELECT id, name, grade, academic_year
-     FROM classrooms
-     WHERE teacher_id = ?
-     ORDER BY LOWER(name) ASC`,
-    user.id
-  );
 
   return NextResponse.json({ exams, classrooms });
 }

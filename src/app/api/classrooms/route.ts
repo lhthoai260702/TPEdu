@@ -16,34 +16,46 @@ export async function GET() {
     now
   );
 
-  const rawClassrooms = await db.all<{
-    id: number;
-    name: string;
-    grade: string;
-    academic_year: string;
-    join_code: string;
-    student_count: number;
-    exam_count: number;
-    assignment_count: number;
-    active_quiz_code?: string | null;
-    active_quiz_title?: string | null;
-  }>(
-    `SELECT cl.*,
-            (SELECT COUNT(*) FROM students s WHERE s.classroom_id = cl.id) as student_count,
-            (SELECT COUNT(DISTINCT e.id)
-             FROM exams e
-             LEFT JOIN exam_classrooms ec ON ec.exam_id = e.id
-             WHERE e.teacher_id = cl.teacher_id
-               AND (e.classroom_id = cl.id OR ec.classroom_id = cl.id)
-            ) as exam_count,
-            (SELECT COUNT(*) FROM assignments a WHERE a.teacher_id = cl.teacher_id AND a.classroom_id = cl.id) as assignment_count,
-            (SELECT g.code FROM quiz_games g WHERE g.classroom_id = cl.id AND g.status = 'active' ORDER BY g.id DESC LIMIT 1) as active_quiz_code,
-            (SELECT g.title FROM quiz_games g WHERE g.classroom_id = cl.id AND g.status = 'active' ORDER BY g.id DESC LIMIT 1) as active_quiz_title
-     FROM classrooms cl
-     WHERE cl.teacher_id = ?
-     ORDER BY cl.id DESC`,
-    user.id
-  );
+  const [rawClassrooms, activeQuizGames] = await Promise.all([
+    db.all<{
+      id: number;
+      name: string;
+      grade: string;
+      academic_year: string;
+      join_code: string;
+      student_count: number;
+      exam_count: number;
+      assignment_count: number;
+      active_quiz_code?: string | null;
+      active_quiz_title?: string | null;
+    }>(
+      `SELECT cl.*,
+              (SELECT COUNT(*) FROM students s WHERE s.classroom_id = cl.id) as student_count,
+              (SELECT COUNT(DISTINCT e.id)
+               FROM exams e
+               LEFT JOIN exam_classrooms ec ON ec.exam_id = e.id
+               WHERE e.teacher_id = cl.teacher_id
+                 AND (e.classroom_id = cl.id OR ec.classroom_id = cl.id)
+              ) as exam_count,
+              (SELECT COUNT(*) FROM assignments a WHERE a.teacher_id = cl.teacher_id AND a.classroom_id = cl.id) as assignment_count,
+              (SELECT g.code FROM quiz_games g WHERE g.classroom_id = cl.id AND g.status = 'active' ORDER BY g.id DESC LIMIT 1) as active_quiz_code,
+              (SELECT g.title FROM quiz_games g WHERE g.classroom_id = cl.id AND g.status = 'active' ORDER BY g.id DESC LIMIT 1) as active_quiz_title
+       FROM classrooms cl
+       WHERE cl.teacher_id = ?
+       ORDER BY cl.id DESC`,
+      user.id
+    ),
+    db.all(
+      `SELECT g.id, g.classroom_id, g.title, g.code, g.duration_minutes, g.ends_at,
+              cl.name as classroom_name,
+              (SELECT COUNT(*) FROM quiz_game_participants p WHERE p.game_id = g.id) as participant_count
+       FROM quiz_games g
+       JOIN classrooms cl ON cl.id = g.classroom_id
+       WHERE g.teacher_id = ? AND g.status = 'active'
+       ORDER BY g.id DESC`,
+      user.id
+    ),
+  ]);
 
   const classrooms = await Promise.all(
     rawClassrooms.map(async (cl) => {
@@ -73,17 +85,6 @@ export async function GET() {
         avg_exam_score: examStats?.avg_score ?? null,
       };
     })
-  );
-
-  const activeQuizGames = await db.all(
-    `SELECT g.id, g.classroom_id, g.title, g.code, g.duration_minutes, g.ends_at,
-            cl.name as classroom_name,
-            (SELECT COUNT(*) FROM quiz_game_participants p WHERE p.game_id = g.id) as participant_count
-     FROM quiz_games g
-     JOIN classrooms cl ON cl.id = g.classroom_id
-     WHERE g.teacher_id = ? AND g.status = 'active'
-     ORDER BY g.id DESC`,
-    user.id
   );
 
   return NextResponse.json({ classrooms, activeQuizGames });

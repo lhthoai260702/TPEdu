@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import AdminShell from "@/components/AdminShell";
 import { useDialog } from "@/components/DialogProvider";
 import ExcelStudentImporter from "@/components/ExcelStudentImporter";
+import { getCached, setCached } from "@/lib/client-cache";
 import {
   Users,
   Plus,
@@ -45,9 +46,10 @@ interface ActiveQuizGame {
 export default function ClassesPage() {
   const router = useRouter();
   const dialog = useDialog();
-  const [classrooms, setClassrooms] = useState<Classroom[]>([]);
-  const [activeQuizGames, setActiveQuizGames] = useState<ActiveQuizGame[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedClasses = getCached<{ classrooms: Classroom[]; activeQuizGames: ActiveQuizGame[] }>("/api/classrooms");
+  const [classrooms, setClassrooms] = useState<Classroom[]>(cachedClasses?.classrooms || []);
+  const [activeQuizGames, setActiveQuizGames] = useState<ActiveQuizGame[]>(cachedClasses?.activeQuizGames || []);
+  const [loading, setLoading] = useState(!cachedClasses);
   const [showModal, setShowModal] = useState(false);
   const [name, setName] = useState("");
   const [grade, setGrade] = useState("Khối 10");
@@ -59,11 +61,12 @@ export default function ClassesPage() {
   } | null>(null);
   const [importedAfterCreate, setImportedAfterCreate] = useState(false);
 
-  async function loadClasses() {
-    setLoading(true);
+  async function loadClasses(background = false) {
+    if (!background) setLoading(true);
     const res = await fetch("/api/classrooms");
     if (res.ok) {
       const data = await res.json();
+      setCached("/api/classrooms", data);
       setClassrooms(data.classrooms || []);
       setActiveQuizGames(data.activeQuizGames || []);
     }
@@ -71,10 +74,11 @@ export default function ClassesPage() {
   }
 
   useEffect(() => {
-    loadClasses();
+    loadClasses(Boolean(cachedClasses));
     if (typeof window !== "undefined" && window.location.search.includes("create=1")) {
       setShowModal(true);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function openCreateModal() {

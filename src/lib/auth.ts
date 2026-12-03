@@ -11,10 +11,18 @@ export interface AuthUser {
   role: "admin" | "teacher" | "student";
 }
 
+const SESSION_CACHE_TTL_MS = 30_000;
+const sessionCache = new Map<string, { user: AuthUser; cachedAt: number }>();
+
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
+
+  const cached = sessionCache.get(token);
+  if (cached && Date.now() - cached.cachedAt < SESSION_CACHE_TTL_MS) {
+    return cached.user;
+  }
 
   const db = await getDb();
   const row = await db.get<AuthUser>(
@@ -25,7 +33,17 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     token
   );
 
-  return row ?? null;
+  if (row) {
+    sessionCache.set(token, { user: row, cachedAt: Date.now() });
+    if (sessionCache.size > 200) {
+      const oldestKey = sessionCache.keys().next().value;
+      if (oldestKey) sessionCache.delete(oldestKey);
+    }
+    return row;
+  }
+
+  sessionCache.delete(token);
+  return null;
 }
 
 function shouldUseSecureCookie(request?: Request): boolean {
@@ -77,6 +95,9 @@ export async function invalidateUserSessions(
   userId: number,
   exceptCurrent = false
 ): Promise<void> {
+  for (const [k, v] of sessionCache.entries()) {
+    if (v.user.id === userId) sessionCache.delete(k);
+  }
   const db = await getDb();
   if (exceptCurrent) {
     const cookieStore = await cookies();
@@ -97,6 +118,7 @@ export async function destroySession(): Promise<void> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (token) {
+    sessionCache.delete(token);
     const db = await getDb();
     await db.run("DELETE FROM sessions WHERE token = ?", token);
   }
