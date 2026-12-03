@@ -113,7 +113,7 @@ async function initSchema(db: DbClient) {
       password_encrypted TEXT DEFAULT NULL,
       role TEXT NOT NULL CHECK(role IN ('superadmin', 'admin', 'teacher', 'student')),
       permissions_json TEXT DEFAULT NULL,
-      created_at TEXT DEFAULT (datetime('now', 'localtime'))
+      created_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
@@ -135,7 +135,7 @@ async function initSchema(db: DbClient) {
       grade TEXT DEFAULT '',
       academic_year TEXT DEFAULT '2026-2027',
       join_code TEXT UNIQUE NOT NULL,
-      created_at TEXT DEFAULT (datetime('now', 'localtime'))
+      created_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS students (
@@ -146,7 +146,7 @@ async function initSchema(db: DbClient) {
       full_name TEXT NOT NULL,
       email TEXT DEFAULT '',
       phone TEXT DEFAULT '',
-      created_at TEXT DEFAULT (datetime('now', 'localtime'))
+      created_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS exams (
@@ -164,7 +164,7 @@ async function initSchema(db: DbClient) {
       due_date TEXT DEFAULT '',
       raw_markup TEXT DEFAULT '',
       assets_json TEXT DEFAULT '{}',
-      created_at TEXT DEFAULT (datetime('now', 'localtime'))
+      created_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS exam_questions (
@@ -194,7 +194,7 @@ async function initSchema(db: DbClient) {
       total_questions INTEGER NOT NULL DEFAULT 0,
       score REAL NOT NULL DEFAULT 0,
       duration_seconds INTEGER NOT NULL DEFAULT 0,
-      submitted_at TEXT DEFAULT (datetime('now', 'localtime'))
+      submitted_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS assignments (
@@ -206,7 +206,7 @@ async function initSchema(db: DbClient) {
       due_date TEXT DEFAULT '',
       share_code TEXT UNIQUE NOT NULL,
       max_score REAL NOT NULL DEFAULT 10.0,
-      created_at TEXT DEFAULT (datetime('now', 'localtime'))
+      created_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS assignment_submissions (
@@ -221,7 +221,7 @@ async function initSchema(db: DbClient) {
       status TEXT NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted', 'graded')),
       score REAL,
       feedback TEXT DEFAULT '',
-      submitted_at TEXT DEFAULT (datetime('now', 'localtime')),
+      submitted_at TEXT DEFAULT (datetime('now')),
       graded_at TEXT
     );
 
@@ -254,7 +254,7 @@ async function initSchema(db: DbClient) {
       assets_json TEXT DEFAULT '{}',
       started_at INTEGER NOT NULL,
       ends_at INTEGER NOT NULL,
-      created_at TEXT DEFAULT (datetime('now', 'localtime'))
+      created_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS quiz_game_questions (

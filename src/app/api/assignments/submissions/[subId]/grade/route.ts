@@ -46,7 +46,7 @@ export async function PATCH(
 
   await db.run(
     `UPDATE assignment_submissions
-     SET score = ?, feedback = ?, status = 'graded', graded_at = datetime('now', 'localtime')
+     SET score = ?, feedback = ?, status = 'graded', graded_at = datetime('now')
      WHERE id = ?`,
     score,
     feedback,
