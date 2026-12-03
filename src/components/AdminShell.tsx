@@ -55,6 +55,8 @@ const navItems = [
   },
 ];
 
+let cachedAdminUser: UserInfo | null = null;
+
 export default function AdminShell({
   children,
   title,
@@ -64,33 +66,46 @@ export default function AdminShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [user, setUser] = useState<UserInfo | null>(null);
+  const [user, setUser] = useState<UserInfo | null>(cachedAdminUser);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
-    const loadMe = () => {
+    const loadMe = (force = false) => {
+      if (!force && cachedAdminUser) {
+        setUser(cachedAdminUser);
+        return;
+      }
       fetch("/api/auth/me")
         .then((r) => r.json())
         .then((data) => {
           if (!data.user) {
+            cachedAdminUser = null;
             router.replace("/login");
           } else if (data.user.role === "admin") {
+            cachedAdminUser = null;
             router.replace("/admin/users");
           } else if (data.user.role !== "teacher") {
+            cachedAdminUser = null;
             router.replace("/student");
           } else {
+            cachedAdminUser = data.user;
             setUser(data.user);
           }
         })
-        .catch(() => router.replace("/login"));
+        .catch(() => {
+          cachedAdminUser = null;
+          router.replace("/login");
+        });
     };
 
-    loadMe();
-    window.addEventListener("user-profile-updated", loadMe);
-    return () => window.removeEventListener("user-profile-updated", loadMe);
+    const handleProfileUpdated = () => loadMe(true);
+    loadMe(false);
+    window.addEventListener("user-profile-updated", handleProfileUpdated);
+    return () => window.removeEventListener("user-profile-updated", handleProfileUpdated);
   }, [router]);
 
   async function handleLogout() {
+    cachedAdminUser = null;
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();

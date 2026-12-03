@@ -647,12 +647,27 @@ export async function getDb(): Promise<DbClient> {
   if (global.__azotaSchemaVersion !== SCHEMA_VERSION) {
     if (!global.__azotaInitPromise) {
       global.__azotaInitPromise = (async () => {
-        const versionRow = await db.get<{ user_version: number }>("PRAGMA user_version");
-        if ((versionRow?.user_version ?? 0) < SCHEMA_VERSION) {
+        let currentVersion = 0;
+        try {
+          const row = await db.get<{ value: string }>(
+            "SELECT value FROM _app_meta WHERE key = 'schema_version'"
+          );
+          currentVersion = Number(row?.value ?? 0);
+        } catch {
+          currentVersion = 0;
+        }
+
+        if (currentVersion < SCHEMA_VERSION) {
           await initSchema(db);
           await seedDemoData(db);
           await ensureAdminUser(db);
-          await db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+          await db.exec(
+            "CREATE TABLE IF NOT EXISTS _app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+          );
+          await db.run(
+            "INSERT OR REPLACE INTO _app_meta (key, value) VALUES ('schema_version', ?)",
+            String(SCHEMA_VERSION)
+          );
         }
         global.__azotaSchemaVersion = SCHEMA_VERSION;
       })().catch((err) => {
