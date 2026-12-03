@@ -7,7 +7,7 @@ import path from "path";
 
 export type MixPartType = "multiple_choice" | "true_false" | "short_answer" | "essay";
 
-export type ExamMixFormat = "grade_12" | "grade_10_11";
+export type ExamMixFormat = "grade_12" | "grade_10_11" | "english";
 
 export interface ExamMixMetadata {
   department: string; // Sở/ Phòng GD
@@ -541,6 +541,7 @@ interface ParsedQuestion {
   correctMcIndex: number; // 0..3 or -1 if unknown
   tfAnswers: Array<"D" | "S">; // length 4 for true_false
   shortAnswer: string; // for short_answer
+  isMatchingAnswerOnly?: boolean; // e.g. <#g0> "Question 37. A" with shared A/B/C/D options in introNodes
   warning?: string;
 }
 
@@ -549,6 +550,8 @@ interface ParsedPart {
   type: MixPartType;
   shuffleMode: number; // 0=none, 1=q only, 2=opt only, 3=q+opt
   headerNode: OrderedNode | null;
+  introNodes: OrderedNode[]; // instruction / reading passage / shared options before questions
+  isGroupOnly?: boolean; // true for English <gN> groups without PHẦN header
   titleText: string;
   questions: ParsedQuestion[];
 }
@@ -558,6 +561,8 @@ interface ParsedDocument {
   docRootAttrs: Record<string, string>;
   sectPrNode: OrderedNode | null;
   parts: ParsedPart[];
+  questionLabelPrefix: "Câu" | "Question";
+  continuousNumbering: boolean;
   warnings: string[];
 }
 
@@ -612,7 +617,9 @@ function findMcLabelsInParagraph(virtualText: string, expectedNextIdx: number): 
 
   // Must start with the expected next letter (after optional whitespace/tabs and optional * or #)
   const expectedLetter = letters[expectedNextIdx];
-  const startRe = new RegExp(`^[\\s\\u00a0\\t]*([*#])?(${expectedLetter})\\.(?=[\\s\\u00a0\\t]|$|\\uFFFC)`);
+  const startRe = new RegExp(
+    `^[\\s\\u00a0\\t]*([*#])?(${expectedLetter})\\.(?=[\\s\\u00a0\\t]|$|\\uFFFC|[a-zA-Z0-9"'(\\[])`
+  );
   const startMatch = startRe.exec(virtualText);
   if (!startMatch) return [];
 
@@ -639,7 +646,9 @@ function findMcLabelsInParagraph(virtualText: string, expectedNextIdx: number): 
     const nextLetter = letters[nextIdx];
     const sub = virtualText.slice(searchFrom);
     // Delimiter: tab (with optional spaces) OR 2+ spaces (regular or NBSP)
-    const nextRe = new RegExp(`(?:\\t[ \\u00a0]*|[ \\u00a0]{2,})([*#])?(${nextLetter})\\.(?=[\\s\\u00a0\\t]|$|\\uFFFC)`);
+    const nextRe = new RegExp(
+      `(?:\\t[ \\u00a0]*|[ \\u00a0]{2,})([*#])?(${nextLetter})\\.(?=[\\s\\u00a0\\t]|$|\\uFFFC|[a-zA-Z0-9"'(\\[])`
+    );
     const m = nextRe.exec(sub);
     if (!m) break;
 
@@ -666,18 +675,77 @@ function findMcLabelsInParagraph(virtualText: string, expectedNextIdx: number): 
   return matches;
 }
 
+function hasNumPr(pNode: OrderedNode): boolean {
+  const children = getChildren(pNode, "w:p");
+  const pPr = findChild(children, "w:pPr");
+  if (!pPr) return false;
+  return Boolean(findChild(getChildren(pPr, "w:pPr"), "w:numPr"));
+}
+
 function parseMultipleChoiceQuestion(
   originalNumber: number,
   bodyNodes: OrderedNode[]
 ): ParsedQuestion {
   const firstNode = bodyNodes[0];
   const firstStream = buildParagraphStream(firstNode);
-  const qMatch = firstStream.virtualText.match(/^[\s\u00a0\t]*Câu\s+\d+\s*[:.)][\s\u00a0\t]*/i);
+  const qMatch = firstStream.virtualText.match(
+    /^[\s\u00a0\t]*(?:Câu|Question)\s+\d+\s*[:.)][\s\u00a0\t]*/i
+  );
   const stemStartIdx = qMatch ? qMatch[0].length : 0;
-  const firstStemTokens = trimTokens(firstStream.tokens.slice(stemStartIdx));
+  const remainingFirstTokens = firstStream.tokens.slice(stemStartIdx);
+  const remainingFirstText = firstStream.virtualText.slice(stemStartIdx);
 
+  // Case A: Matching / shared-bank question like "<#g0>" -> "Question 37. A"
+  const matchingAnsOnly = remainingFirstText.replace(/\u00a0/g, " ").trim().match(/^([A-D])$/i);
+  if (matchingAnsOnly && bodyNodes.length === 1) {
+    const letters = ["A", "B", "C", "D"];
+    const ansLetter = matchingAnsOnly[1].toUpperCase();
+    const correctIdx = letters.indexOf(ansLetter);
+    return {
+      originalNumber,
+      partType: "multiple_choice",
+      firstStemTokens: [],
+      firstStemPPr: firstStream.pPr,
+      extraStemNodes: [],
+      options: [],
+      correctMcIndex: correctIdx,
+      tfAnswers: [],
+      shortAnswer: "",
+      isMatchingAnswerOnly: true,
+    };
+  }
+
+  let firstStemTokens = trimTokens(remainingFirstTokens);
   const extraStemNodes: OrderedNode[] = [];
   const options: ParsedOption[] = [];
+
+  // Case B: Inline options right on the same paragraph as "Question 1. A. ... B. ... C. ... D. ..."
+  const inlineFirstLabels = findMcLabelsInParagraph(remainingFirstText, 0);
+  if (inlineFirstLabels.length > 0) {
+    firstStemTokens = [];
+    for (let mIdx = 0; mIdx < inlineFirstLabels.length; mIdx++) {
+      const cur = inlineFirstLabels[mIdx];
+      const next = inlineFirstLabels[mIdx + 1];
+      const sliceEnd = next ? next.matchStart : remainingFirstTokens.length;
+      const optTokens = trimTokens(remainingFirstTokens.slice(cur.contentStart, sliceEnd));
+      const labelMarks = getStreamMarksInRange(remainingFirstTokens, cur.labelStart, cur.labelEnd);
+      const contentMarks = getStreamMarksInRange(remainingFirstTokens, cur.contentStart, sliceEnd);
+
+      options.push({
+        originalLabel: cur.letter,
+        firstLineTokens: optTokens,
+        extraNodes: [],
+        labelMarks,
+        contentMarks,
+        hasStarPrefix: cur.hasStar,
+        isCorrect: false,
+        plainText: tokensPlainText(optTokens),
+      });
+    }
+  }
+
+  let autoNumCount = 0;
+  const mcLetters = ["A", "B", "C", "D"];
 
   for (let i = 1; i < bodyNodes.length; i++) {
     const node = bodyNodes[i];
@@ -718,11 +786,86 @@ function parseMultipleChoiceQuestion(
           plainText: tokensPlainText(optTokens),
         });
       }
+    } else if (hasNumPr(node) && options.length < 4) {
+      // Word auto-numbered list option (e.g. A., B., C., D. via w:numPr), possibly with a second literal option after TAB (e.g. "\tC. ...")
+      const autoLabel = mcLetters[autoNumCount] || mcLetters[options.length] || "A";
+      autoNumCount += 1;
+
+      const trailingLiteralRe =
+        /(?:\t[ \u00a0]*|[ \u00a0]{2,})([*#])?([B-D])\.(?=[\s\u00a0\t]|$|\uFFFC|[a-zA-Z0-9"'(\[])/;
+      const trailingMatch = trailingLiteralRe.exec(stream.virtualText);
+
+      if (trailingMatch) {
+        const firstSliceEnd = trailingMatch.index;
+        const firstOptTokens = trimTokens(stream.tokens.slice(0, firstSliceEnd));
+        const firstContentMarks = getStreamMarksInRange(stream.tokens, 0, firstSliceEnd);
+        options.push({
+          originalLabel: autoLabel,
+          firstLineTokens: firstOptTokens,
+          extraNodes: [],
+          labelMarks: { bold: false, underline: false, highlight: false, color: null },
+          contentMarks: firstContentMarks,
+          hasStarPrefix: false,
+          isCorrect: false,
+          plainText: tokensPlainText(firstOptTokens),
+        });
+
+        const secondLetter = trailingMatch[2];
+        const absEndOfDot = trailingMatch.index + trailingMatch[0].length;
+        const absLetterPos = absEndOfDot - 2;
+        let absContentStart = absEndOfDot;
+        while (
+          absContentStart < stream.virtualText.length &&
+          /[\s\u00a0\t]/.test(stream.virtualText[absContentStart])
+        ) {
+          absContentStart++;
+        }
+        const secondOptTokens = trimTokens(stream.tokens.slice(absContentStart));
+        const secondLabelMarks = getStreamMarksInRange(stream.tokens, absLetterPos, absEndOfDot);
+        const secondContentMarks = getStreamMarksInRange(
+          stream.tokens,
+          absContentStart,
+          stream.tokens.length
+        );
+        options.push({
+          originalLabel: secondLetter,
+          firstLineTokens: secondOptTokens,
+          extraNodes: [],
+          labelMarks: secondLabelMarks,
+          contentMarks: secondContentMarks,
+          hasStarPrefix: Boolean(trailingMatch[1]),
+          isCorrect: false,
+          plainText: tokensPlainText(secondOptTokens),
+        });
+      } else {
+        const optTokens = trimTokens(stream.tokens);
+        const contentMarks = getStreamMarksInRange(stream.tokens, 0, stream.tokens.length);
+        options.push({
+          originalLabel: autoLabel,
+          firstLineTokens: optTokens,
+          extraNodes: [],
+          labelMarks: { bold: false, underline: false, highlight: false, color: null },
+          contentMarks,
+          hasStarPrefix: false,
+          isCorrect: false,
+          plainText: tokensPlainText(optTokens),
+        });
+      }
     } else if (options.length === 0) {
       extraStemNodes.push(cloneDeep(node));
     } else {
       // Continuation paragraph of the last option
       options[options.length - 1].extraNodes.push(cloneDeep(node));
+    }
+  }
+
+  // If mixed auto-numbered + literal options came in A, C, B, D order (e.g. 2-column numPr layout), sort to A, B, C, D
+  if (autoNumCount > 0 && options.length === 4) {
+    const labelSet = new Set(options.map((o) => o.originalLabel));
+    if (labelSet.size === 4 && mcLetters.every((l) => labelSet.has(l))) {
+      options.sort(
+        (a, b) => mcLetters.indexOf(a.originalLabel) - mcLetters.indexOf(b.originalLabel)
+      );
     }
   }
 
@@ -1008,6 +1151,11 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
   const parts: ParsedPart[] = [];
   let currentPart: ParsedPart | null = null;
   let pendingShuffleMode: number | null = null;
+  let pendingGroupOpened = false;
+  let pendingIntroNodes: OrderedNode[] = [];
+  let pendingIntroTitle = "";
+  let englishQuestionCount = 0;
+  let vietnameseQuestionCount = 0;
 
   let currentQNumber: number | null = null;
   let currentQNodes: OrderedNode[] = [];
@@ -1018,17 +1166,27 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
       currentQNodes = [];
       return;
     }
-    if (!currentPart) {
+    if (!currentPart || pendingGroupOpened) {
+      const partIdx = parts.length + 1;
       currentPart = {
-        index: parts.length + 1,
+        index: partIdx,
         type: "multiple_choice",
         shuffleMode: pendingShuffleMode ?? 3,
         headerNode: null,
-        titleText: "PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn.",
+        introNodes: pendingIntroNodes,
+        isGroupOnly: true,
+        titleText:
+          pendingIntroTitle ||
+          (englishQuestionCount > vietnameseQuestionCount
+            ? `Group ${partIdx}`
+            : `Nhóm ${partIdx}`),
         questions: [],
       };
       parts.push(currentPart);
       pendingShuffleMode = null;
+      pendingGroupOpened = false;
+      pendingIntroNodes = [];
+      pendingIntroTitle = "";
     }
 
     let q: ParsedQuestion;
@@ -1070,7 +1228,7 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
       }
 
       // Check end-of-exam marker
-      if (/^[-–—*\s]*HẾT[-–—*\s]*$/i.test(plain)) {
+      if (/^[-–—*\s]*HẾT[-–—*\s]*$/i.test(plain) || /^[-–—*\s]*THE\s+END[-–—*\s]*$/i.test(plain)) {
         flushQuestion();
         break;
       }
@@ -1081,12 +1239,15 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
         break;
       }
 
-      // Check shuffle group directive <g0>, <g1>, <g2>, <g3>, <g4> (<g4> = Tự luận, không trộn)
-      const gMatch = plain.match(/^<g([0-4])>$/i);
+      // Check shuffle group directive <g0>..<g4> or <#g0>..<#g3>
+      const gMatch = plain.match(/^<(#)?g([0-4])>$/i);
       if (gMatch) {
         flushQuestion();
-        const modeNum = Number(gMatch[1]);
+        const modeNum = Number(gMatch[2]);
         pendingShuffleMode = modeNum === 4 ? 0 : modeNum;
+        pendingGroupOpened = true;
+        pendingIntroNodes = [];
+        pendingIntroTitle = "";
         continue;
       }
 
@@ -1096,23 +1257,33 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
         const partType = detectPartType(plain);
         const shuffleMode = pendingShuffleMode ?? defaultShuffleModeForPart(partType);
         pendingShuffleMode = null;
+        pendingGroupOpened = false;
         currentPart = {
           index: parts.length + 1,
           type: partType,
           shuffleMode,
           headerNode: cloneDeep(item),
+          introNodes: pendingIntroNodes,
+          isGroupOnly: false,
           titleText: plain,
           questions: [],
         };
+        pendingIntroNodes = [];
+        pendingIntroTitle = "";
         parts.push(currentPart);
         continue;
       }
 
-      // Check Câu N: / Câu N.
-      const qMatch = plain.match(/^Câu\s+(\d+)\s*[:.)]/i);
+      // Check Câu N: / Câu N. / Question N: / Question N.
+      const qMatch = plain.match(/^(Câu|Question)\s+(\d+)\s*[:.)]/i);
       if (qMatch) {
         flushQuestion();
-        currentQNumber = Number(qMatch[1]);
+        if (qMatch[1].toLowerCase() === "question") {
+          englishQuestionCount += 1;
+        } else {
+          vietnameseQuestionCount += 1;
+        }
+        currentQNumber = Number(qMatch[2]);
         currentQNodes = [cloneDeep(item)];
         continue;
       }
@@ -1120,11 +1291,19 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
       // Inside an active question -> append
       if (currentQNumber !== null) {
         currentQNodes.push(cloneDeep(item));
+      } else if (pendingGroupOpened) {
+        // Instruction / reading passage / shared options between <gN> and first Question
+        pendingIntroNodes.push(cloneDeep(item));
+        if (!pendingIntroTitle && plain) {
+          pendingIntroTitle = plain.length > 90 ? `${plain.slice(0, 87)}...` : plain;
+        }
       }
     } else if (tag === "w:tbl") {
-      // Only attach tables that belong inside a question (skip pre-exam header tables)
+      // Attach tables inside a question OR inside a group's intro passage
       if (currentQNumber !== null) {
         currentQNodes.push(cloneDeep(item));
+      } else if (pendingGroupOpened) {
+        pendingIntroNodes.push(cloneDeep(item));
       }
     }
   }
@@ -1134,7 +1313,7 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
   const warnings: string[] = [];
   if (parts.length === 0 || parts.every((p) => p.questions.length === 0)) {
     throw new Error(
-      "Không tìm thấy câu hỏi nào trong file Word. Vui lòng kiểm tra định dạng (PHẦN I / Câu 1: ...)."
+      "Không tìm thấy câu hỏi nào trong file Word. Vui lòng kiểm tra định dạng (PHẦN I / Câu 1: ... hoặc Question 1. ...)."
     );
   }
 
@@ -1144,11 +1323,18 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
     }
   }
 
+  const questionLabelPrefix: "Câu" | "Question" =
+    englishQuestionCount > vietnameseQuestionCount ? "Question" : "Câu";
+  const continuousNumbering =
+    questionLabelPrefix === "Question" || parts.every((p) => Boolean(p.isGroupOnly));
+
   return {
     zip,
     docRootAttrs,
     sectPrNode,
     parts,
+    questionLabelPrefix,
+    continuousNumbering,
     warnings,
   };
 }
@@ -1167,6 +1353,8 @@ export async function previewExamDocx(buffer: Buffer): Promise<ParsedExamPreview
     essay: 0,
   };
 
+  let globalPreviewNum = 0;
+
   for (const part of parsed.parts) {
     parts.push({
       index: part.index,
@@ -1178,6 +1366,8 @@ export async function previewExamDocx(buffer: Buffer): Promise<ParsedExamPreview
     counts[part.type] += part.questions.length;
 
     part.questions.forEach((q, idx) => {
+      globalPreviewNum += 1;
+      const displayNum = parsed.continuousNumbering ? globalPreviewNum : idx + 1;
       const stemText = tokensPlainText(q.firstStemTokens);
       let answerSummary = "—";
       let optionsPreview: ParsedQuestionPreview["optionsPreview"];
@@ -1206,11 +1396,17 @@ export async function previewExamDocx(buffer: Buffer): Promise<ParsedExamPreview
         answerSummary = q.shortAnswer || "Chưa rõ";
       }
 
+      const fallbackStem = q.isMatchingAnswerOnly
+        ? "(Điền cụm từ/câu vào đoạn văn)"
+        : optionsPreview && optionsPreview.length > 0
+        ? optionsPreview.map((o) => `${o.label}. ${o.text}`).join(" | ")
+        : "(Câu hỏi có hình ảnh / công thức)";
+
       questions.push({
         partIndex: part.index,
         partType: q.partType,
-        number: idx + 1,
-        stemPreview: stemText || "(Câu hỏi có hình ảnh / công thức)",
+        number: displayNum,
+        stemPreview: stemText || fallbackStem,
         optionsPreview,
         answerSummary,
         hasWarning: Boolean(q.warning),
@@ -1219,7 +1415,12 @@ export async function previewExamDocx(buffer: Buffer): Promise<ParsedExamPreview
     });
   }
 
-  const detectedFormat: ExamMixFormat = counts.essay > 0 ? "grade_10_11" : "grade_12";
+  const detectedFormat: ExamMixFormat =
+    parsed.questionLabelPrefix === "Question"
+      ? "english"
+      : counts.essay > 0
+      ? "grade_10_11"
+      : "grade_12";
 
   return {
     parts,
@@ -1278,6 +1479,7 @@ function buildExamVariant(
   for (let attempt = 0; attempt < 15; attempt++) {
     const variantParts: ShuffledPartVariant[] = [];
     const sigParts: string[] = [];
+    let globalQuestionNumber = 0;
 
     for (const part of parsed.parts) {
       const shuffleQ = !isOriginal && (part.shuffleMode === 1 || part.shuffleMode === 3);
@@ -1287,8 +1489,20 @@ function buildExamVariant(
       sigParts.push(qOrder.map((q) => q.originalNumber).join(","));
 
       const shuffledQs: ShuffledQuestionVariant[] = qOrder.map((q, idx) => {
-        const displayNumber = idx + 1;
+        globalQuestionNumber += 1;
+        const displayNumber = parsed.continuousNumbering ? globalQuestionNumber : idx + 1;
         if (q.partType === "multiple_choice") {
+          if (q.isMatchingAnswerOnly) {
+            return {
+              partType: q.partType,
+              displayNumber,
+              question: q,
+              orderedOptions: [],
+              mcAnswerLetter: q.correctMcIndex >= 0 ? letters[q.correctMcIndex] || "" : "",
+              tfAnswerList: [],
+              shortAnswer: "",
+            };
+          }
           const orderedOptions = shuffleOpts ? cryptoShuffle(q.options) : [...q.options];
           const cIdx = orderedOptions.findIndex((o) => o.isCorrect);
           return {
@@ -1514,24 +1728,108 @@ function buildHeaderTablesXml(meta: ExamMixMetadata, examCode: string): OrderedN
   return [parseSingleNode(tbl1Xml), parseSingleNode(spacerXml), parseSingleNode(tbl2Xml)];
 }
 
-function buildQuestionNodes(qv: ShuffledQuestionVariant): OrderedNode[] {
+function replacePlaceholdersInNormalizedNode(
+  node: OrderedNode,
+  startNum: number,
+  endNum: number,
+  blankState: { nextNum: number }
+): OrderedNode {
+  const tag = getTagName(node);
+  if (!tag) return node;
+
+  if (tag === "w:p") {
+    const stream = buildParagraphStream(node);
+    if (!/###[se]|####/.test(stream.virtualText)) {
+      return node;
+    }
+    const newTokens: InlineToken[] = [];
+    let i = 0;
+    const vt = stream.virtualText;
+    while (i < stream.tokens.length) {
+      const rest = vt.slice(i);
+      if (rest.startsWith("###s")) {
+        const rep = String(startNum);
+        const refTok = stream.tokens[i];
+        for (const ch of rep) {
+          newTokens.push({ kind: "char", ch, rPr: refTok.rPr, rPrKey: refTok.rPrKey });
+        }
+        i += 4;
+      } else if (rest.startsWith("###e")) {
+        const rep = String(endNum);
+        const refTok = stream.tokens[i];
+        for (const ch of rep) {
+          newTokens.push({ kind: "char", ch, rPr: refTok.rPr, rPrKey: refTok.rPrKey });
+        }
+        i += 4;
+      } else if (rest.startsWith("####")) {
+        const rep = String(blankState.nextNum);
+        blankState.nextNum += 1;
+        const refTok = stream.tokens[i];
+        for (const ch of rep) {
+          newTokens.push({ kind: "char", ch, rPr: refTok.rPr, rPrKey: refTok.rPrKey });
+        }
+        i += 4;
+      } else {
+        newTokens.push(stream.tokens[i]);
+        i += 1;
+      }
+    }
+    const pChildren: OrderedNode[] = [];
+    if (stream.pPr) {
+      pChildren.push(stream.pPr);
+    }
+    pChildren.push(...tokensToInlineNodes(newTokens));
+    return { "w:p": pChildren };
+  }
+
+  return node;
+}
+
+function buildQuestionNodes(
+  qv: ShuffledQuestionVariant,
+  questionLabelPrefix: "Câu" | "Question" = "Câu"
+): OrderedNode[] {
   const out: OrderedNode[] = [];
   const q = qv.question;
+  const labelPrefix = `${questionLabelPrefix} ${qv.displayNumber}. `;
 
-  // 1. First stem paragraph: "Câu N. " + original stem runs
-  const stemPPr = parseSingleNode(
-    `<w:pPr><w:spacing w:before="80" w:after="20" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr>`
-  );
-  const firstParaChildren: OrderedNode[] = [
-    stemPPr,
-    makeStyledTextRun(`Câu ${qv.displayNumber}. `, { bold: true }),
-    ...tokensToInlineNodes(q.firstStemTokens),
-  ];
-  out.push({ "w:p": firstParaChildren });
+  // Special case: <#g0> matching question ("Question 37. A" -> hide answer in student paper)
+  if (q.isMatchingAnswerOnly) {
+    const pPr = parseSingleNode(
+      `<w:pPr><w:spacing w:before="60" w:after="20" w:line="240" w:lineRule="auto"/></w:pPr>`
+    );
+    out.push({
+      "w:p": [
+        pPr,
+        makeStyledTextRun(labelPrefix, { bold: true }),
+        makeStyledTextRun("______"),
+      ],
+    });
+    return out;
+  }
 
-  // 2. Extra stem paragraphs & tables
-  for (const extra of q.extraStemNodes) {
-    out.push(normalizeNodeTreeForOutput(extra));
+  const hasEmptyStem =
+    q.firstStemTokens.length === 0 &&
+    q.extraStemNodes.length === 0 &&
+    qv.partType === "multiple_choice" &&
+    qv.orderedOptions.length > 0;
+
+  // 1. First stem paragraph: "Câu N. " / "Question N. " + original stem runs (unless merged inline with 4-col options)
+  if (!hasEmptyStem) {
+    const stemPPr = parseSingleNode(
+      `<w:pPr><w:spacing w:before="80" w:after="20" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr>`
+    );
+    const firstParaChildren: OrderedNode[] = [
+      stemPPr,
+      makeStyledTextRun(labelPrefix, { bold: true }),
+      ...tokensToInlineNodes(q.firstStemTokens),
+    ];
+    out.push({ "w:p": firstParaChildren });
+
+    // 2. Extra stem paragraphs & tables
+    for (const extra of q.extraStemNodes) {
+      out.push(normalizeNodeTreeForOutput(extra));
+    }
   }
 
   // 3. Options
@@ -1550,6 +1848,26 @@ function buildQuestionNodes(qv: ShuffledQuestionVariant): OrderedNode[] {
       if (maxLen <= 18) cols = 4;
       else if (maxLen <= 40) cols = 2;
       else cols = 1;
+    }
+
+    if (hasEmptyStem && cols === 4) {
+      const pPr = parseSingleNode(
+        `<w:pPr><w:tabs><w:tab w:val="left" w:pos="1417"/><w:tab w:val="left" w:pos="3685"/><w:tab w:val="left" w:pos="5953"/><w:tab w:val="left" w:pos="8220"/></w:tabs><w:spacing w:before="60" w:after="20" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:firstLine="0"/></w:pPr>`
+      );
+      const children: OrderedNode[] = [pPr, makeStyledTextRun(labelPrefix, { bold: true })];
+      opts.forEach((opt, idx) => {
+        children.push(makeStyledTextRun(`${letters[idx]}. `, { bold: true, tabBefore: true }));
+        children.push(...tokensToInlineNodes(opt.firstLineTokens));
+      });
+      out.push({ "w:p": children });
+      return out;
+    }
+
+    if (hasEmptyStem) {
+      const stemPPr = parseSingleNode(
+        `<w:pPr><w:spacing w:before="80" w:after="20" w:line="240" w:lineRule="auto"/></w:pPr>`
+      );
+      out.push({ "w:p": [stemPPr, makeStyledTextRun(labelPrefix, { bold: true })] });
     }
 
     if (cols === 4) {
@@ -1667,7 +1985,25 @@ async function renderVariantDocxBuffer(
         `<w:pPr><w:spacing w:before="140" w:after="40" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr>`
       );
       bodyChildren.push({ "w:p": [headerPPr, ...pKids] });
-    } else if (vp.part.titleText) {
+    } else if (vp.part.introNodes.length > 0) {
+      // Group intro / instruction / reading passage nodes (e.g. English YoungMix groups)
+      const startNum = vp.questions[0]?.displayNumber ?? 1;
+      const endNum = vp.questions[vp.questions.length - 1]?.displayNumber ?? startNum;
+      const blankState = { nextNum: startNum };
+      vp.part.introNodes.forEach((introNode, idx) => {
+        const cleaned = normalizeNodeTreeForOutput(introNode);
+        const replaced = replacePlaceholdersInNormalizedNode(cleaned, startNum, endNum, blankState);
+        if (idx === 0 && getTagName(replaced) === "w:p") {
+          const pKids = getChildren(replaced, "w:p").filter((k) => getTagName(k) !== "w:pPr");
+          const introPPr = parseSingleNode(
+            `<w:pPr><w:spacing w:before="140" w:after="40" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr>`
+          );
+          bodyChildren.push({ "w:p": [introPPr, ...pKids] });
+        } else {
+          bodyChildren.push(replaced);
+        }
+      });
+    } else if (vp.part.titleText && !vp.part.isGroupOnly) {
       const headerPPr = parseSingleNode(
         `<w:pPr><w:spacing w:before="140" w:after="40" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr>`
       );
@@ -1677,7 +2013,7 @@ async function renderVariantDocxBuffer(
     }
 
     for (const qv of vp.questions) {
-      bodyChildren.push(...buildQuestionNodes(qv));
+      bodyChildren.push(...buildQuestionNodes(qv, parsed.questionLabelPrefix));
     }
   }
 
@@ -1937,6 +2273,59 @@ function buildGrade1011ExcelBuffer(variants: ExamVariantData[]): Buffer {
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
 }
 
+/**
+ * Generates Excel answer key for English exam format (e.g. 40 multiple-choice questions):
+ * - Sheet 1 ("Dap_an_Tieng_Anh"): Clean answer key table (Mã đề + cols 1..N)
+ * - Sheet 2 ("QM_2025_Trac_nghiem"): QM 2025 OMR-compatible sheet for optical grading
+ */
+function buildEnglishExcelBuffer(variants: ExamVariantData[]): Buffer {
+  const mcCount = Math.max(40, ...variants.map((v) => v.mcAnswers.length));
+  const actualCount = Math.max(1, ...variants.map((v) => v.mcAnswers.length));
+
+  const header: string[] = ["Mã đề"];
+  for (let i = 1; i <= actualCount; i++) header.push(`Q${i}`);
+
+  const aoa: string[][] = [header];
+  for (const v of variants) {
+    const row: string[] = [v.code];
+    for (let i = 0; i < actualCount; i++) {
+      row.push(v.mcAnswers[i] || "");
+    }
+    aoa.push(row);
+  }
+
+  const wsMain = XLSX.utils.aoa_to_sheet(aoa);
+  const range = XLSX.utils.decode_range(wsMain["!ref"] || "A1");
+  for (let r = range.s.r; r <= range.e.r; r++) {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const addr = XLSX.utils.encode_cell({ r, c });
+      const cell = wsMain[addr];
+      if (cell) {
+        cell.t = "s";
+        cell.v = cell.v == null ? "" : String(cell.v);
+      }
+    }
+  }
+
+  const cols: XLSX.ColInfo[] = [{ wch: 10 }];
+  for (let i = 0; i < actualCount; i++) cols.push({ wch: 4.5 });
+  wsMain["!cols"] = cols;
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, wsMain, "Dap_an_Tieng_Anh");
+
+  // Sheet 2: QM 2025 OMR-compatible sheet
+  if (mcCount > 0) {
+    const qmWb = XLSX.read(buildQm2025ExcelBuffer(variants), { type: "buffer" });
+    const qmSheet = qmWb.Sheets[qmWb.SheetNames[0]];
+    if (qmSheet) {
+      XLSX.utils.book_append_sheet(wb, qmSheet, "QM_2025_Trac_nghiem");
+    }
+  }
+
+  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+}
+
 export interface MixExportResult {
   zipBuffer: Buffer;
   fileNames: string[];
@@ -1952,6 +2341,7 @@ export interface MixExportResult {
  * - Format-specific Excel answer key:
  *   - grade_12: Dap_an_excel_app_QM_2025.xlsx
  *   - grade_10_11: Dap_an_de_thi_10_11.xlsx
+ *   - english: Dap_an_de_thi_Tieng_Anh.xlsx
  * - QM_2025_A4_Ky-kiem-tra.pdf
  */
 export async function generateMixedExamZip(
@@ -1960,7 +2350,13 @@ export async function generateMixedExamZip(
 ): Promise<MixExportResult> {
   const parsed = await parseSourceDocx(sourceBuffer);
   const hasEssay = parsed.parts.some((p) => p.type === "essay" && p.questions.length > 0);
-  const effectiveFormat: ExamMixFormat = meta.format || (hasEssay ? "grade_10_11" : "grade_12");
+  const defaultFormat: ExamMixFormat =
+    parsed.questionLabelPrefix === "Question"
+      ? "english"
+      : hasEssay
+      ? "grade_10_11"
+      : "grade_12";
+  const effectiveFormat: ExamMixFormat = meta.format || defaultFormat;
 
   const sanitizedCodes = meta.examCodes
     .map((c) => c.trim().replace(/[\\/:*?"<>|]/g, ""))
@@ -1999,11 +2395,15 @@ export async function generateMixedExamZip(
 
   // Add format-specific Excel answer key
   const excelFileName =
-    effectiveFormat === "grade_10_11"
+    effectiveFormat === "english"
+      ? "Dap_an_de_thi_Tieng_Anh.xlsx"
+      : effectiveFormat === "grade_10_11"
       ? "Dap_an_de_thi_10_11.xlsx"
       : "Dap_an_excel_app_QM_2025.xlsx";
   const excelBuf =
-    effectiveFormat === "grade_10_11"
+    effectiveFormat === "english"
+      ? buildEnglishExcelBuffer(allVariants)
+      : effectiveFormat === "grade_10_11"
       ? buildGrade1011ExcelBuffer(allVariants)
       : buildQm2025ExcelBuffer(allVariants);
   bundleZip.file(excelFileName, excelBuf);

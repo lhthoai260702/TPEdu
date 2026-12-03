@@ -91,7 +91,9 @@ export async function POST(request: Request) {
     }
 
     const format =
-      parsedMeta.format === "grade_10_11"
+      parsedMeta.format === "english"
+        ? "english"
+        : parsedMeta.format === "grade_10_11"
         ? "grade_10_11"
         : parsedMeta.format === "grade_12"
         ? "grade_12"

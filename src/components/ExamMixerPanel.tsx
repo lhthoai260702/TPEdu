@@ -291,8 +291,10 @@ export default function ExamMixerPanel() {
       URL.revokeObjectURL(url);
 
       const excelLabel =
-        examFormat === "grade_10_11"
-          ? "file Excel đáp án Lớp 10-11 (kèm Phần IV Tự luận)"
+        examFormat === "english"
+          ? "file Excel đáp án Tiếng Anh (kèm sheet QM 2025)"
+          : examFormat === "grade_10_11"
+          ? "file Excel đáp án Hóa 10-11 (kèm Phần IV Tự luận)"
           : "file Excel đáp án QM 2025";
       setExportSuccess(
         `Đã xuất thành công ${downloadName} gồm đề gốc, ${activeExamCodes.length} mã đề trộn, ${excelLabel} và phiếu trả lời trắc nghiệm A4.`
@@ -343,21 +345,30 @@ export default function ExamMixerPanel() {
             <div className="flex flex-wrap items-center gap-2">
               <a
                 href="/templates/de-mau.docx"
-                download="de-mau-lop-12.docx"
+                download="de-mau-hoa-12.docx"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
-                title="Tải tệp Word đề mẫu Lớp 12 (3 phần trắc nghiệm chuẩn THPT 2025)"
+                title="Tải tệp Word đề mẫu Hóa 12 (3 phần trắc nghiệm chuẩn THPT 2025)"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Đề mẫu Lớp 12</span>
+                <span>Đề mẫu Hóa 12</span>
               </a>
               <a
                 href="/templates/de-mau-10-11.docx"
-                download="de-mau-lop-10-11.docx"
+                download="de-mau-hoa-10-11.docx"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
-                title="Tải tệp Word đề mẫu Lớp 10-11 (4 phần gồm Trắc nghiệm, Đúng/Sai, Trả lời ngắn và Tự luận)"
+                title="Tải tệp Word đề mẫu Hóa 10-11 (4 phần gồm Trắc nghiệm, Đúng/Sai, Trả lời ngắn và Tự luận)"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Đề mẫu Lớp 10-11</span>
+                <span>Đề mẫu Hóa 10-11</span>
+              </a>
+              <a
+                href="/templates/de-mau-tieng-anh.docx"
+                download="de-mau-tieng-anh.docx"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition"
+                title="Tải tệp Word đề mẫu Tiếng Anh (YoungMix: Question 1..40, đoạn văn điền khuyết, đọc hiểu)"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Đề mẫu Tiếng Anh</span>
               </a>
               {file && (
                 <button
@@ -402,7 +413,8 @@ export default function ExamMixerPanel() {
                 Kéo thả tệp Word (.docx) đề gốc vào đây hoặc bấm để chọn tệp
               </p>
               <p className="text-xs text-slate-500 mt-1.5">
-                Hỗ trợ đề Lớp 12 (Phần I TN, Phần II Đ/S, Phần III TLN) và đề Lớp 10-11 (thêm Phần IV Tự luận &lt;g4&gt;) — tối đa 25MB
+                Hỗ trợ đề Hóa 12 (3 phần TN), đề Hóa 10-11 (thêm Phần IV Tự luận &lt;g4&gt;) và đề
+                Tiếng Anh (Question 1..40, &lt;g2&gt;/&lt;g3&gt;/&lt;#g0&gt;) — tối đa 25MB
               </p>
               <div className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-medium shadow-sm hover:bg-blue-700 transition">
                 <FileText className="w-4 h-4" />
@@ -611,10 +623,21 @@ export default function ExamMixerPanel() {
                   (tự động ẩn khi xuất đề in cho học sinh).
                 </li>
                 <li>
-                  <strong>Phần IV (Tự luận - Mẫu Lớp 10-11):</strong> Dùng thẻ nhóm{" "}
+                  <strong>Phần IV (Tự luận - Mẫu Hóa 10-11):</strong> Dùng thẻ nhóm{" "}
                   <code className="px-1 py-0.5 bg-white border rounded">&lt;g4&gt;</code> và tiêu đề{" "}
                   <code className="px-1 py-0.5 bg-white border rounded font-semibold">PHẦN IV. Tự luận</code>{" "}
                   (giữ nguyên thứ tự câu hỏi tự luận khi trộn đề).
+                </li>
+                <li>
+                  <strong>Đề Tiếng Anh (Mẫu YoungMix):</strong> Dùng{" "}
+                  <code className="px-1 py-0.5 bg-white border rounded font-semibold">Question 1.</code>{" "}
+                  … <code className="px-1 py-0.5 bg-white border rounded font-semibold">Question 40.</code>, tô màu đỏ đáp án đúng, hỗ trợ nhóm{" "}
+                  <code className="px-1 py-0.5 bg-white border rounded">&lt;g2&gt;</code>,{" "}
+                  <code className="px-1 py-0.5 bg-white border rounded">&lt;g3&gt;</code>,{" "}
+                  <code className="px-1 py-0.5 bg-white border rounded">&lt;#g0&gt;</code> và ký hiệu điền khuyết{" "}
+                  <code className="px-1 py-0.5 bg-white border rounded">###s</code>,{" "}
+                  <code className="px-1 py-0.5 bg-white border rounded">###e</code>,{" "}
+                  <code className="px-1 py-0.5 bg-white border rounded">(####)</code>.
                 </li>
                 <li>
                   Hỗ trợ thẻ nhóm trộn <code className="px-1 py-0.5 bg-white border rounded">&lt;g3&gt;</code>,{" "}
@@ -648,10 +671,15 @@ export default function ExamMixerPanel() {
                     Định dạng đề &amp; mẫu file Excel đáp án
                   </label>
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-700">
-                    Tự nhận diện: {preview.detectedFormat === "grade_10_11" ? "Lớp 10-11" : "Lớp 12"}
+                    Tự nhận diện:{" "}
+                    {preview.detectedFormat === "english"
+                      ? "Tiếng Anh"
+                      : preview.detectedFormat === "grade_10_11"
+                      ? "Hóa 10-11"
+                      : "Hóa 12"}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <button
                     type="button"
                     onClick={() => setExamFormat("grade_12")}
@@ -661,11 +689,9 @@ export default function ExamMixerPanel() {
                         : "border-slate-200 bg-white/70 hover:border-blue-300"
                     }`}
                   >
-                    <div className="text-xs font-bold text-slate-900">
-                      Format Lớp 12 (THPT 2025)
-                    </div>
+                    <div className="text-xs font-bold text-slate-900">Hóa 12 (THPT 2025)</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      Xuất <code className="font-semibold text-blue-700">Dap_an_excel_app_QM_2025.xlsx</code> (chuẩn App QM 2025)
+                      Xuất <code className="font-semibold text-blue-700">Dap_an_excel_app_QM_2025.xlsx</code>
                     </div>
                   </button>
                   <button
@@ -677,11 +703,23 @@ export default function ExamMixerPanel() {
                         : "border-slate-200 bg-white/70 hover:border-indigo-300"
                     }`}
                   >
-                    <div className="text-xs font-bold text-slate-900">
-                      Format Lớp 10-11 (có Tự luận)
-                    </div>
+                    <div className="text-xs font-bold text-slate-900">Hóa 10-11 (Tự luận)</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      Xuất <code className="font-semibold text-indigo-700">Dap_an_de_thi_10_11.xlsx</code> (đủ 4 phần + sheet Tự luận)
+                      Xuất <code className="font-semibold text-indigo-700">Dap_an_de_thi_10_11.xlsx</code>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExamFormat("english")}
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      examFormat === "english"
+                        ? "border-emerald-600 bg-white ring-2 ring-emerald-500/20 shadow-xs"
+                        : "border-slate-200 bg-white/70 hover:border-emerald-300"
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-slate-900">Tiếng Anh (YoungMix)</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Xuất <code className="font-semibold text-emerald-700">Dap_an_de_thi_Tieng_Anh.xlsx</code>
                     </div>
                   </button>
                 </div>
@@ -989,10 +1027,15 @@ export default function ExamMixerPanel() {
                     <li className="flex items-center gap-2">
                       <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       <span>
-                        {examFormat === "grade_10_11" ? (
+                        {examFormat === "english" ? (
+                          <>
+                            <code className="font-semibold">Dap_an_de_thi_Tieng_Anh.xlsx</code>{" "}
+                            (Bảng đáp án Tiếng Anh Q1–Q40 &amp; sheet QM 2025)
+                          </>
+                        ) : examFormat === "grade_10_11" ? (
                           <>
                             <code className="font-semibold">Dap_an_de_thi_10_11.xlsx</code> (Bảng
-                            đáp án Lớp 10-11 gồm 4 phần, sheet QM 2025 &amp; danh sách Tự luận)
+                            đáp án Hóa 10-11 gồm 4 phần, sheet QM 2025 &amp; danh sách Tự luận)
                           </>
                         ) : (
                           <>
