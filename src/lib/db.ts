@@ -353,39 +353,7 @@ async function initSchema(db: DbClient) {
     `);
   }
 
-  // Safe migration: allow 'superadmin' and 'admin' roles in users table CHECK constraint
-  const usersSqlRow = await db.get<{ sql?: string }>(
-    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
-  );
-  if (usersSqlRow?.sql && !usersSqlRow.sql.includes("'superadmin'")) {
-    const existingUserCols = await db.all<{ name: string }>("PRAGMA table_info(users)");
-    const hasPermsCol = existingUserCols.some((c) => c.name === "permissions_json");
-    const hasEncCol = existingUserCols.some((c) => c.name === "password_encrypted");
-    await db.exec(`
-      PRAGMA foreign_keys = OFF;
-      PRAGMA legacy_alter_table = ON;
-      BEGIN TRANSACTION;
-      ALTER TABLE users RENAME TO users_old;
-      CREATE TABLE users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        email TEXT UNIQUE NOT NULL,
-        password_hash TEXT NOT NULL,
-        password_encrypted TEXT DEFAULT NULL,
-        role TEXT NOT NULL CHECK(role IN ('superadmin', 'admin', 'teacher', 'student')),
-        permissions_json TEXT DEFAULT NULL,
-        created_at TEXT DEFAULT (datetime('now', 'localtime'))
-      );
-      INSERT INTO users (id, name, email, password_hash, password_encrypted, role, permissions_json, created_at)
-      SELECT id, name, email, password_hash, ${hasEncCol ? "password_encrypted" : "NULL"}, role, ${hasPermsCol ? "permissions_json" : "NULL"}, created_at FROM users_old;
-      DROP TABLE users_old;
-      COMMIT;
-      PRAGMA legacy_alter_table = OFF;
-      PRAGMA foreign_keys = ON;
-    `);
-  }
-
-  // Safe migration: add permissions_json and password_encrypted columns to users
+  // Safe migration: add permissions_json and password_encrypted columns to users (if already exists without reset)
   const userCols = await db.all<{ name: string }>("PRAGMA table_info(users)");
   if (!userCols.some((c) => c.name === "permissions_json")) {
     await db.exec("ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT NULL");
@@ -395,43 +363,49 @@ async function initSchema(db: DbClient) {
   }
 }
 
-async function performOneTimeResetV6(db: DbClient) {
+async function performOneTimeResetV6IfNeeded(db: DbClient): Promise<boolean> {
   await db.exec(
     "CREATE TABLE IF NOT EXISTS _app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
   );
   const flag = await db.get<{ value: string }>(
     "SELECT value FROM _app_meta WHERE key = 'reset_v6_done'"
   );
-  if (flag?.value === "1") return;
+  if (flag?.value === "1") return false;
 
-  // Wipe all application data cleanly
-  await db.exec(`
-    PRAGMA foreign_keys = OFF;
-    DELETE FROM quiz_game_answers;
-    DELETE FROM quiz_game_participants;
-    DELETE FROM quiz_game_questions;
-    DELETE FROM quiz_games;
-    DELETE FROM exam_attempts;
-    DELETE FROM exam_submissions;
-    DELETE FROM exam_classrooms;
-    DELETE FROM exam_questions;
-    DELETE FROM exams;
-    DELETE FROM assignment_submissions;
-    DELETE FROM assignments;
-    DELETE FROM students;
-    DELETE FROM classrooms;
-    DELETE FROM sessions;
-    DELETE FROM rate_limits;
-    DELETE FROM users;
-    DELETE FROM sqlite_sequence;
-    PRAGMA foreign_keys = ON;
-  `);
+  // Drop all application tables in strict child-to-parent FK order (100% Turso/LibSQL safe)
+  const dropOrder = [
+    "quiz_game_answers",
+    "quiz_game_participants",
+    "quiz_game_questions",
+    "quiz_games",
+    "exam_attempts",
+    "exam_submissions",
+    "exam_classrooms",
+    "exam_questions",
+    "exams",
+    "assignment_submissions",
+    "assignments",
+    "students",
+    "classrooms",
+    "sessions",
+    "rate_limits",
+    "users",
+    "users_old",
+    "exam_questions_old",
+  ];
+  for (const tbl of dropOrder) {
+    await db.run(`DROP TABLE IF EXISTS ${tbl}`);
+  }
 
+  return true;
+}
+
+async function seedInitialAdminsV6(db: DbClient) {
   const superadminPassword = process.env.SUPERADMIN_INITIAL_PASSWORD || "wvh?o2sb!WAUz7%*ML";
   const adminPassword = process.env.ADMIN_INITIAL_PASSWORD || "*2iBf35&a8znCz#$";
 
   await db.run(
-    "INSERT INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
     "Super Admin",
     "superadmin",
     bcrypt.hashSync(superadminPassword, 10),
@@ -440,7 +414,7 @@ async function performOneTimeResetV6(db: DbClient) {
   );
 
   await db.run(
-    "INSERT INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
     "Quản trị viên",
     "admin",
     bcrypt.hashSync(adminPassword, 10),
@@ -749,9 +723,13 @@ export async function getDb(): Promise<DbClient> {
         }
 
         if (currentVersion < SCHEMA_VERSION) {
+          const didReset = await performOneTimeResetV6IfNeeded(db);
           await initSchema(db);
-          await performOneTimeResetV6(db);
-          await ensureAdminUser(db);
+          if (didReset) {
+            await seedInitialAdminsV6(db);
+          } else {
+            await ensureAdminUser(db);
+          }
           await db.exec(
             "CREATE TABLE IF NOT EXISTS _app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
           );
