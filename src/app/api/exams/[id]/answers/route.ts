@@ -75,7 +75,7 @@ export async function PATCH(
 
     const questions = await tx.all<{
       id: number;
-      question_type: "multiple_choice" | "true_false" | "short_answer";
+      question_type: "multiple_choice" | "true_false" | "short_answer" | "essay";
       correct_option: string;
       points: number;
     }>("SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC", examId);

@@ -90,6 +90,13 @@ export async function POST(request: Request) {
       );
     }
 
+    const format =
+      parsedMeta.format === "grade_10_11"
+        ? "grade_10_11"
+        : parsedMeta.format === "grade_12"
+        ? "grade_12"
+        : undefined;
+
     const meta: ExamMixMetadata = {
       department: String(parsedMeta.department ?? "").trim(),
       school: String(parsedMeta.school ?? "").trim(),
@@ -98,6 +105,7 @@ export async function POST(request: Request) {
       subject: String(parsedMeta.subject ?? "").trim(),
       duration: String(parsedMeta.duration ?? "").trim(),
       examCodes: rawCodes,
+      format,
     };
 
     const buffer = Buffer.from(await file.arrayBuffer());

@@ -54,7 +54,7 @@ interface Question {
   id: number;
   order_index: number;
   part: string;
-  question_type: "multiple_choice" | "true_false" | "short_answer";
+  question_type: "multiple_choice" | "true_false" | "short_answer" | "essay";
   content: string;
   option_a: string;
   option_b: string;
@@ -1098,6 +1098,8 @@ export default function AdminExamDetailPage() {
                         ? "Trắc nghiệm Đúng/Sai"
                         : qType === "short_answer"
                         ? "Trả lời ngắn"
+                        : qType === "essay"
+                        ? "Tự luận"
                         : "Trắc nghiệm"}
                     </span>
                   </div>
@@ -1184,6 +1186,21 @@ export default function AdminExamDetailPage() {
                         value={effectiveCorrect}
                         onChange={(e) => setQuestionDraft(q.id, q.correct_option, e.target.value)}
                         className="flex-1 px-3 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-emerald-900 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  )}
+
+                  {qType === "essay" && (
+                    <div className="space-y-1.5 max-w-xl">
+                      <span className="text-xs font-semibold text-amber-800 block">
+                        Gợi ý đáp án / Hướng dẫn chấm tự luận:
+                      </span>
+                      <input
+                        type="text"
+                        value={effectiveCorrect}
+                        onChange={(e) => setQuestionDraft(q.id, q.correct_option, e.target.value)}
+                        placeholder="Nhập gợi ý đáp án (tùy chọn)..."
+                        className="w-full px-3 py-1.5 rounded-lg bg-amber-50/70 border border-amber-200 text-amber-950 text-xs outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
                   )}
@@ -1538,6 +1555,17 @@ export default function AdminExamDetailPage() {
                                     {q.correct_option}
                                   </strong>
                                 </span>
+                              </div>
+                            )}
+
+                            {item.qType === "essay" && (
+                              <div className="space-y-1.5 text-xs">
+                                <div className="font-semibold text-slate-600">
+                                  Bài làm tự luận của học sinh:
+                                </div>
+                                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 whitespace-pre-wrap">
+                                  {item.selectedRaw || "(Học sinh bỏ trống)"}
+                                </div>
                               </div>
                             )}
                           </div>

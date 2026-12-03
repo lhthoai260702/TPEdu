@@ -5,7 +5,9 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
-export type MixPartType = "multiple_choice" | "true_false" | "short_answer";
+export type MixPartType = "multiple_choice" | "true_false" | "short_answer" | "essay";
+
+export type ExamMixFormat = "grade_12" | "grade_10_11";
 
 export interface ExamMixMetadata {
   department: string; // Sở/ Phòng GD
@@ -15,6 +17,7 @@ export interface ExamMixMetadata {
   subject: string; // Môn học
   duration: string; // Thời gian (vd: "45" hoặc "45 phút")
   examCodes: string[]; // Danh sách mã đề cần trộn (vd: ["101", "102", "103", "104"])
+  format?: ExamMixFormat; // Định dạng đề: "grade_12" (QM 2025) hoặc "grade_10_11" (có Tự luận)
 }
 
 export interface ParsedQuestionPreview {
@@ -44,7 +47,9 @@ export interface ParsedExamPreview {
     multiple_choice: number;
     true_false: number;
     short_answer: number;
+    essay: number;
   };
+  detectedFormat: ExamMixFormat;
   warnings: string[];
 }
 
@@ -558,10 +563,13 @@ interface ParsedDocument {
 
 function detectPartType(headerText: string): MixPartType {
   const lower = headerText.toLowerCase();
+  if (lower.includes("tự luận")) {
+    return "essay";
+  }
   if (lower.includes("đúng sai") || lower.includes("đúng/sai") || lower.includes("đúng - sai")) {
     return "true_false";
   }
-  if (lower.includes("trả lời ngắn") || lower.includes("điền khuyết") || lower.includes("tự luận")) {
+  if (lower.includes("trả lời ngắn") || lower.includes("điền khuyết")) {
     return "short_answer";
   }
   if (lower.includes("nhiều phương án") || lower.includes("chọn một")) {
@@ -569,12 +577,14 @@ function detectPartType(headerText: string): MixPartType {
   }
   const m = headerText.match(/PHẦN\s+(IV|III|II|I|\d+)/i);
   const code = (m?.[1] || "I").toUpperCase();
+  if (code === "IV" || code === "4") return "essay";
   if (code === "II" || code === "2") return "true_false";
   if (code === "III" || code === "3") return "short_answer";
   return "multiple_choice";
 }
 
 function defaultShuffleModeForPart(type: MixPartType): number {
+  if (type === "essay") return 0;
   return type === "short_answer" ? 1 : 3;
 }
 
@@ -937,6 +947,41 @@ function parseShortAnswerQuestion(
   };
 }
 
+function parseEssayQuestion(
+  originalNumber: number,
+  bodyNodes: OrderedNode[]
+): ParsedQuestion {
+  const firstNode = bodyNodes[0];
+  const firstStream = buildParagraphStream(firstNode);
+  const qMatch = firstStream.virtualText.match(/^[\s\u00a0\t]*Câu\s+\d+\s*[:.)][\s\u00a0\t]*/i);
+  const stemStartIdx = qMatch ? qMatch[0].length : 0;
+  const firstStemTokens = trimTokens(firstStream.tokens.slice(stemStartIdx));
+
+  const extraStemNodes: OrderedNode[] = [];
+  for (let i = 1; i < bodyNodes.length; i++) {
+    const node = bodyNodes[i];
+    const tag = getTagName(node);
+    if (tag === "w:p") {
+      const stream = buildParagraphStream(node);
+      const txt = stream.virtualText.replace(/\u00a0/g, " ").trim();
+      if (!txt && !tokensHasOpaqueMedia(stream.tokens)) continue;
+    }
+    extraStemNodes.push(cloneDeep(node));
+  }
+
+  return {
+    originalNumber,
+    partType: "essay",
+    firstStemTokens,
+    firstStemPPr: firstStream.pPr,
+    extraStemNodes,
+    options: [],
+    correctMcIndex: -1,
+    tfAnswers: [],
+    shortAnswer: "",
+  };
+}
+
 async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
   const zip = await JSZip.loadAsync(buffer);
   const docFile = zip.file("word/document.xml");
@@ -991,6 +1036,8 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
       q = parseMultipleChoiceQuestion(currentQNumber, currentQNodes);
     } else if (currentPart.type === "true_false") {
       q = parseTrueFalseQuestion(currentQNumber, currentQNodes);
+    } else if (currentPart.type === "essay") {
+      q = parseEssayQuestion(currentQNumber, currentQNodes);
     } else {
       q = parseShortAnswerQuestion(currentQNumber, currentQNodes);
     }
@@ -1034,11 +1081,12 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
         break;
       }
 
-      // Check shuffle group directive <g0>, <g1>, <g2>, <g3>
-      const gMatch = plain.match(/^<g([0-3])>$/i);
+      // Check shuffle group directive <g0>, <g1>, <g2>, <g3>, <g4> (<g4> = Tự luận, không trộn)
+      const gMatch = plain.match(/^<g([0-4])>$/i);
       if (gMatch) {
         flushQuestion();
-        pendingShuffleMode = Number(gMatch[1]);
+        const modeNum = Number(gMatch[1]);
+        pendingShuffleMode = modeNum === 4 ? 0 : modeNum;
         continue;
       }
 
@@ -1116,6 +1164,7 @@ export async function previewExamDocx(buffer: Buffer): Promise<ParsedExamPreview
     multiple_choice: 0,
     true_false: 0,
     short_answer: 0,
+    essay: 0,
   };
 
   for (const part of parsed.parts) {
@@ -1151,6 +1200,8 @@ export async function previewExamDocx(buffer: Buffer): Promise<ParsedExamPreview
           text: o.plainText,
           isCorrect: o.isCorrect,
         }));
+      } else if (q.partType === "essay") {
+        answerSummary = "Tự luận";
       } else {
         answerSummary = q.shortAnswer || "Chưa rõ";
       }
@@ -1168,11 +1219,14 @@ export async function previewExamDocx(buffer: Buffer): Promise<ParsedExamPreview
     });
   }
 
+  const detectedFormat: ExamMixFormat = counts.essay > 0 ? "grade_10_11" : "grade_12";
+
   return {
     parts,
     questions,
     totalQuestions: questions.length,
     counts,
+    detectedFormat,
     warnings: parsed.warnings,
   };
 }
@@ -1208,6 +1262,7 @@ interface ExamVariantData {
   mcAnswers: string[]; // flat list for Excel cols 1..40
   tfAnswers: Array<Array<"D" | "S">>; // flat list of 4-tuples for Excel 1a..8d
   shortAnswers: string[]; // flat list for Excel cols 1..8
+  essayStems: string[]; // flat list of Part IV essay question previews
 }
 
 function buildExamVariant(
@@ -1288,6 +1343,7 @@ function buildExamVariant(
   const mcAnswers: string[] = [];
   const tfAnswers: Array<Array<"D" | "S">> = [];
   const shortAnswers: string[] = [];
+  const essayStems: string[] = [];
 
   for (const vp of bestParts) {
     for (const qv of vp.questions) {
@@ -1295,6 +1351,8 @@ function buildExamVariant(
         mcAnswers.push(qv.mcAnswerLetter);
       } else if (qv.partType === "true_false") {
         tfAnswers.push(qv.tfAnswerList);
+      } else if (qv.partType === "essay") {
+        essayStems.push(tokensPlainText(qv.question.firstStemTokens) || "(Câu tự luận)");
       } else {
         shortAnswers.push(qv.shortAnswer);
       }
@@ -1308,6 +1366,7 @@ function buildExamVariant(
     mcAnswers,
     tfAnswers,
     shortAnswers,
+    essayStems,
   };
 }
 
@@ -1761,17 +1820,138 @@ function buildQm2025ExcelBuffer(variants: ExamVariantData[]): Buffer {
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
 }
 
+/**
+ * Generates Excel answer key for Grade 10-11 format (4 parts including Part IV Essay):
+ * - Sheet 1 ("Dap_an_10_11"): Structured table with exact counts per part (Part I MC, Part II T/F, Part III Short Answer, Part IV Essay)
+ * - Sheet 2 ("QM_2025_Trac_nghiem"): QM 2025 OMR-compatible sheet for the multiple-choice sections (Parts I-III)
+ * - Sheet 3 ("Tu_luan"): List of Part IV essay questions (if any)
+ */
+function buildGrade1011ExcelBuffer(variants: ExamVariantData[]): Buffer {
+  const mcCount = Math.max(0, ...variants.map((v) => v.mcAnswers.length));
+  const tfCount = Math.max(0, ...variants.map((v) => v.tfAnswers.length));
+  const saCount = Math.max(0, ...variants.map((v) => v.shortAnswers.length));
+  const essayCount = Math.max(0, ...variants.map((v) => v.essayStems.length));
+
+  const groupRow: string[] = ["Mã đề"];
+  const subRow: string[] = ["Đề\\câu"];
+  const merges: XLSX.Range[] = [];
+
+  let colCursor = 1;
+  if (mcCount > 0) {
+    groupRow.push(`PHẦN I - TRẮC NGHIỆM (${mcCount} câu)`);
+    for (let i = 1; i < mcCount; i++) groupRow.push("");
+    for (let i = 1; i <= mcCount; i++) subRow.push(String(i));
+    merges.push({ s: { r: 0, c: colCursor }, e: { r: 0, c: colCursor + mcCount - 1 } });
+    colCursor += mcCount;
+  }
+
+  if (tfCount > 0) {
+    const tfCols = tfCount * 4;
+    groupRow.push(`PHẦN II - ĐÚNG / SAI (${tfCount} câu)`);
+    for (let i = 1; i < tfCols; i++) groupRow.push("");
+    for (let i = 1; i <= tfCount; i++) {
+      subRow.push(`${i}a`, `${i}b`, `${i}c`, `${i}d`);
+    }
+    merges.push({ s: { r: 0, c: colCursor }, e: { r: 0, c: colCursor + tfCols - 1 } });
+    colCursor += tfCols;
+  }
+
+  if (saCount > 0) {
+    groupRow.push(`PHẦN III - TRẢ LỜI NGẮN (${saCount} câu)`);
+    for (let i = 1; i < saCount; i++) groupRow.push("");
+    for (let i = 1; i <= saCount; i++) subRow.push(`Câu ${i}`);
+    merges.push({ s: { r: 0, c: colCursor }, e: { r: 0, c: colCursor + saCount - 1 } });
+    colCursor += saCount;
+  }
+
+  if (essayCount > 0) {
+    groupRow.push(`PHẦN IV - TỰ LUẬN (${essayCount} câu)`);
+    for (let i = 1; i < essayCount; i++) groupRow.push("");
+    for (let i = 1; i <= essayCount; i++) subRow.push(`TL ${i}`);
+    merges.push({ s: { r: 0, c: colCursor }, e: { r: 0, c: colCursor + essayCount - 1 } });
+    colCursor += essayCount;
+  }
+
+  const aoa: string[][] = [groupRow, subRow];
+  for (const v of variants) {
+    const row: string[] = [v.code];
+    for (let i = 0; i < mcCount; i++) row.push(v.mcAnswers[i] || "");
+    for (let i = 0; i < tfCount; i++) {
+      const tuple = v.tfAnswers[i];
+      for (let k = 0; k < 4; k++) {
+        row.push(tuple?.[k] || "");
+      }
+    }
+    for (let i = 0; i < saCount; i++) row.push(v.shortAnswers[i] || "");
+    for (let i = 0; i < essayCount; i++) row.push("Tự luận");
+    aoa.push(row);
+  }
+
+  const wsMain = XLSX.utils.aoa_to_sheet(aoa);
+  wsMain["!merges"] = merges;
+
+  const mainRange = XLSX.utils.decode_range(wsMain["!ref"] || "A1");
+  for (let r = mainRange.s.r; r <= mainRange.e.r; r++) {
+    for (let c = mainRange.s.c; c <= mainRange.e.c; c++) {
+      const addr = XLSX.utils.encode_cell({ r, c });
+      const cell = wsMain[addr];
+      if (cell) {
+        cell.t = "s";
+        cell.v = cell.v == null ? "" : String(cell.v);
+      }
+    }
+  }
+
+  const mainCols: XLSX.ColInfo[] = [{ wch: 10 }];
+  for (let i = 0; i < mcCount + tfCount * 4; i++) mainCols.push({ wch: 4.5 });
+  for (let i = 0; i < saCount; i++) mainCols.push({ wch: 8.5 });
+  for (let i = 0; i < essayCount; i++) mainCols.push({ wch: 10 });
+  wsMain["!cols"] = mainCols;
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, wsMain, "Dap_an_10_11");
+
+  // Sheet 2: QM 2025 OMR-compatible sheet for Parts I-III
+  const qmWb = XLSX.read(buildQm2025ExcelBuffer(variants), { type: "buffer" });
+  const qmSheet = qmWb.Sheets[qmWb.SheetNames[0]];
+  if (qmSheet) {
+    XLSX.utils.book_append_sheet(wb, qmSheet, "QM_2025_Trac_nghiem");
+  }
+
+  // Sheet 3: Essay questions reference list
+  const originalVariant = variants[0];
+  if (originalVariant && originalVariant.essayStems.length > 0) {
+    const essayRows: string[][] = [
+      ["STT", "Câu hỏi (Phần IV - Tự luận)", "Ghi chú chấm điểm"],
+      ...originalVariant.essayStems.map((stem, idx) => [
+        String(idx + 1),
+        `Câu ${idx + 1}. ${stem}`,
+        "Giáo viên chấm tự luận",
+      ]),
+    ];
+    const wsEssay = XLSX.utils.aoa_to_sheet(essayRows);
+    wsEssay["!cols"] = [{ wch: 6 }, { wch: 70 }, { wch: 24 }];
+    XLSX.utils.book_append_sheet(wb, wsEssay, "Tu_luan");
+  }
+
+  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+}
+
 export interface MixExportResult {
   zipBuffer: Buffer;
   fileNames: string[];
   examCodes: string[];
+  format: ExamMixFormat;
+  excelFileName: string;
 }
 
 /**
  * Generates the complete export ZIP containing:
  * - De_goc.docx (Mã đề 000)
  * - Ma_de_<code1>.docx, Ma_de_<code2>.docx, ...
- * - Dap_an_excel_app_QM_2025.xlsx
+ * - Format-specific Excel answer key:
+ *   - grade_12: Dap_an_excel_app_QM_2025.xlsx
+ *   - grade_10_11: Dap_an_de_thi_10_11.xlsx
  * - QM_2025_A4_Ky-kiem-tra.pdf
  */
 export async function generateMixedExamZip(
@@ -1779,6 +1959,8 @@ export async function generateMixedExamZip(
   meta: ExamMixMetadata
 ): Promise<MixExportResult> {
   const parsed = await parseSourceDocx(sourceBuffer);
+  const hasEssay = parsed.parts.some((p) => p.type === "essay" && p.questions.length > 0);
+  const effectiveFormat: ExamMixFormat = meta.format || (hasEssay ? "grade_10_11" : "grade_12");
 
   const sanitizedCodes = meta.examCodes
     .map((c) => c.trim().replace(/[\\/:*?"<>|]/g, ""))
@@ -1815,10 +1997,17 @@ export async function generateMixedExamZip(
     fileNames.push(fileName);
   }
 
-  // Add Excel answer key
-  const excelBuf = buildQm2025ExcelBuffer(allVariants);
-  bundleZip.file("Dap_an_excel_app_QM_2025.xlsx", excelBuf);
-  fileNames.push("Dap_an_excel_app_QM_2025.xlsx");
+  // Add format-specific Excel answer key
+  const excelFileName =
+    effectiveFormat === "grade_10_11"
+      ? "Dap_an_de_thi_10_11.xlsx"
+      : "Dap_an_excel_app_QM_2025.xlsx";
+  const excelBuf =
+    effectiveFormat === "grade_10_11"
+      ? buildGrade1011ExcelBuffer(allVariants)
+      : buildQm2025ExcelBuffer(allVariants);
+  bundleZip.file(excelFileName, excelBuf);
+  fileNames.push(excelFileName);
 
   // Add QM 2025 A4 multiple-choice answer sheet PDF
   const pdfPath = path.join(process.cwd(), "public", "templates", "QM_2025_A4_Ky-kiem-tra.pdf");
@@ -1838,5 +2027,7 @@ export async function generateMixedExamZip(
     zipBuffer,
     fileNames,
     examCodes: sanitizedCodes,
+    format: effectiveFormat,
+    excelFileName,
   };
 }

@@ -7,7 +7,7 @@ export interface ShuffleableQuestion {
   id: number;
   order_index: number;
   part: string;
-  question_type: "multiple_choice" | "true_false" | "short_answer";
+  question_type: "multiple_choice" | "true_false" | "short_answer" | "essay";
   content: string;
   option_a: string;
   option_b: string;
@@ -81,7 +81,8 @@ export function prepareExamQuestions<T extends ShuffleableQuestion>(
 
   const orderedQuestions: T[] = [];
   for (const group of partGroups.values()) {
-    if (shouldShuffle) {
+    const isEssayGroup = group.every((q) => q.question_type === "essay");
+    if (shouldShuffle && !isEssayGroup) {
       orderedQuestions.push(...shuffleArray(group, rng));
     } else {
       orderedQuestions.push(...group);

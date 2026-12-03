@@ -1,7 +1,7 @@
-export type QuestionType = "multiple_choice" | "true_false" | "short_answer";
+export type QuestionType = "multiple_choice" | "true_false" | "short_answer" | "essay";
 
 export interface ParsedQuestion {
-  part: "I" | "II" | "III";
+  part: "I" | "II" | "III" | "IV";
   part_title: string;
   question_type: QuestionType;
   number_in_part: number;
@@ -10,7 +10,7 @@ export interface ParsedQuestion {
   option_b: string;
   option_c: string;
   option_d: string;
-  correct_option: string; // "A"|"B"|"C"|"D" for MC; "Đ,S,S,Đ" for TF; "26" / "68,4" for short_answer
+  correct_option: string; // "A"|"B"|"C"|"D" for MC; "Đ,S,S,Đ" for TF; "26" / "68,4" for short_answer; optional rubric for essay
   explanation: string;
   points: number;
 }
@@ -22,6 +22,7 @@ export interface ParsedExamOutput {
     part1: number;
     part2: number;
     part3: number;
+    part4: number;
   };
 }
 
@@ -35,11 +36,42 @@ export function stripAzotaTags(input: string): string {
     .trim();
 }
 
-function detectPartHeader(plainLine: string): { part: "I" | "II" | "III"; type: QuestionType; title: string } | null {
-  const m = plainLine.match(/^PHẦN\s+(III|II|I)\b[.:]?\s*(.*)$/i);
+function detectPartHeader(plainLine: string): { part: "I" | "II" | "III" | "IV"; type: QuestionType; title: string } | null {
+  const m = plainLine.match(/^PHẦN\s+(IV|III|II|I)\b[.:]?\s*(.*)$/i);
   if (!m) return null;
-  const roman = m[1].toUpperCase() as "I" | "II" | "III";
+  const roman = m[1].toUpperCase() as "I" | "II" | "III" | "IV";
   const rest = m[2].trim();
+  const lower = rest.toLowerCase();
+
+  if (lower.includes("tự luận")) {
+    return {
+      part: roman,
+      type: "essay",
+      title: rest || "Tự luận",
+    };
+  }
+  if (lower.includes("đúng sai") || lower.includes("đúng/sai") || lower.includes("đúng - sai")) {
+    return {
+      part: roman,
+      type: "true_false",
+      title: rest || "Câu trắc nghiệm đúng sai",
+    };
+  }
+  if (lower.includes("trả lời ngắn") || lower.includes("điền khuyết")) {
+    return {
+      part: roman,
+      type: "short_answer",
+      title: rest || "Câu trắc nghiệm yêu cầu trả lời ngắn",
+    };
+  }
+  if (lower.includes("nhiều phương án") || lower.includes("một đáp án") || lower.includes("nhiều đáp án")) {
+    return {
+      part: roman,
+      type: "multiple_choice",
+      title: rest || "Câu trắc nghiệm nhiều phương án lựa chọn",
+    };
+  }
+
   if (roman === "I") {
     return {
       part: "I",
@@ -52,6 +84,13 @@ function detectPartHeader(plainLine: string): { part: "I" | "II" | "III"; type: 
       part: "II",
       type: "true_false",
       title: rest || "Câu trắc nghiệm đúng sai",
+    };
+  }
+  if (roman === "IV") {
+    return {
+      part: "IV",
+      type: "essay",
+      title: rest || "Tự luận",
     };
   }
   return {
@@ -245,7 +284,7 @@ function parseAnswerKeySection(lines: string[]): {
 function parseSolutionsSection(lines: string[]): Map<string, string> {
   // Key: `${part}-${num}` -> explanation text
   const map = new Map<string, string>();
-  let currentPart: "I" | "II" | "III" = "I";
+  let currentPart: "I" | "II" | "III" | "IV" = "I";
   let currentNum: number | null = null;
   let buffer: string[] = [];
 
@@ -323,7 +362,7 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
 
   // Parse questions from examLines
   const questions: ParsedQuestion[] = [];
-  let currentPart: "I" | "II" | "III" = "I";
+  let currentPart: "I" | "II" | "III" | "IV" = "I";
   let currentType: QuestionType = "multiple_choice";
   let currentPartTitle = "Câu trắc nghiệm nhiều phương án lựa chọn";
 
@@ -386,6 +425,21 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
         option_c: options.C,
         option_d: options.D,
         correct_option: fromKey,
+        explanation,
+        points: 1.0,
+      });
+    } else if (currentType === "essay") {
+      questions.push({
+        part: currentPart,
+        part_title: currentPartTitle,
+        question_type: "essay",
+        number_in_part: currentQNum,
+        content: rawBody,
+        option_a: "",
+        option_b: "",
+        option_c: "",
+        option_d: "",
+        correct_option: "",
         explanation,
         points: 1.0,
       });
@@ -471,6 +525,7 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
   const part1 = questions.filter((q) => q.question_type === "multiple_choice").length;
   const part2 = questions.filter((q) => q.question_type === "true_false").length;
   const part3 = questions.filter((q) => q.question_type === "short_answer").length;
+  const part4 = questions.filter((q) => q.question_type === "essay").length;
 
   return {
     questions,
@@ -479,6 +534,7 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
       part1,
       part2,
       part3,
+      part4,
     },
   };
 }

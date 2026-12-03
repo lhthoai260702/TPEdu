@@ -77,7 +77,7 @@ export async function GET() {
 
 interface QuestionInput {
   part?: string;
-  question_type?: "multiple_choice" | "true_false" | "short_answer";
+  question_type?: "multiple_choice" | "true_false" | "short_answer" | "essay";
   content: string;
   option_a?: string;
   option_b?: string;
@@ -184,10 +184,20 @@ export async function POST(request: Request) {
     for (let idx = 0; idx < questions.length; idx++) {
       const q = questions[idx];
       const qType =
-        q.question_type === "true_false" || q.question_type === "short_answer"
+        q.question_type === "true_false" ||
+        q.question_type === "short_answer" ||
+        q.question_type === "essay"
           ? q.question_type
           : "multiple_choice";
-      const part = q.part || (qType === "true_false" ? "II" : qType === "short_answer" ? "III" : "I");
+      const part =
+        q.part ||
+        (qType === "true_false"
+          ? "II"
+          : qType === "short_answer"
+          ? "III"
+          : qType === "essay"
+          ? "IV"
+          : "I");
       await tx.run(
         `INSERT INTO exam_questions (exam_id, order_index, part, question_type, content, option_a, option_b, option_c, option_d, correct_option, explanation, points)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

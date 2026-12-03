@@ -56,7 +56,7 @@ interface ExamQuestion {
   id: number;
   order_index: number;
   part: string;
-  question_type: "multiple_choice" | "true_false" | "short_answer";
+  question_type: "multiple_choice" | "true_false" | "short_answer" | "essay";
   content: string;
   option_a: string;
   option_b: string;
@@ -565,7 +565,9 @@ export default function TakeExamPage() {
                       <div
                         key={item.question_id}
                         className={`p-4 rounded-xl border ${
-                          item.is_correct
+                          item.question_type === "essay"
+                            ? "border-amber-200 bg-amber-50/40"
+                            : item.is_correct
                             ? "border-emerald-200 bg-emerald-50/40"
                             : item.earned_points > 0
                             ? "border-amber-200 bg-amber-50/40"
@@ -579,7 +581,11 @@ export default function TakeExamPage() {
                             </span>
                             <AzotaRichText text={item.content} assets={assets} />
                           </div>
-                          {item.is_correct ? (
+                          {item.question_type === "essay" ? (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[11px] font-bold shrink-0">
+                              Tự luận (GV chấm)
+                            </span>
+                          ) : item.is_correct ? (
                             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                           ) : (
                             <XCircle className="w-5 h-5 text-red-500 shrink-0" />
@@ -942,6 +948,8 @@ export default function TakeExamPage() {
                       ? "Đúng / Sai"
                       : qType === "short_answer"
                       ? "Trả lời ngắn"
+                      : qType === "essay"
+                      ? "Tự luận"
                       : "Trắc nghiệm"}
                   </span>
                 </div>
@@ -1043,6 +1051,23 @@ export default function TakeExamPage() {
                       }
                       placeholder="VD: 26 hoặc 68,4"
                       className="w-full px-4 py-3 sm:py-2.5 border border-slate-300 rounded-xl text-base sm:text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+                    />
+                  </div>
+                )}
+
+                {qType === "essay" && (
+                  <div className="w-full">
+                    <label className="block text-xs font-medium text-slate-500 mb-1.5">
+                      Nhập bài làm tự luận của bạn:
+                    </label>
+                    <textarea
+                      rows={5}
+                      value={chosen}
+                      onChange={(e) =>
+                        setAnswers((prev) => ({ ...prev, [String(q.id)]: e.target.value }))
+                      }
+                      placeholder="Trình bày câu trả lời của bạn tại đây..."
+                      className="w-full px-4 py-3 border border-slate-300 rounded-xl text-base sm:text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none resize-y"
                     />
                   </div>
                 )}

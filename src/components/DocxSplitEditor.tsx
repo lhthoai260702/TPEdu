@@ -59,6 +59,7 @@ export default function DocxSplitEditor({
     multiple_choice: 0.25,
     true_false: 1.0,
     short_answer: 0.25,
+    essay: 1.0,
   });
 
   function toggleClassroom(id: number) {
@@ -78,7 +79,10 @@ export default function DocxSplitEditor({
 
   const parsed = useMemo(() => {
     if (!markup.trim()) {
-      return { questions: [] as ParsedQuestion[], summary: { total: 0, part1: 0, part2: 0, part3: 0 } };
+      return {
+        questions: [] as ParsedQuestion[],
+        summary: { total: 0, part1: 0, part2: 0, part3: 0, part4: 0 },
+      };
     }
     return parseAzotaMarkup(markup);
   }, [markup]);
@@ -109,7 +113,7 @@ export default function DocxSplitEditor({
   }, [effectiveQuestions]);
 
   function applyPartPoints(
-    type: "multiple_choice" | "true_false" | "short_answer",
+    type: "multiple_choice" | "true_false" | "short_answer" | "essay",
     val: number
   ) {
     const safeVal = Math.max(0, Number.isFinite(val) ? val : 0);
@@ -146,7 +150,7 @@ export default function DocxSplitEditor({
         setOverrides({});
         setPointOverrides({});
         setScoreMode("auto");
-        setPartPoints({ multiple_choice: 0.25, true_false: 1.0, short_answer: 0.25 });
+        setPartPoints({ multiple_choice: 0.25, true_false: 1.0, short_answer: 0.25, essay: 1.0 });
       }
     } catch {
       setError("Lỗi kết nối khi tải file lên máy chủ.");
@@ -194,7 +198,9 @@ export default function DocxSplitEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title,
-          description: `Đề gồm ${parsed.summary.part1} câu trắc nghiệm, ${parsed.summary.part2} câu đúng/sai, ${parsed.summary.part3} câu trả lời ngắn.`,
+          description: `Đề gồm ${parsed.summary.part1} câu trắc nghiệm, ${parsed.summary.part2} câu đúng/sai, ${parsed.summary.part3} câu trả lời ngắn${
+            parsed.summary.part4 > 0 ? `, ${parsed.summary.part4} câu tự luận` : ""
+          }.`,
           classroom_ids: classroomIds,
           duration_minutes: durationMinutes,
           show_answers: showAnswers,
@@ -308,12 +314,22 @@ export default function DocxSplitEditor({
 
           <a
             href="/templates/de-mau.docx"
-            download="de-mau.docx"
+            download="de-mau-lop-12.docx"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition"
-            title="Tải file Word đề thi mẫu để xem cách soạn đề"
+            title="Tải file Word đề mẫu Lớp 12 (3 phần trắc nghiệm)"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Đề thi mẫu (de-mau.docx)</span>
+            <span>Đề mẫu Lớp 12</span>
+          </a>
+
+          <a
+            href="/templates/de-mau-10-11.docx"
+            download="de-mau-lop-10-11.docx"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold transition"
+            title="Tải file Word đề mẫu Lớp 10-11 (4 phần gồm Trắc nghiệm, Đúng/Sai, Trả lời ngắn và Tự luận)"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Đề mẫu Lớp 10-11</span>
           </a>
 
           {effectiveQuestions.length > 0 && (
@@ -343,7 +359,8 @@ export default function DocxSplitEditor({
             <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 font-semibold">
               <Sparkles className="w-3.5 h-3.5" />
               {parsed.summary.total} câu ({parsed.summary.part1} TN · {parsed.summary.part2} Đ/S ·{" "}
-              {parsed.summary.part3} TLN)
+              {parsed.summary.part3} TLN
+              {parsed.summary.part4 > 0 ? ` · ${parsed.summary.part4} TL` : ""})
             </span>
           )}
           {markup && (
@@ -391,7 +408,7 @@ export default function DocxSplitEditor({
               </h2>
               <p className="text-sm text-slate-500 mt-1.5 max-w-md">
                 Hệ thống tự động trích xuất văn bản, chỉ số trên/dưới, hình ảnh, công thức, tách
-                Phần I / II / III, nhận diện bảng Đáp án và Hướng dẫn giải.
+                Phần I / II / III / IV (Tự luận), nhận diện bảng Đáp án và Hướng dẫn giải.
               </p>
               <span className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold shadow-sm">
                 <FileText className="w-4 h-4" />
@@ -399,19 +416,29 @@ export default function DocxSplitEditor({
               </span>
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="mt-5 pt-4 border-t border-slate-100 w-full max-w-sm flex flex-col items-center gap-1.5"
+                className="mt-5 pt-4 border-t border-slate-100 w-full max-w-md flex flex-col items-center gap-2"
               >
                 <span className="text-xs text-slate-500">
-                  Chưa biết cách định dạng đề thi để tải lên?
+                  Chưa biết cách định dạng đề thi để tải lên? Tải đề mẫu theo khối:
                 </span>
-                <a
-                  href="/templates/de-mau.docx"
-                  download="de-mau.docx"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Tải đề thi mẫu (de-mau.docx)</span>
-                </a>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <a
+                    href="/templates/de-mau.docx"
+                    download="de-mau-lop-12.docx"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Đề mẫu Lớp 12 (.docx)</span>
+                  </a>
+                  <a
+                    href="/templates/de-mau-10-11.docx"
+                    download="de-mau-lop-10-11.docx"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Đề mẫu Lớp 10-11 (.docx)</span>
+                  </a>
+                </div>
               </div>
             </div>
           ) : (
@@ -431,11 +458,19 @@ export default function DocxSplitEditor({
                       {q.points} điểm
                     </span>
                   </div>
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                  <span
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                      q.question_type === "essay"
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
                     {q.question_type === "multiple_choice"
                       ? "Trắc nghiệm nhiều lựa chọn"
                       : q.question_type === "true_false"
                       ? "Trắc nghiệm Đ/S"
+                      : q.question_type === "essay"
+                      ? "Tự luận"
                       : "Trả lời ngắn"}
                   </span>
                 </div>
@@ -534,6 +569,23 @@ export default function DocxSplitEditor({
                   </div>
                 )}
 
+                {q.question_type === "essay" && (
+                  <div className="space-y-1.5 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2.5">
+                    <div className="text-xs font-bold text-amber-800">
+                      Câu hỏi Tự luận · Học sinh nhập bài làm dạng văn bản
+                    </div>
+                    <input
+                      type="text"
+                      value={q.correct_option}
+                      onChange={(e) =>
+                        setOverrides((prev) => ({ ...prev, [idx]: e.target.value }))
+                      }
+                      placeholder="Gợi ý đáp án / hướng dẫn chấm (tùy chọn)..."
+                      className="w-full bg-white px-2.5 py-1.5 rounded border border-amber-300 text-xs text-slate-700 outline-none"
+                    />
+                  </div>
+                )}
+
                 {/* Explanation Section */}
                 {q.explanation && (
                   <div className="pt-2">
@@ -604,7 +656,8 @@ export default function DocxSplitEditor({
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Đã nhận diện {parsed.summary.total} câu ({parsed.summary.part1} TN ·{" "}
-                  {parsed.summary.part2} Đ/S · {parsed.summary.part3} TLN) · Tổng điểm:{" "}
+                  {parsed.summary.part2} Đ/S · {parsed.summary.part3} TLN
+                  {parsed.summary.part4 > 0 ? ` · ${parsed.summary.part4} TL` : ""}) · Tổng điểm:{" "}
                   <strong className="text-slate-700">{totalScorePoints}đ</strong>
                 </p>
               </div>
@@ -647,7 +700,7 @@ export default function DocxSplitEditor({
                       >
                         <div className="text-xs font-bold">Mặc định (THPT)</div>
                         <div className="text-[11px] opacity-80 mt-0.5">
-                          TN 0.25đ · Đ/S 1đ · TLN 0.25đ
+                          TN 0.25đ · Đ/S 1đ · TLN 0.25đ{parsed.summary.part4 > 0 ? " · TL 1đ" : ""}
                         </div>
                       </button>
 
@@ -746,6 +799,23 @@ export default function DocxSplitEditor({
                                 value={partPoints.short_answer}
                                 onChange={(e) =>
                                   applyPartPoints("short_answer", Number(e.target.value))
+                                }
+                                className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                              />
+                            </div>
+                          )}
+                          {parsed.summary.part4 > 0 && (
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                                Phần IV · Tự luận ({parsed.summary.part4} câu)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.25"
+                                min="0.05"
+                                value={partPoints.essay}
+                                onChange={(e) =>
+                                  applyPartPoints("essay", Number(e.target.value))
                                 }
                                 className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
                               />

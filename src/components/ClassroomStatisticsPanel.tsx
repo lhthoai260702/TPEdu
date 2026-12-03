@@ -75,7 +75,7 @@ interface QuestionStat {
   id: number;
   order_index: number;
   part: string;
-  question_type: "multiple_choice" | "true_false" | "short_answer";
+  question_type: "multiple_choice" | "true_false" | "short_answer" | "essay";
   content: string;
   correct_option: string;
   correct_count: number;

@@ -61,7 +61,7 @@ export async function GET(
     id: number;
     order_index: number;
     part: string;
-    question_type: "multiple_choice" | "true_false" | "short_answer";
+    question_type: "multiple_choice" | "true_false" | "short_answer" | "essay";
     content: string;
     option_a: string;
     option_b: string;
