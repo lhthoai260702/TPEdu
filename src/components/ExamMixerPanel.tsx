@@ -365,7 +365,7 @@ export default function ExamMixerPanel() {
                 href="/templates/de-mau-tieng-anh.docx"
                 download="de-mau-tieng-anh.docx"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition"
-                title="Tải tệp Word đề mẫu Tiếng Anh (YoungMix: Question 1..40, đoạn văn điền khuyết, đọc hiểu)"
+                title="Tải tệp Word đề mẫu Tiếng Anh (Question 1..40, đoạn văn điền khuyết, đọc hiểu)"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Đề mẫu Tiếng Anh</span>
@@ -629,7 +629,7 @@ export default function ExamMixerPanel() {
                   (giữ nguyên thứ tự câu hỏi tự luận khi trộn đề).
                 </li>
                 <li>
-                  <strong>Đề Tiếng Anh (Mẫu YoungMix):</strong> Dùng{" "}
+                  <strong>Đề Tiếng Anh:</strong> Dùng{" "}
                   <code className="px-1 py-0.5 bg-white border rounded font-semibold">Question 1.</code>{" "}
                   … <code className="px-1 py-0.5 bg-white border rounded font-semibold">Question 40.</code>, tô màu đỏ đáp án đúng, hỗ trợ nhóm{" "}
                   <code className="px-1 py-0.5 bg-white border rounded">&lt;g2&gt;</code>,{" "}
@@ -691,7 +691,7 @@ export default function ExamMixerPanel() {
                   >
                     <div className="text-xs font-bold text-slate-900">Hóa 12 (THPT 2025)</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      Xuất <code className="font-semibold text-blue-700">Dap_an_excel_app_QM_2025.xlsx</code>
+                      3 phần trắc nghiệm chuẩn QM 2025
                     </div>
                   </button>
                   <button
@@ -705,7 +705,7 @@ export default function ExamMixerPanel() {
                   >
                     <div className="text-xs font-bold text-slate-900">Hóa 10-11 (Tự luận)</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      Xuất <code className="font-semibold text-indigo-700">Dap_an_de_thi_10_11.xlsx</code>
+                      4 phần gồm Trắc nghiệm &amp; Tự luận
                     </div>
                   </button>
                   <button
@@ -717,9 +717,9 @@ export default function ExamMixerPanel() {
                         : "border-slate-200 bg-white/70 hover:border-emerald-300"
                     }`}
                   >
-                    <div className="text-xs font-bold text-slate-900">Tiếng Anh (YoungMix)</div>
+                    <div className="text-xs font-bold text-slate-900">Tiếng Anh</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      Xuất <code className="font-semibold text-emerald-700">Dap_an_de_thi_Tieng_Anh.xlsx</code>
+                      Trắc nghiệm 40 câu &amp; đọc hiểu
                     </div>
                   </button>
                 </div>
