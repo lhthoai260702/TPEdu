@@ -1,12 +1,13 @@
 import { createClient, type Client, type InValue, type Row, type Transaction } from "@libsql/client";
 import path from "path";
 import fs from "fs";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 export interface RunResult {
   changes: number;
@@ -118,6 +119,12 @@ async function initSchema(db: DbClient) {
       token TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 1,
+      reset_at INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS classrooms (
@@ -390,11 +397,16 @@ async function ensureAdminUser(db: DbClient) {
     "SELECT id FROM users WHERE role = 'admin' OR email = 'admin'"
   );
   if (!existing) {
-    const initialAdminPassword = process.env.ADMIN_INITIAL_PASSWORD || "123456";
-    if (!process.env.ADMIN_INITIAL_PASSWORD && process.env.NODE_ENV === "production") {
-      console.warn(
-        "[Security] ADMIN_INITIAL_PASSWORD is not set; using default password for initial admin account. Please change it immediately."
-      );
+    let initialAdminPassword = process.env.ADMIN_INITIAL_PASSWORD || "";
+    if (!initialAdminPassword) {
+      if (process.env.NODE_ENV === "production") {
+        initialAdminPassword = crypto.randomBytes(12).toString("base64url");
+        console.warn(
+          `[Security] ADMIN_INITIAL_PASSWORD is not set in production. Generated one-time initial password for 'admin': ${initialAdminPassword} — please change it immediately.`
+        );
+      } else {
+        initialAdminPassword = "123456";
+      }
     }
     const adminHash = bcrypt.hashSync(initialAdminPassword, 10);
     await db.run(
@@ -408,6 +420,9 @@ async function ensureAdminUser(db: DbClient) {
 }
 
 async function seedDemoData(db: DbClient) {
+  if (process.env.NODE_ENV === "production" && process.env.ENABLE_DEMO_SEED !== "true") {
+    return;
+  }
   const userCount = await db.get<{ count: number }>("SELECT COUNT(*) as count FROM users");
   if ((userCount?.count ?? 0) > 0) return;
 

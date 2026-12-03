@@ -10,7 +10,7 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 export async function POST(request: Request) {
   try {
     const ip = getClientIp(request);
-    const ipLimit = checkRateLimit(`login:ip:${ip}`, 30, LOGIN_WINDOW_MS);
+    const ipLimit = await checkRateLimit(`login:ip:${ip}`, 30, LOGIN_WINDOW_MS);
     if (!ipLimit.allowed) {
       return NextResponse.json(
         { error: "Quá nhiều lần đăng nhập thất bại. Vui lòng thử lại sau ít phút." },
@@ -33,13 +33,18 @@ export async function POST(request: Request) {
     }
 
     const accountKey = `login:acct:${ip}:${username}`;
-    const acctLimit = checkRateLimit(accountKey, 10, LOGIN_WINDOW_MS);
-    if (!acctLimit.allowed) {
+    const userKey = `login:user:${username}`;
+    const [acctLimit, userLimit] = await Promise.all([
+      checkRateLimit(accountKey, 10, LOGIN_WINDOW_MS),
+      checkRateLimit(userKey, 20, LOGIN_WINDOW_MS),
+    ]);
+    if (!acctLimit.allowed || !userLimit.allowed) {
+      const retryAfter = Math.max(acctLimit.retryAfterSeconds, userLimit.retryAfterSeconds);
       return NextResponse.json(
         { error: "Tài khoản tạm thời bị giới hạn đăng nhập. Vui lòng thử lại sau." },
         {
           status: 429,
-          headers: { "Retry-After": String(acctLimit.retryAfterSeconds) },
+          headers: { "Retry-After": String(retryAfter) },
         }
       );
     }
@@ -64,7 +69,7 @@ export async function POST(request: Request) {
       );
     }
 
-    resetRateLimit(accountKey);
+    await Promise.all([resetRateLimit(accountKey), resetRateLimit(userKey)]);
     await createSession(user.id, request);
 
     return NextResponse.json({

@@ -1133,6 +1133,9 @@ async function parseSourceDocx(buffer: Buffer): Promise<ParsedDocument> {
   }
 
   const docXml = await docFile.async("string");
+  if (docXml.length > 30 * 1024 * 1024) {
+    throw new Error("Nội dung XML trong tệp Word vượt quá giới hạn an toàn (30MB).");
+  }
   const parsed = xmlParser.parse(docXml) as OrderedNode[];
   const docRoot = parsed.find((n) => getTagName(n) === "w:document");
   if (!docRoot) {

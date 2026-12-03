@@ -2,8 +2,14 @@ import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import { wmfToSvg } from "@/lib/wmf-to-svg";
+import { getCurrentUser } from "@/lib/auth";
 
 export async function GET(request: Request) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const url = new URL(request.url);
   const relPath = url.searchParams.get("path") || "";
 

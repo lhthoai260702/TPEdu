@@ -294,6 +294,9 @@ export async function convertDocxToAzota(
   }
 
   const docXml = await docXmlFile.async("string");
+  if (docXml.length > 30 * 1024 * 1024) {
+    throw new Error("Nội dung XML trong tệp Word vượt quá giới hạn an toàn (30MB).");
+  }
 
   // Pre-upload all media files referenced in document.xml in parallel (concurrency = 10)
   // so paragraph traversal hits savedMediaCache in 0ms instead of awaiting sequentially.

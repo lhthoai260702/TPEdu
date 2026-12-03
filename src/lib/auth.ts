@@ -16,7 +16,7 @@ export interface AuthUser {
   permissions: TeacherPermissions;
 }
 
-const SESSION_CACHE_TTL_MS = 30_000;
+const SESSION_CACHE_TTL_MS = 5_000;
 const sessionCache = new Map<string, { user: AuthUser; cachedAt: number }>();
 
 export async function getCurrentUser(): Promise<AuthUser | null> {
