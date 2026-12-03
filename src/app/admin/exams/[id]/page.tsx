@@ -8,7 +8,6 @@ import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import { formatDateTime, formatDuration } from "@/lib/utils";
 import {
   ArrowLeft,
-  Copy,
   Check,
   ExternalLink,
   CheckCircle2,
@@ -38,6 +37,7 @@ interface ExamDetail {
   show_answers: number;
   shuffle_questions?: number;
   max_attempts?: number;
+  due_date?: string;
   classroom_id: number | null;
   classroom_ids?: number[];
   classrooms?: ClassroomOption[];
@@ -98,7 +98,9 @@ export default function AdminExamDetailPage() {
   const [showAttemptsDropdown, setShowAttemptsDropdown] = useState(false);
   const [customAttempts, setCustomAttempts] = useState("");
   const [savingAttempts, setSavingAttempts] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [showDueDropdown, setShowDueDropdown] = useState(false);
+  const [dueDateDraft, setDueDateDraft] = useState("");
+  const [savingDueDate, setSavingDueDate] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [togglingShuffle, setTogglingShuffle] = useState(false);
   const [detailSub, setDetailSub] = useState<RankedSubmission | null>(null);
@@ -134,13 +136,6 @@ export default function AdminExamDetailPage() {
       }
     });
   }, [id]);
-
-  function copyLink() {
-    if (!exam) return;
-    navigator.clipboard.writeText(`${window.location.origin}/exam/${exam.share_code}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  }
 
   async function toggleExamClassroom(cid: number) {
     if (!exam) return;
@@ -204,6 +199,21 @@ export default function AdminExamDetailPage() {
       setCustomAttempts("");
     }
     setSavingAttempts(false);
+  }
+
+  async function updateDueDate(nextDueDate: string) {
+    if (!exam || savingDueDate) return;
+    setSavingDueDate(true);
+    const res = await fetch(`/api/exams/${exam.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ due_date: nextDueDate }),
+    });
+    if (res.ok) {
+      setExam((prev) => (prev ? { ...prev, due_date: nextDueDate } : prev));
+      setShowDueDropdown(false);
+    }
+    setSavingDueDate(false);
   }
 
   function setQuestionDraft(qId: number, originalVal: string, nextVal: string) {
@@ -453,22 +463,6 @@ export default function AdminExamDetailPage() {
 
           {exam && (
             <div className="flex items-center gap-2">
-              <button
-                onClick={copyLink}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition shadow-2xs cursor-pointer"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    <span className="text-emerald-700">Đã sao chép link</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Sao chép link ({exam.share_code})</span>
-                  </>
-                )}
-              </button>
               <Link
                 href={`/exam/${exam.share_code}`}
                 target="_blank"
@@ -484,13 +478,10 @@ export default function AdminExamDetailPage() {
         {/* Hero Exam Info & Quick Settings Card */}
         {exam && (
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 md:p-6">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-              {/* Left: Title & Metadata */}
+            <div className="flex flex-col gap-5">
+              {/* Top: Title & Metadata */}
               <div className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-100">
-                    MÃ: {exam.share_code}
-                  </span>
                   <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                     <FileText className="w-3.5 h-3.5" />
                     {questions.length} câu hỏi
@@ -503,14 +494,14 @@ export default function AdminExamDetailPage() {
                 </div>
                 <h2 className="text-xl font-bold text-slate-900 leading-snug">{exam.title}</h2>
                 {exam.description && (
-                  <p className="text-xs text-slate-500 max-w-2xl">{exam.description}</p>
+                  <p className="text-xs text-slate-500 max-w-3xl">{exam.description}</p>
                 )}
               </div>
 
-              {/* Right: Clean Quick Settings Controls */}
-              <div className="flex flex-wrap items-stretch gap-3 shrink-0 pt-4 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+              {/* Bottom: Clean Quick Settings Controls */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-4 border-t border-slate-100">
                 {/* Multi-Classroom Select Popover */}
-                <div className="relative flex-1 sm:flex-initial min-w-[210px]">
+                <div className="relative min-w-0">
                   <button
                     type="button"
                     onClick={() => setShowClassDropdown((v) => !v)}
@@ -583,7 +574,7 @@ export default function AdminExamDetailPage() {
                   type="button"
                   onClick={toggleResults}
                   disabled={toggling}
-                  className="flex-1 sm:flex-initial min-w-[205px] bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:opacity-60"
+                  className="w-full min-w-0 bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:opacity-60"
                 >
                   <div>
                     <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
@@ -617,7 +608,7 @@ export default function AdminExamDetailPage() {
                   onClick={toggleShuffle}
                   disabled={togglingShuffle}
                   title="Trộn câu hỏi và thứ tự đáp án trong từng phần (không trộn thứ tự các phần)"
-                  className="flex-1 sm:flex-initial min-w-[185px] bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:opacity-60"
+                  className="w-full min-w-0 bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:opacity-60"
                 >
                   <div>
                     <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
@@ -648,7 +639,7 @@ export default function AdminExamDetailPage() {
                 </button>
 
                 {/* Max Attempts Selector Popover */}
-                <div className="relative flex-1 sm:flex-initial min-w-[165px]">
+                <div className="relative min-w-0">
                   <button
                     type="button"
                     disabled={savingAttempts}
@@ -720,6 +711,72 @@ export default function AdminExamDetailPage() {
                             className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer shrink-0"
                           >
                             Lưu
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Due Date Selector Popover */}
+                <div className="relative min-w-0">
+                  <button
+                    type="button"
+                    disabled={savingDueDate}
+                    onClick={() => {
+                      setDueDateDraft(exam.due_date || "");
+                      setShowDueDropdown((v) => !v);
+                    }}
+                    className="w-full h-full bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl px-3.5 py-2 text-left transition cursor-pointer disabled:opacity-60"
+                  >
+                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
+                      <Clock className="w-3 h-3 text-rose-600" />
+                      <span>Hạn thực hiện</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-sm font-semibold truncate ${
+                          exam.due_date ? "text-rose-700" : "text-slate-600"
+                        }`}
+                      >
+                        {exam.due_date ? formatDateTime(exam.due_date) : "Không giới hạn"}
+                      </span>
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    </div>
+                  </button>
+
+                  {showDueDropdown && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-20"
+                        onClick={() => setShowDueDropdown(false)}
+                      />
+                      <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 p-3 z-30 space-y-2.5">
+                        <div className="text-[11px] font-semibold text-slate-400 uppercase">
+                          Đặt hạn chót nộp bài
+                        </div>
+                        <input
+                          type="datetime-local"
+                          value={dueDateDraft}
+                          onChange={(e) => setDueDateDraft(e.target.value)}
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={savingDueDate}
+                            onClick={() => updateDueDate("")}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium cursor-pointer"
+                          >
+                            Bỏ giới hạn
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingDueDate}
+                            onClick={() => updateDueDate(dueDateDraft)}
+                            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Lưu hạn
                           </button>
                         </div>
                       </div>

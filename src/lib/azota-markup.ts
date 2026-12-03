@@ -66,22 +66,38 @@ function splitMultipleChoiceOptions(rawBlock: string): {
   options: { A: string; B: string; C: string; D: string };
   detectedCorrect: string;
 } {
-  // Find positions of A., B., C., D. (possibly wrapped in [!b:$A.$] or preceded by newline/tab/spaces)
-  const optRegex = /(?:^|[\n\t]|\s{2,})(?:\[(?:![a-z]+)+:\$)?([A-D])\.\s*(?:\$\])?\s*/g;
-  const matches: Array<{ letter: "A" | "B" | "C" | "D"; index: number; end: number; rawMarker: string }> = [];
+  // Find positions of A., B., C., D. (possibly wrapped in [!b!u!cl:$A.$] or inline after space/newline/tab/closing tag "$]")
+  const optRegex =
+    /(?:^|[\n\t]|\s+|\$\])(\[(?:![a-z]+)+:\$)?([A-D])\.\s*(?:\$\])?\s*/g;
+  const matches: Array<{
+    letter: "A" | "B" | "C" | "D";
+    index: number;
+    markerStart: number;
+    end: number;
+    rawMarker: string;
+    openTag: string;
+  }> = [];
   let m: RegExpExecArray | null;
 
   while ((m = optRegex.exec(rawBlock)) !== null) {
-    const letter = m[1] as "A" | "B" | "C" | "D";
+    const letter = m[2] as "A" | "B" | "C" | "D";
     // Ensure monotonic order A -> B -> C -> D (avoid matching stray "A." inside stem)
     if (matches.length === 0 && letter !== "A") continue;
     const prev = matches[matches.length - 1];
     if (prev && letter.charCodeAt(0) !== prev.letter.charCodeAt(0) + 1) continue;
+
+    // Keep "$]" belonging to the previous option's closing tag!
+    const startsWithClosingTag = m[0].startsWith("$]");
+    const markerStart = startsWithClosingTag ? m.index + 2 : m.index;
+    const openTag = m[1] || "";
+
     matches.push({
       letter,
-      index: m.index,
+      index: markerStart,
+      markerStart,
       end: m.index + m[0].length,
       rawMarker: m[0],
+      openTag,
     });
   }
 
@@ -100,11 +116,20 @@ function splitMultipleChoiceOptions(rawBlock: string): {
   for (let i = 0; i < matches.length; i++) {
     const cur = matches[i];
     const next = matches[i + 1];
-    const slice = rawBlock.slice(cur.end, next ? next.index : rawBlock.length).trim();
+    let slice = rawBlock.slice(cur.end, next ? next.index : rawBlock.length).trim();
+
+    // If the option marker opened a formatting tag (e.g. "[!b!u!cl:$B. text$]") without closing it right after "B.",
+    // strip the orphan trailing "$]" so the option text stays clean.
+    if (cur.openTag && !cur.rawMarker.endsWith("$]") && slice.endsWith("$]")) {
+      slice = slice.slice(0, -2).trim();
+    }
+
     options[cur.letter] = slice;
     if (
       !detectedCorrect &&
-      (cur.rawMarker.includes("!hl") ||
+      (cur.openTag.includes("!hl") ||
+        cur.openTag.includes("!u") ||
+        cur.rawMarker.includes("!hl") ||
         cur.rawMarker.includes("!u") ||
         slice.includes("!hl"))
     ) {
@@ -118,11 +143,19 @@ function splitMultipleChoiceOptions(rawBlock: string): {
 function splitTrueFalseOptions(rawBlock: string): {
   stem: string;
   options: { A: string; B: string; C: string; D: string };
+  detectedCorrect: string;
 } {
   const lines = rawBlock.split("\n");
   const stemLines: string[] = [];
   const options: { A: string; B: string; C: string; D: string } = { A: "", B: "", C: "", D: "" };
   const letterMap: Record<string, "A" | "B" | "C" | "D"> = { a: "A", b: "B", c: "C", d: "D" };
+  const tfDetected: Record<"A" | "B" | "C" | "D", boolean> = {
+    A: false,
+    B: false,
+    C: false,
+    D: false,
+  };
+  let anyUnderlineDetected = false;
 
   let currentOpt: "A" | "B" | "C" | "D" | null = null;
 
@@ -131,10 +164,19 @@ function splitTrueFalseOptions(rawBlock: string): {
     const m = plain.match(/^([a-d])[.)]\s*(.*)$/);
     if (m && letterMap[m[1]]) {
       currentOpt = letterMap[m[1]];
+      const leadMatch = line.match(/^\s*(\[(?:![a-z]+)+:\$)?([a-d])[.)]\s*(\$\])?\s*/);
+      const leadTag = leadMatch?.[1] || "";
+      if (leadTag.includes("!u") || leadTag.includes("!hl")) {
+        tfDetected[currentOpt] = true;
+        anyUnderlineDetected = true;
+      }
       // Remove the leading a./b./c./d. marker while preserving formatting in the rest of the line
-      const cleaned = line
+      let cleaned = line
         .replace(/^\s*(?:\[(?:![a-z]+)+:\$)?[a-d][.)]\s*(?:\$\])?\s*/, "")
         .trim();
+      if (leadTag && !leadMatch?.[3] && cleaned.endsWith("$]")) {
+        cleaned = cleaned.slice(0, -2).trim();
+      }
       options[currentOpt] = cleaned;
     } else if (currentOpt) {
       options[currentOpt] = `${options[currentOpt]}\n${line.trim()}`.trim();
@@ -143,7 +185,11 @@ function splitTrueFalseOptions(rawBlock: string): {
     }
   }
 
-  return { stem: stemLines.join("\n").trim(), options };
+  const detectedCorrect = anyUnderlineDetected
+    ? (["A", "B", "C", "D"] as const).map((k) => (tfDetected[k] ? "Đ" : "S")).join(",")
+    : "";
+
+  return { stem: stemLines.join("\n").trim(), options, detectedCorrect };
 }
 
 function parseAnswerKeySection(lines: string[]): {
@@ -327,8 +373,8 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
         points: 0.25,
       });
     } else if (currentType === "true_false") {
-      const { stem, options } = splitTrueFalseOptions(rawBody);
-      const fromKey = answerKey.partII.get(currentQNum) || "Đ,Đ,Đ,Đ";
+      const { stem, options, detectedCorrect } = splitTrueFalseOptions(rawBody);
+      const fromKey = answerKey.partII.get(currentQNum) || detectedCorrect || "Đ,Đ,Đ,Đ";
       questions.push({
         part: currentPart,
         part_title: currentPartTitle,
@@ -345,16 +391,32 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
       });
     } else {
       let fromKey = answerKey.partIII.get(currentQNum) || "";
+      let shortContent = rawBody;
       if (!fromKey && inlineExp) {
         const m = stripAzotaTags(inlineExp).match(/Đáp án\s*:\s*([^\n.]+)/i);
         if (m) fromKey = m[1].trim();
+      }
+      // Support McMix/SmartTest short-answer format where the trailing line is "A. <answer>"
+      if (!fromKey) {
+        const rawShortLines = rawBody.split("\n");
+        for (let idx = rawShortLines.length - 1; idx >= 0; idx--) {
+          const pl = stripAzotaTags(rawShortLines[idx]);
+          if (!pl) continue;
+          const ansLineMatch = pl.match(/^A\.\s*(.+)$/i);
+          if (ansLineMatch) {
+            fromKey = ansLineMatch[1].trim();
+            rawShortLines.splice(idx, 1);
+            shortContent = rawShortLines.join("\n").trim();
+          }
+          break;
+        }
       }
       questions.push({
         part: currentPart,
         part_title: currentPartTitle,
         question_type: "short_answer",
         number_in_part: currentQNum,
-        content: rawBody,
+        content: shortContent,
         option_a: "",
         option_b: "",
         option_c: "",
@@ -372,6 +434,8 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
   for (const rawLine of examLines) {
     const plain = stripAzotaTags(rawLine);
     if (!plain && !rawLine.includes("[img:$")) continue;
+    // Skip standalone McMix/SmartTest group markers like <g1>, <g3>, </g1>, <#>
+    if (/^<\/?(?:g\d+|#)\s*>$/i.test(plain)) continue;
     if (/^-+\s*HẾT\s*-+$/i.test(plain)) {
       flushQuestion();
       break;

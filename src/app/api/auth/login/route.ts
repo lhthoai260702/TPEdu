@@ -2,9 +2,24 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
 import { createSession } from "@/lib/auth";
+import { checkRateLimit, getClientIp, resetRateLimit } from "@/lib/rate-limit";
+
+const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const ipLimit = checkRateLimit(`login:ip:${ip}`, 30, LOGIN_WINDOW_MS);
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        { error: "Quá nhiều lần đăng nhập thất bại. Vui lòng thử lại sau ít phút." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(ipLimit.retryAfterSeconds) },
+        }
+      );
+    }
+
     const body = await request.json();
     const username = String(body.username || body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
@@ -16,18 +31,26 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = getDb();
-    const user = db
-      .prepare("SELECT id, name, email, password_hash, role FROM users WHERE LOWER(email) = ?")
-      .get(username) as
-      | {
-          id: number;
-          name: string;
-          email: string;
-          password_hash: string;
-          role: "admin" | "teacher" | "student";
+    const accountKey = `login:acct:${ip}:${username}`;
+    const acctLimit = checkRateLimit(accountKey, 10, LOGIN_WINDOW_MS);
+    if (!acctLimit.allowed) {
+      return NextResponse.json(
+        { error: "Tài khoản tạm thời bị giới hạn đăng nhập. Vui lòng thử lại sau." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(acctLimit.retryAfterSeconds) },
         }
-      | undefined;
+      );
+    }
+
+    const db = await getDb();
+    const user = await db.get<{
+      id: number;
+      name: string;
+      email: string;
+      password_hash: string;
+      role: "admin" | "teacher" | "student";
+    }>("SELECT id, name, email, password_hash, role FROM users WHERE LOWER(email) = ?", username);
 
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
       return NextResponse.json(
@@ -36,7 +59,8 @@ export async function POST(request: Request) {
       );
     }
 
-    await createSession(user.id);
+    resetRateLimit(accountKey);
+    await createSession(user.id, request);
 
     return NextResponse.json({
       user: {

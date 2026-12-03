@@ -8,34 +8,33 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const db = getDb();
-  const rawExams = db
-    .prepare(
-      `SELECT e.*,
-              COALESCE(
-                (SELECT GROUP_CONCAT(cl2.name, ', ')
-                 FROM exam_classrooms ec
-                 JOIN classrooms cl2 ON cl2.id = ec.classroom_id
-                 WHERE ec.exam_id = e.id),
-                cl.name
-              ) as classroom_name,
-              (SELECT GROUP_CONCAT(ec.classroom_id, ',')
-               FROM exam_classrooms ec
-               WHERE ec.exam_id = e.id) as classroom_ids_csv,
-              (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count,
-              (SELECT COUNT(*) FROM exam_submissions s WHERE s.exam_id = e.id) as submission_count,
-              (SELECT ROUND(AVG(s.score), 2) FROM exam_submissions s WHERE s.exam_id = e.id) as avg_score
-       FROM exams e
-       LEFT JOIN classrooms cl ON cl.id = e.classroom_id
-       WHERE e.teacher_id = ?
-       ORDER BY e.id DESC`
-    )
-    .all(user.id) as Array<
+  const db = await getDb();
+  const rawExams = await db.all<
     Record<string, unknown> & {
       classroom_id: number | null;
       classroom_ids_csv: string | null;
     }
-  >;
+  >(
+    `SELECT e.*,
+            COALESCE(
+              (SELECT GROUP_CONCAT(cl2.name, ', ')
+               FROM exam_classrooms ec
+               JOIN classrooms cl2 ON cl2.id = ec.classroom_id
+               WHERE ec.exam_id = e.id),
+              cl.name
+            ) as classroom_name,
+            (SELECT GROUP_CONCAT(ec.classroom_id, ',')
+             FROM exam_classrooms ec
+             WHERE ec.exam_id = e.id) as classroom_ids_csv,
+            (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count,
+            (SELECT COUNT(*) FROM exam_submissions s WHERE s.exam_id = e.id) as submission_count,
+            (SELECT ROUND(AVG(s.score), 2) FROM exam_submissions s WHERE s.exam_id = e.id) as avg_score
+     FROM exams e
+     LEFT JOIN classrooms cl ON cl.id = e.classroom_id
+     WHERE e.teacher_id = ?
+     ORDER BY e.id DESC`,
+    user.id
+  );
 
   const exams = rawExams.map((row) => {
     const idSet = new Set<number>();
@@ -56,14 +55,13 @@ export async function GET() {
     };
   });
 
-  const classrooms = db
-    .prepare(
-      `SELECT id, name, grade, academic_year
-       FROM classrooms
-       WHERE teacher_id = ?
-       ORDER BY LOWER(name) ASC`
-    )
-    .all(user.id);
+  const classrooms = await db.all(
+    `SELECT id, name, grade, academic_year
+     FROM classrooms
+     WHERE teacher_id = ?
+     ORDER BY LOWER(name) ASC`,
+    user.id
+  );
 
   return NextResponse.json({ exams, classrooms });
 }
@@ -105,6 +103,16 @@ export async function POST(request: Request) {
       : 1;
   const maxAttempts =
     Number.isFinite(rawMaxAttempts) && rawMaxAttempts >= 0 ? Math.floor(rawMaxAttempts) : 1;
+  const dueDate = String(body.due_date || "").trim();
+  if (dueDate) {
+    const parsedDue = new Date(dueDate.includes("T") ? dueDate : dueDate.replace(" ", "T"));
+    if (Number.isNaN(parsedDue.getTime())) {
+      return NextResponse.json(
+        { error: "Hạn thực hiện không đúng định dạng ngày giờ." },
+        { status: 400 }
+      );
+    }
+  }
   const rawMarkup = String(body.raw_markup || "");
   const assetsJson =
     typeof body.assets === "object" && body.assets !== null
@@ -121,57 +129,54 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Đề thi cần ít nhất 1 câu hỏi." }, { status: 400 });
   }
 
-  const db = getDb();
+  const db = await getDb();
   let shareCode = generateCode("DE", 4);
-  while (db.prepare("SELECT id FROM exams WHERE share_code = ?").get(shareCode)) {
+  while (await db.get("SELECT id FROM exams WHERE share_code = ?", shareCode)) {
     shareCode = generateCode("DE", 4);
   }
 
-  const createExamTx = db.transaction(() => {
-    const examRes = db
-      .prepare(
-        `INSERT INTO exams (teacher_id, classroom_id, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, max_attempts, raw_markup, assets_json)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        user.id,
-        classroomId,
-        title,
-        description,
-        durationMinutes,
-        shareCode,
-        showAnswers,
-        shuffleQuestions,
-        maxAttempts,
-        rawMarkup,
-        assetsJson
-      );
+  const examId = await db.transaction(async (tx) => {
+    const examRes = await tx.run(
+      `INSERT INTO exams (teacher_id, classroom_id, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, max_attempts, due_date, raw_markup, assets_json)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+      user.id,
+      classroomId,
+      title,
+      description,
+      durationMinutes,
+      shareCode,
+      showAnswers,
+      shuffleQuestions,
+      maxAttempts,
+      dueDate,
+      rawMarkup,
+      assetsJson
+    );
 
-    const examId = Number(examRes.lastInsertRowid);
+    const createdExamId = Number(examRes.lastInsertRowid);
 
     if (rawClassroomIds.length > 0) {
-      const insertEc = db.prepare(
-        "INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id) VALUES (?, ?)"
-      );
       for (const cid of rawClassroomIds) {
-        insertEc.run(examId, cid);
+        await tx.run(
+          "INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id) VALUES (?, ?)",
+          createdExamId,
+          cid
+        );
       }
     }
 
-    const insertQ = db.prepare(
-      `INSERT INTO exam_questions (exam_id, order_index, part, question_type, content, option_a, option_b, option_c, option_d, correct_option, explanation, points)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-
     const defaultPoint = Number((10 / questions.length).toFixed(2));
-    questions.forEach((q, idx) => {
+    for (let idx = 0; idx < questions.length; idx++) {
+      const q = questions[idx];
       const qType =
         q.question_type === "true_false" || q.question_type === "short_answer"
           ? q.question_type
           : "multiple_choice";
       const part = q.part || (qType === "true_false" ? "II" : qType === "short_answer" ? "III" : "I");
-      insertQ.run(
-        examId,
+      await tx.run(
+        `INSERT INTO exam_questions (exam_id, order_index, part, question_type, content, option_a, option_b, option_c, option_d, correct_option, explanation, points)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        createdExamId,
         idx + 1,
         part,
         qType,
@@ -184,12 +189,11 @@ export async function POST(request: Request) {
         String(q.explanation || "").trim(),
         q.points ? Number(q.points) : defaultPoint
       );
-    });
+    }
 
-    return examId;
+    return createdExamId;
   });
 
-  const examId = createExamTx();
-  const exam = db.prepare("SELECT * FROM exams WHERE id = ?").get(examId);
+  const exam = await db.get("SELECT * FROM exams WHERE id = ?", examId);
   return NextResponse.json({ exam }, { status: 201 });
 }

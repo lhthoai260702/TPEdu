@@ -7,6 +7,7 @@ import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import { parseAzotaMarkup, ParsedQuestion } from "@/lib/azota-markup";
 import {
   Upload,
+  Download,
   FileText,
   CheckCircle2,
   Copy,
@@ -49,6 +50,7 @@ export default function DocxSplitEditor({
   const [showAnswers, setShowAnswers] = useState(false);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [maxAttempts, setMaxAttempts] = useState(1);
+  const [dueDate, setDueDate] = useState("");
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [publishStep, setPublishStep] = useState<"scoring" | "config">("scoring");
   const [scoreMode, setScoreMode] = useState<"auto" | "equal" | "custom">("auto");
@@ -198,6 +200,7 @@ export default function DocxSplitEditor({
           show_answers: showAnswers,
           shuffle_questions: shuffleQuestions,
           max_attempts: maxAttempts,
+          due_date: dueDate,
           raw_markup: markup,
           assets,
           questions: effectiveQuestions,
@@ -303,6 +306,16 @@ export default function DocxSplitEditor({
             <span>{uploading ? "Đang đọc file .docx..." : "Upload file Word (.docx)"}</span>
           </button>
 
+          <a
+            href="/templates/de-mau.docx"
+            download="de-mau.docx"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition"
+            title="Tải file Word đề thi mẫu để xem cách soạn đề"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Đề thi mẫu (de-mau.docx)</span>
+          </a>
+
           {effectiveQuestions.length > 0 && (
             <div className="flex items-center gap-1.5 pl-2 border-l border-slate-200">
               <span className="text-slate-500">Đi đến câu:</span>
@@ -384,6 +397,22 @@ export default function DocxSplitEditor({
                 <FileText className="w-4 h-4" />
                 Chọn tệp .docx từ máy tính
               </span>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="mt-5 pt-4 border-t border-slate-100 w-full max-w-sm flex flex-col items-center gap-1.5"
+              >
+                <span className="text-xs text-slate-500">
+                  Chưa biết cách định dạng đề thi để tải lên?
+                </span>
+                <a
+                  href="/templates/de-mau.docx"
+                  download="de-mau.docx"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Tải đề thi mẫu (de-mau.docx)</span>
+                </a>
+              </div>
             </div>
           ) : (
             effectiveQuestions.map((q, idx) => (
@@ -949,6 +978,34 @@ export default function DocxSplitEditor({
                         ))}
                       </div>
                     </div>
+                  </div>
+
+                  {/* Deadline (Due Date) */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+                        <Clock className="w-4 h-4 text-rose-600" />
+                        <span>Hạn thực hiện (tùy chọn)</span>
+                      </label>
+                      {dueDate && (
+                        <button
+                          type="button"
+                          onClick={() => setDueDate("")}
+                          className="text-xs text-slate-500 hover:text-red-600 cursor-pointer"
+                        >
+                          Xóa hạn
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="datetime-local"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                    />
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Để trống nếu không giới hạn. Qua thời gian này học sinh sẽ không thể làm hoặc nộp bài nữa.
+                    </p>
                   </div>
 
                   {/* Show / Hide Results Toggle Card */}

@@ -24,7 +24,7 @@ export default function AzotaRichText({ text, assets = {}, className = "" }: Azo
   const lines = text.split("\n");
 
   return (
-    <span className={className}>
+    <span className={`break-words ${className}`}>
       {lines.map((line, lineIdx) => {
         const parts: React.ReactNode[] = [];
         let lastIndex = 0;
@@ -82,7 +82,7 @@ export default function AzotaRichText({ text, assets = {}, className = "" }: Azo
                   key={key}
                   src={imgSrc}
                   alt={mKey}
-                  className="inline-block max-h-14 align-middle mx-0.5 my-0.5"
+                  className="inline-block max-h-14 max-w-full h-auto align-middle mx-0.5 my-0.5"
                 />
               );
             } else if (asset?.text && asset.type === "mathml") {

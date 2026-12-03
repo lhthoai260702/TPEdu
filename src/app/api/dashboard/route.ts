@@ -8,67 +8,69 @@ export async function GET() {
     return NextResponse.json({ error: "Chưa đăng nhập tài khoản giáo viên." }, { status: 401 });
   }
 
-  const db = getDb();
+  const db = await getDb();
 
-  const classCount = (
-    db.prepare("SELECT COUNT(*) as c FROM classrooms WHERE teacher_id = ?").get(user.id) as { c: number }
-  ).c;
+  const classCount =
+    (await db.get<{ c: number }>("SELECT COUNT(*) as c FROM classrooms WHERE teacher_id = ?", user.id))
+      ?.c ?? 0;
 
-  const studentCount = (
-    db
-      .prepare(
+  const studentCount =
+    (
+      await db.get<{ c: number }>(
         `SELECT COUNT(*) as c FROM students s
          JOIN classrooms cl ON cl.id = s.classroom_id
-         WHERE cl.teacher_id = ?`
+         WHERE cl.teacher_id = ?`,
+        user.id
       )
-      .get(user.id) as { c: number }
-  ).c;
+    )?.c ?? 0;
 
-  const examCount = (
-    db.prepare("SELECT COUNT(*) as c FROM exams WHERE teacher_id = ?").get(user.id) as { c: number }
-  ).c;
+  const examCount =
+    (await db.get<{ c: number }>("SELECT COUNT(*) as c FROM exams WHERE teacher_id = ?", user.id))
+      ?.c ?? 0;
 
-  const assignmentCount = (
-    db.prepare("SELECT COUNT(*) as c FROM assignments WHERE teacher_id = ?").get(user.id) as { c: number }
-  ).c;
+  const assignmentCount =
+    (
+      await db.get<{ c: number }>(
+        "SELECT COUNT(*) as c FROM assignments WHERE teacher_id = ?",
+        user.id
+      )
+    )?.c ?? 0;
 
-  const pendingGradingCount = (
-    db
-      .prepare(
+  const pendingGradingCount =
+    (
+      await db.get<{ c: number }>(
         `SELECT COUNT(*) as c FROM assignment_submissions sub
          JOIN assignments a ON a.id = sub.assignment_id
-         WHERE a.teacher_id = ? AND sub.status = 'submitted'`
+         WHERE a.teacher_id = ? AND sub.status = 'submitted'`,
+        user.id
       )
-      .get(user.id) as { c: number }
-  ).c;
+    )?.c ?? 0;
 
-  const recentExams = db
-    .prepare(
-      `SELECT e.id, e.title, e.share_code, e.duration_minutes, e.created_at,
-              cl.name as classroom_name,
-              (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count,
-              (SELECT COUNT(*) FROM exam_submissions s WHERE s.exam_id = e.id) as submission_count
-       FROM exams e
-       LEFT JOIN classrooms cl ON cl.id = e.classroom_id
-       WHERE e.teacher_id = ?
-       ORDER BY e.id DESC
-       LIMIT 4`
-    )
-    .all(user.id);
+  const recentExams = await db.all(
+    `SELECT e.id, e.title, e.share_code, e.duration_minutes, e.created_at,
+            cl.name as classroom_name,
+            (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count,
+            (SELECT COUNT(*) FROM exam_submissions s WHERE s.exam_id = e.id) as submission_count
+     FROM exams e
+     LEFT JOIN classrooms cl ON cl.id = e.classroom_id
+     WHERE e.teacher_id = ?
+     ORDER BY e.id DESC
+     LIMIT 4`,
+    user.id
+  );
 
-  const recentAssignments = db
-    .prepare(
-      `SELECT a.id, a.title, a.share_code, a.due_date, a.created_at,
-              cl.name as classroom_name,
-              (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id) as submission_count,
-              (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') as graded_count
-       FROM assignments a
-       LEFT JOIN classrooms cl ON cl.id = a.classroom_id
-       WHERE a.teacher_id = ?
-       ORDER BY a.id DESC
-       LIMIT 4`
-    )
-    .all(user.id);
+  const recentAssignments = await db.all(
+    `SELECT a.id, a.title, a.share_code, a.due_date, a.created_at,
+            cl.name as classroom_name,
+            (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id) as submission_count,
+            (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') as graded_count
+     FROM assignments a
+     LEFT JOIN classrooms cl ON cl.id = a.classroom_id
+     WHERE a.teacher_id = ?
+     ORDER BY a.id DESC
+     LIMIT 4`,
+    user.id
+  );
 
   return NextResponse.json({
     stats: {

@@ -12,16 +12,16 @@ export async function PATCH(
   }
 
   const { subId } = await context.params;
-  const db = getDb();
+  const db = await getDb();
 
-  const existing = db
-    .prepare(
-      `SELECT sub.id, a.max_score
-       FROM assignment_submissions sub
-       JOIN assignments a ON a.id = sub.assignment_id
-       WHERE sub.id = ? AND a.teacher_id = ?`
-    )
-    .get(Number(subId), user.id) as { id: number; max_score: number } | undefined;
+  const existing = await db.get<{ id: number; max_score: number }>(
+    `SELECT sub.id, a.max_score
+     FROM assignment_submissions sub
+     JOIN assignments a ON a.id = sub.assignment_id
+     WHERE sub.id = ? AND a.teacher_id = ?`,
+    Number(subId),
+    user.id
+  );
 
   if (!existing) {
     return NextResponse.json({ error: "Không tìm thấy bài nộp." }, { status: 404 });
@@ -38,15 +38,19 @@ export async function PATCH(
     );
   }
 
-  db.prepare(
+  await db.run(
     `UPDATE assignment_submissions
      SET score = ?, feedback = ?, status = 'graded', graded_at = datetime('now', 'localtime')
-     WHERE id = ?`
-  ).run(score, feedback, existing.id);
+     WHERE id = ?`,
+    score,
+    feedback,
+    existing.id
+  );
 
-  const submission = db
-    .prepare("SELECT * FROM assignment_submissions WHERE id = ?")
-    .get(existing.id);
+  const submission = await db.get(
+    "SELECT * FROM assignment_submissions WHERE id = ?",
+    existing.id
+  );
 
   return NextResponse.json({ submission });
 }

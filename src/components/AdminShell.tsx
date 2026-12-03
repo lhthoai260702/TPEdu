@@ -7,9 +7,8 @@ import {
   LayoutDashboard,
   ClipboardList,
   FileText,
+  ScanLine,
   Users,
-  BarChart3,
-  UserCog,
   LogOut,
   GraduationCap,
   Menu,
@@ -28,31 +27,31 @@ const navItems = [
     label: "Màn hình chính",
     href: "/admin/dashboard-welcome",
     icon: LayoutDashboard,
-  },
-  {
-    label: "Bài tập",
-    href: "/admin/assignments",
-    icon: ClipboardList,
-  },
-  {
-    label: "Đề thi",
-    href: "/admin/exams",
-    icon: FileText,
+    matchPrefixes: ["/admin/dashboard-welcome"],
   },
   {
     label: "Quản lý lớp",
     href: "/admin/classes",
     icon: Users,
+    matchPrefixes: ["/admin/classes", "/admin/statistics"],
   },
   {
-    label: "Thống kê",
-    href: "/admin/statistics",
-    icon: BarChart3,
+    label: "Đề thi",
+    href: "/admin/exams",
+    icon: FileText,
+    matchPrefixes: ["/admin/exams"],
   },
   {
-    label: "Thông tin cá nhân",
-    href: "/profile",
-    icon: UserCog,
+    label: "Bài tập",
+    href: "/admin/assignments",
+    icon: ClipboardList,
+    matchPrefixes: ["/admin/assignments"],
+  },
+  {
+    label: "Thi giấy & OMR",
+    href: "/admin/paper-exams",
+    icon: ScanLine,
+    matchPrefixes: ["/admin/paper-exams", "/admin/exam-mixer", "/admin/omr-grader"],
   },
 ];
 
@@ -114,9 +113,11 @@ export default function AdminShell({
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const active =
-              pathname === item.href ||
-              (item.href !== "/admin/dashboard-welcome" && pathname.startsWith(item.href));
+            const active = item.matchPrefixes.some((prefix) =>
+              prefix === "/admin/dashboard-welcome"
+                ? pathname === prefix
+                : pathname === prefix || pathname.startsWith(`${prefix}/`)
+            );
             return (
               <Link
                 key={item.href}
@@ -135,13 +136,24 @@ export default function AdminShell({
         </nav>
 
         <div className="p-4 border-t border-white/10">
-          <div className="bg-white/10 rounded-xl p-3 mb-3">
-            <div className="text-xs text-blue-200">Tài khoản giáo viên</div>
+          <Link
+            href="/profile"
+            className={`block rounded-xl p-3 mb-3 transition ${
+              pathname === "/profile"
+                ? "bg-blue-600/80 ring-1 ring-blue-400/50"
+                : "bg-white/10 hover:bg-white/15"
+            }`}
+            title="Chỉnh sửa thông tin cá nhân"
+          >
+            <div className="text-xs text-blue-200 flex items-center justify-between">
+              <span>Tài khoản giáo viên</span>
+              <span className="text-[10px] text-blue-300 underline">Hồ sơ</span>
+            </div>
             <div className="text-sm font-semibold truncate mt-0.5">
               {user ? user.name : "Đang tải..."}
             </div>
             <div className="text-[11px] text-blue-300 truncate">{user?.email}</div>
-          </div>
+          </Link>
           <button
             onClick={handleLogout}
             className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-white/10 hover:bg-red-500/20 hover:text-red-200 text-blue-100 text-xs font-medium transition cursor-pointer"
@@ -168,9 +180,11 @@ export default function AdminShell({
             <nav className="flex-1 p-3 space-y-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
-                const active =
-                  pathname === item.href ||
-                  (item.href !== "/admin/dashboard-welcome" && pathname.startsWith(item.href));
+                const active = item.matchPrefixes.some((prefix) =>
+                  prefix === "/admin/dashboard-welcome"
+                    ? pathname === prefix
+                    : pathname === prefix || pathname.startsWith(`${prefix}/`)
+                );
                 return (
                   <Link
                     key={item.href}
@@ -186,7 +200,17 @@ export default function AdminShell({
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-white/10">
+            <div className="p-4 border-t border-white/10 space-y-2">
+              <Link
+                href="/profile"
+                onClick={() => setMobileOpen(false)}
+                className="block rounded-xl bg-white/10 hover:bg-white/15 p-3 transition"
+              >
+                <div className="text-xs text-blue-200">Thông tin cá nhân</div>
+                <div className="text-sm font-semibold truncate mt-0.5">
+                  {user ? user.name : "Đang tải..."}
+                </div>
+              </Link>
               <button
                 onClick={handleLogout}
                 className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-white/10 text-sm"

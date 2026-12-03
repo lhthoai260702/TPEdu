@@ -17,11 +17,13 @@ export async function PATCH(
 
   const { id } = await context.params;
   const examId = Number(id);
-  const db = getDb();
+  const db = await getDb();
 
-  const exam = db
-    .prepare("SELECT id FROM exams WHERE id = ? AND teacher_id = ?")
-    .get(examId, user.id) as { id: number } | undefined;
+  const exam = await db.get<{ id: number }>(
+    "SELECT id FROM exams WHERE id = ? AND teacher_id = ?",
+    examId,
+    user.id
+  );
 
   if (!exam) {
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
@@ -52,33 +54,29 @@ export async function PATCH(
   let updatedQuestionCount = 0;
   let regradedSubmissionCount = 0;
 
-  const updateAndRegradeTx = db.transaction(() => {
-    const updateQuestionStmt = db.prepare(
-      "UPDATE exam_questions SET correct_option = ? WHERE id = ? AND exam_id = ?"
-    );
-
+  await db.transaction(async (tx) => {
     for (const u of rawUpdates) {
-      const res = updateQuestionStmt.run(u.correct_option, u.question_id, examId);
+      const res = await tx.run(
+        "UPDATE exam_questions SET correct_option = ? WHERE id = ? AND exam_id = ?",
+        u.correct_option,
+        u.question_id,
+        examId
+      );
       if (res.changes > 0) {
         updatedQuestionCount += 1;
       }
     }
 
-    const questions = db
-      .prepare("SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC")
-      .all(examId) as Array<{
+    const questions = await tx.all<{
       id: number;
       question_type: "multiple_choice" | "true_false" | "short_answer";
       correct_option: string;
       points: number;
-    }>;
+    }>("SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC", examId);
 
-    const submissions = db
-      .prepare("SELECT id, answers_json FROM exam_submissions WHERE exam_id = ?")
-      .all(examId) as Array<{ id: number; answers_json: string }>;
-
-    const updateSubStmt = db.prepare(
-      "UPDATE exam_submissions SET correct_count = ?, total_questions = ?, score = ? WHERE id = ?"
+    const submissions = await tx.all<{ id: number; answers_json: string }>(
+      "SELECT id, answers_json FROM exam_submissions WHERE exam_id = ?",
+      examId
     );
 
     for (const sub of submissions) {
@@ -134,24 +132,28 @@ export async function PATCH(
       const newScore =
         totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 10 * 100) / 100 : 0;
 
-      updateSubStmt.run(correctCount, questions.length, newScore, sub.id);
+      await tx.run(
+        "UPDATE exam_submissions SET correct_count = ?, total_questions = ?, score = ? WHERE id = ?",
+        correctCount,
+        questions.length,
+        newScore,
+        sub.id
+      );
       regradedSubmissionCount += 1;
     }
   });
 
-  updateAndRegradeTx();
+  const updatedQuestions = await db.all(
+    "SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC",
+    examId
+  );
 
-  const updatedQuestions = db
-    .prepare("SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC")
-    .all(examId);
-
-  const updatedSubmissions = db
-    .prepare(
-      `SELECT * FROM exam_submissions
-       WHERE exam_id = ?
-       ORDER BY LOWER(COALESCE(student_class, '')) ASC, score DESC, id DESC`
-    )
-    .all(examId);
+  const updatedSubmissions = await db.all(
+    `SELECT * FROM exam_submissions
+     WHERE exam_id = ?
+     ORDER BY LOWER(COALESCE(student_class, '')) ASC, score DESC, id DESC`,
+    examId
+  );
 
   return NextResponse.json({
     ok: true,

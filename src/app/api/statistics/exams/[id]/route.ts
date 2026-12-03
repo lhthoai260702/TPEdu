@@ -21,23 +21,21 @@ export async function GET(
   const classroomIdParam = url.searchParams.get("classroomId");
   const classroomId = classroomIdParam ? Number(classroomIdParam) : null;
 
-  const db = getDb();
+  const db = await getDb();
 
-  const exam = db
-    .prepare(
-      `SELECT id, title, share_code, duration_minutes, assets_json
-       FROM exams
-       WHERE id = ? AND teacher_id = ?`
-    )
-    .get(examId, user.id) as
-    | {
-        id: number;
-        title: string;
-        share_code: string;
-        duration_minutes: number;
-        assets_json: string;
-      }
-    | undefined;
+  const exam = await db.get<{
+    id: number;
+    title: string;
+    share_code: string;
+    duration_minutes: number;
+    assets_json: string;
+  }>(
+    `SELECT id, title, share_code, duration_minutes, assets_json
+     FROM exams
+     WHERE id = ? AND teacher_id = ?`,
+    examId,
+    user.id
+  );
 
   if (!exam) {
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
@@ -45,20 +43,15 @@ export async function GET(
 
   let classroom: { id: number; name: string } | null = null;
   if (classroomId) {
-    const cl = db
-      .prepare("SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?")
-      .get(classroomId, user.id) as { id: number; name: string } | undefined;
+    const cl = await db.get<{ id: number; name: string }>(
+      "SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?",
+      classroomId,
+      user.id
+    );
     if (cl) classroom = cl;
   }
 
-  const questions = db
-    .prepare(
-      `SELECT id, order_index, part, question_type, content, option_a, option_b, option_c, option_d, correct_option, points
-       FROM exam_questions
-       WHERE exam_id = ?
-       ORDER BY order_index ASC`
-    )
-    .all(examId) as Array<{
+  const questions = await db.all<{
     id: number;
     order_index: number;
     part: string;
@@ -70,40 +63,51 @@ export async function GET(
     option_d: string;
     correct_option: string;
     points: number;
-  }>;
+  }>(
+    `SELECT id, order_index, part, question_type, content, option_a, option_b, option_c, option_d, correct_option, points
+     FROM exam_questions
+     WHERE exam_id = ?
+     ORDER BY order_index ASC`,
+    examId
+  );
 
-  const submissions = (
-    classroom
-      ? db
-          .prepare(
-            `SELECT id, student_user_id, student_name, score, answers_json, duration_seconds
-             FROM exam_submissions
-             WHERE exam_id = ?
-               AND (
-                 LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))
-                 OR student_user_id IN (
-                   SELECT s.user_id FROM students s WHERE s.classroom_id = ? AND s.user_id IS NOT NULL
-                 )
-               )
-             ORDER BY id ASC`
-          )
-          .all(examId, classroom.name, classroom.id)
-      : db
-          .prepare(
-            `SELECT id, student_user_id, student_name, score, answers_json, duration_seconds
-             FROM exam_submissions
-             WHERE exam_id = ?
-             ORDER BY id ASC`
-          )
-          .all(examId)
-  ) as Array<{
-    id: number;
-    student_user_id: number | null;
-    student_name: string;
-    score: number;
-    answers_json: string;
-    duration_seconds: number;
-  }>;
+  const submissions = classroom
+    ? await db.all<{
+        id: number;
+        student_user_id: number | null;
+        student_name: string;
+        score: number;
+        answers_json: string;
+        duration_seconds: number;
+      }>(
+        `SELECT id, student_user_id, student_name, score, answers_json, duration_seconds
+         FROM exam_submissions
+         WHERE exam_id = ?
+           AND (
+             LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))
+             OR student_user_id IN (
+               SELECT s.user_id FROM students s WHERE s.classroom_id = ? AND s.user_id IS NOT NULL
+             )
+           )
+         ORDER BY id ASC`,
+        examId,
+        classroom.name,
+        classroom.id
+      )
+    : await db.all<{
+        id: number;
+        student_user_id: number | null;
+        student_name: string;
+        score: number;
+        answers_json: string;
+        duration_seconds: number;
+      }>(
+        `SELECT id, student_user_id, student_name, score, answers_json, duration_seconds
+         FROM exam_submissions
+         WHERE exam_id = ?
+         ORDER BY id ASC`,
+        examId
+      );
 
   // Assign chronological attempt_number per student
   const attemptCounter = new Map<string, number>();

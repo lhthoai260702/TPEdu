@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, invalidateUserSessions } from "@/lib/auth";
 
 export async function POST(
   request: Request,
@@ -14,11 +14,13 @@ export async function POST(
 
   const { id } = await context.params;
   const classroomId = Number(id);
-  const db = getDb();
+  const db = await getDb();
 
-  const classroom = db
-    .prepare("SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?")
-    .get(classroomId, user.id);
+  const classroom = await db.get(
+    "SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?",
+    classroomId,
+    user.id
+  );
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
@@ -35,21 +37,28 @@ export async function POST(
 
   let linkedUserId: number | null = null;
   if (email) {
-    const matchedUser = db
-      .prepare("SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND role = 'student'")
-      .get(email) as { id: number } | undefined;
+    const matchedUser = await db.get<{ id: number }>(
+      "SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND role = 'student'",
+      email
+    );
     if (matchedUser) {
       linkedUserId = matchedUser.id;
     }
   }
 
-  const res = db
-    .prepare(
-      "INSERT INTO students (classroom_id, user_id, student_code, full_name, email) VALUES (?, ?, ?, ?, ?)"
-    )
-    .run(classroomId, linkedUserId, studentCode, fullName, email);
+  const res = await db.run(
+    "INSERT INTO students (classroom_id, user_id, student_code, full_name, email) VALUES (?, ?, ?, ?, ?)",
+    classroomId,
+    linkedUserId,
+    studentCode,
+    fullName,
+    email
+  );
 
-  const student = db.prepare("SELECT * FROM students WHERE id = ?").get(Number(res.lastInsertRowid));
+  const student = await db.get(
+    "SELECT * FROM students WHERE id = ?",
+    Number(res.lastInsertRowid)
+  );
   return NextResponse.json({ student }, { status: 201 });
 }
 
@@ -64,11 +73,13 @@ export async function PATCH(
 
   const { id } = await context.params;
   const classroomId = Number(id);
-  const db = getDb();
+  const db = await getDb();
 
-  const classroom = db
-    .prepare("SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?")
-    .get(classroomId, user.id);
+  const classroom = await db.get(
+    "SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?",
+    classroomId,
+    user.id
+  );
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
@@ -89,11 +100,16 @@ export async function PATCH(
     );
   }
 
-  const student = db
-    .prepare("SELECT id, user_id, email, full_name FROM students WHERE id = ? AND classroom_id = ?")
-    .get(studentId, classroomId) as
-    | { id: number; user_id: number | null; email: string; full_name: string }
-    | undefined;
+  const student = await db.get<{
+    id: number;
+    user_id: number | null;
+    email: string;
+    full_name: string;
+  }>(
+    "SELECT id, user_id, email, full_name FROM students WHERE id = ? AND classroom_id = ?",
+    studentId,
+    classroomId
+  );
 
   if (!student) {
     return NextResponse.json({ error: "Không tìm thấy học sinh trong lớp này." }, { status: 404 });
@@ -101,15 +117,17 @@ export async function PATCH(
 
   let targetUser: { id: number; role: string } | undefined;
   if (student.user_id) {
-    targetUser = db
-      .prepare("SELECT id, role FROM users WHERE id = ?")
-      .get(student.user_id) as { id: number; role: string } | undefined;
+    targetUser = await db.get<{ id: number; role: string }>(
+      "SELECT id, role FROM users WHERE id = ?",
+      student.user_id
+    );
   } else if (student.email) {
-    targetUser = db
-      .prepare("SELECT id, role FROM users WHERE LOWER(email) = LOWER(?)")
-      .get(student.email) as { id: number; role: string } | undefined;
+    targetUser = await db.get<{ id: number; role: string }>(
+      "SELECT id, role FROM users WHERE LOWER(email) = LOWER(?)",
+      student.email
+    );
     if (targetUser && targetUser.role === "student") {
-      db.prepare("UPDATE students SET user_id = ? WHERE id = ?").run(targetUser.id, student.id);
+      await db.run("UPDATE students SET user_id = ? WHERE id = ?", targetUser.id, student.id);
     }
   }
 
@@ -128,7 +146,8 @@ export async function PATCH(
   }
 
   const passwordHash = bcrypt.hashSync(newPassword, 10);
-  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, targetUser.id);
+  await db.run("UPDATE users SET password_hash = ? WHERE id = ?", passwordHash, targetUser.id);
+  await invalidateUserSessions(targetUser.id);
 
   return NextResponse.json({
     ok: true,
@@ -149,15 +168,17 @@ export async function DELETE(
   const url = new URL(request.url);
   const studentId = Number(url.searchParams.get("studentId"));
 
-  const db = getDb();
-  const classroom = db
-    .prepare("SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?")
-    .get(Number(id), user.id);
+  const db = await getDb();
+  const classroom = await db.get(
+    "SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?",
+    Number(id),
+    user.id
+  );
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
   }
 
-  db.prepare("DELETE FROM students WHERE id = ? AND classroom_id = ?").run(studentId, Number(id));
+  await db.run("DELETE FROM students WHERE id = ? AND classroom_id = ?", studentId, Number(id));
   return NextResponse.json({ ok: true });
 }

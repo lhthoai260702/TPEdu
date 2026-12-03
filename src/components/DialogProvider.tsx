@@ -145,6 +145,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
               {dialog.kind === "confirm" && (
                 <button
                   type="button"
+                  autoFocus={dialog.variant === "danger"}
                   onClick={() => close(false)}
                   className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-200/70 transition cursor-pointer"
                 >
@@ -153,7 +154,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
               )}
               <button
                 type="button"
-                autoFocus
+                autoFocus={dialog.variant !== "danger"}
                 onClick={() => close(true)}
                 className={`px-5 py-2 rounded-xl text-sm font-semibold text-white shadow-sm transition cursor-pointer ${
                   dialog.variant === "danger" || dialog.variant === "error"

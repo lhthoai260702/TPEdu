@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import { createClient, type Client, type InValue, type Row, type Transaction } from "@libsql/client";
 import path from "path";
 import fs from "fs";
 import bcrypt from "bcryptjs";
@@ -6,13 +6,102 @@ import bcrypt from "bcryptjs";
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-declare global {
-  // eslint-disable-next-line no-var
-  var __azotaDb: Database.Database | undefined;
+const SCHEMA_VERSION = 3;
+
+export interface RunResult {
+  changes: number;
+  lastInsertRowid: number;
 }
 
-function initSchema(db: Database.Database) {
-  db.exec(`
+export type SqlParam = InValue | boolean | undefined;
+
+export interface DbExecutor {
+  get<T = Record<string, unknown>>(sql: string, ...args: SqlParam[]): Promise<T | undefined>;
+  all<T = Record<string, unknown>>(sql: string, ...args: SqlParam[]): Promise<T[]>;
+  run(sql: string, ...args: SqlParam[]): Promise<RunResult>;
+  exec(sql: string): Promise<void>;
+}
+
+export interface DbClient extends DbExecutor {
+  transaction<T>(fn: (tx: DbExecutor) => Promise<T>): Promise<T>;
+}
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __azotaLibsqlClient: Client | undefined;
+  // eslint-disable-next-line no-var
+  var __azotaDbClient: DbClient | undefined;
+  // eslint-disable-next-line no-var
+  var __azotaInitPromise: Promise<void> | undefined;
+  // eslint-disable-next-line no-var
+  var __azotaSchemaVersion: number | undefined;
+}
+
+function normalizeArgs(args: SqlParam[]): InValue[] {
+  return args.map((v) => {
+    if (v === undefined) return null;
+    if (typeof v === "boolean") return v ? 1 : 0;
+    return v;
+  });
+}
+
+function rowToObject<T>(columns: string[], row: Row): T {
+  const obj: Record<string, unknown> = {};
+  for (let i = 0; i < columns.length; i++) {
+    const val = row[i];
+    obj[columns[i]] = typeof val === "bigint" ? Number(val) : val;
+  }
+  return obj as T;
+}
+
+function wrapExecutor(target: Client | Transaction): DbExecutor {
+  return {
+    async get<T = Record<string, unknown>>(sql: string, ...args: SqlParam[]): Promise<T | undefined> {
+      const res = await target.execute({ sql, args: normalizeArgs(args) });
+      if (res.rows.length === 0) return undefined;
+      return rowToObject<T>(res.columns, res.rows[0]);
+    },
+    async all<T = Record<string, unknown>>(sql: string, ...args: SqlParam[]): Promise<T[]> {
+      const res = await target.execute({ sql, args: normalizeArgs(args) });
+      return res.rows.map((r) => rowToObject<T>(res.columns, r));
+    },
+    async run(sql: string, ...args: SqlParam[]): Promise<RunResult> {
+      const res = await target.execute({ sql, args: normalizeArgs(args) });
+      return {
+        changes: res.rowsAffected,
+        lastInsertRowid: res.lastInsertRowid !== undefined ? Number(res.lastInsertRowid) : 0,
+      };
+    },
+    async exec(sql: string): Promise<void> {
+      await target.executeMultiple(sql);
+    },
+  };
+}
+
+function createDbClient(client: Client): DbClient {
+  const base = wrapExecutor(client);
+  return {
+    ...base,
+    async transaction<T>(fn: (tx: DbExecutor) => Promise<T>): Promise<T> {
+      const tx = await client.transaction("write");
+      try {
+        const result = await fn(wrapExecutor(tx));
+        await tx.commit();
+        return result;
+      } catch (err) {
+        try {
+          await tx.rollback();
+        } catch {
+          // ignore rollback error if already closed
+        }
+        throw err;
+      }
+    },
+  };
+}
+
+async function initSchema(db: DbClient) {
+  await db.exec(`
     PRAGMA foreign_keys = ON;
 
     CREATE TABLE IF NOT EXISTS users (
@@ -63,6 +152,7 @@ function initSchema(db: Database.Database) {
       show_answers INTEGER NOT NULL DEFAULT 1,
       shuffle_questions INTEGER NOT NULL DEFAULT 0,
       max_attempts INTEGER NOT NULL DEFAULT 1,
+      due_date TEXT DEFAULT '',
       raw_markup TEXT DEFAULT '',
       assets_json TEXT DEFAULT '{}',
       created_at TEXT DEFAULT (datetime('now', 'localtime'))
@@ -132,28 +222,99 @@ function initSchema(db: Database.Database) {
       PRIMARY KEY (exam_id, classroom_id)
     );
 
+    CREATE TABLE IF NOT EXISTS exam_attempts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+      student_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      started_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      submitted_at INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS quiz_games (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      classroom_id INTEGER NOT NULL REFERENCES classrooms(id) ON DELETE CASCADE,
+      teacher_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      code TEXT UNIQUE NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('waiting', 'active', 'finished')),
+      duration_minutes INTEGER NOT NULL DEFAULT 15,
+      shuffle_questions INTEGER NOT NULL DEFAULT 1,
+      show_answers INTEGER NOT NULL DEFAULT 0,
+      selected_parts_json TEXT NOT NULL DEFAULT '["I","II","III"]',
+      assets_json TEXT DEFAULT '{}',
+      started_at INTEGER NOT NULL,
+      ends_at INTEGER NOT NULL,
+      created_at TEXT DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE IF NOT EXISTS quiz_game_questions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      game_id INTEGER NOT NULL REFERENCES quiz_games(id) ON DELETE CASCADE,
+      order_index INTEGER NOT NULL,
+      part TEXT NOT NULL DEFAULT 'I',
+      question_type TEXT NOT NULL DEFAULT 'multiple_choice',
+      content TEXT NOT NULL,
+      option_a TEXT NOT NULL DEFAULT '',
+      option_b TEXT NOT NULL DEFAULT '',
+      option_c TEXT NOT NULL DEFAULT '',
+      option_d TEXT NOT NULL DEFAULT '',
+      correct_option TEXT NOT NULL DEFAULT '',
+      points REAL NOT NULL DEFAULT 1.0
+    );
+
+    CREATE TABLE IF NOT EXISTS quiz_game_participants (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      game_id INTEGER NOT NULL REFERENCES quiz_games(id) ON DELETE CASCADE,
+      student_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      student_name TEXT NOT NULL,
+      student_class TEXT DEFAULT '',
+      answers_json TEXT NOT NULL DEFAULT '{}',
+      answered_count INTEGER NOT NULL DEFAULT 0,
+      correct_count INTEGER NOT NULL DEFAULT 0,
+      streak INTEGER NOT NULL DEFAULT 0,
+      max_streak INTEGER NOT NULL DEFAULT 0,
+      speed_score INTEGER NOT NULL DEFAULT 0,
+      grade_score REAL NOT NULL DEFAULT 0,
+      total_time_ms INTEGER NOT NULL DEFAULT 0,
+      finished_at INTEGER,
+      joined_at INTEGER NOT NULL,
+      UNIQUE(game_id, student_user_id)
+    );
+
     INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id)
     SELECT id, classroom_id FROM exams WHERE classroom_id IS NOT NULL;
   `);
 
   // Safe migrations for existing databases created before multi-type exam support
-  const examCols = db.prepare("PRAGMA table_info(exams)").all() as Array<{ name: string }>;
-  if (!examCols.some((c) => c.name === "raw_markup")) {
-    db.exec("ALTER TABLE exams ADD COLUMN raw_markup TEXT DEFAULT ''");
+  const quizGameCols = await db.all<{ name: string }>("PRAGMA table_info(quiz_games)");
+  if (!quizGameCols.some((c) => c.name === "shuffle_questions")) {
+    await db.exec("ALTER TABLE quiz_games ADD COLUMN shuffle_questions INTEGER NOT NULL DEFAULT 1");
   }
-  if (!examCols.some((c) => c.name === "assets_json")) {
-    db.exec("ALTER TABLE exams ADD COLUMN assets_json TEXT DEFAULT '{}'");
-  }
-  if (!examCols.some((c) => c.name === "shuffle_questions")) {
-    db.exec("ALTER TABLE exams ADD COLUMN shuffle_questions INTEGER NOT NULL DEFAULT 0");
-  }
-  if (!examCols.some((c) => c.name === "max_attempts")) {
-    db.exec("ALTER TABLE exams ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1");
+  if (!quizGameCols.some((c) => c.name === "show_answers")) {
+    await db.exec("ALTER TABLE quiz_games ADD COLUMN show_answers INTEGER NOT NULL DEFAULT 0");
   }
 
-  const qCols = db.prepare("PRAGMA table_info(exam_questions)").all() as Array<{ name: string }>;
+  const examCols = await db.all<{ name: string }>("PRAGMA table_info(exams)");
+  if (!examCols.some((c) => c.name === "raw_markup")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN raw_markup TEXT DEFAULT ''");
+  }
+  if (!examCols.some((c) => c.name === "assets_json")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN assets_json TEXT DEFAULT '{}'");
+  }
+  if (!examCols.some((c) => c.name === "shuffle_questions")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN shuffle_questions INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!examCols.some((c) => c.name === "max_attempts")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1");
+  }
+  if (!examCols.some((c) => c.name === "due_date")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN due_date TEXT DEFAULT ''");
+  }
+
+  const qCols = await db.all<{ name: string }>("PRAGMA table_info(exam_questions)");
   if (!qCols.some((c) => c.name === "question_type")) {
-    db.exec(`
+    await db.exec(`
       PRAGMA foreign_keys = OFF;
       PRAGMA legacy_alter_table = ON;
       BEGIN TRANSACTION;
@@ -184,11 +345,11 @@ function initSchema(db: Database.Database) {
   }
 
   // Safe migration: allow 'admin' role in users table CHECK constraint
-  const usersSqlRow = db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
-    .get() as { sql?: string } | undefined;
+  const usersSqlRow = await db.get<{ sql?: string }>(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
+  );
   if (usersSqlRow?.sql && !usersSqlRow.sql.includes("'admin'")) {
-    db.exec(`
+    await db.exec(`
       PRAGMA foreign_keys = OFF;
       PRAGMA legacy_alter_table = ON;
       BEGIN TRANSACTION;
@@ -211,19 +372,26 @@ function initSchema(db: Database.Database) {
   }
 }
 
-function ensureAdminUser(db: Database.Database) {
+async function ensureAdminUser(db: DbClient) {
   // Normalize legacy demo emails to clean usernames
-  db.prepare("UPDATE users SET email = 'admin' WHERE email = 'admin@azotalite.vn'").run();
-  db.prepare("UPDATE users SET email = 'giaovien' WHERE email = 'giaovien@azotalite.vn'").run();
-  db.prepare("UPDATE users SET email = 'hocsinh' WHERE email = 'hocsinh@azotalite.vn'").run();
-  db.prepare("UPDATE students SET email = 'hocsinh' WHERE email = 'hocsinh@azotalite.vn'").run();
+  await db.run("UPDATE users SET email = 'admin' WHERE email = 'admin@azotalite.vn'");
+  await db.run("UPDATE users SET email = 'giaovien' WHERE email = 'giaovien@azotalite.vn'");
+  await db.run("UPDATE users SET email = 'hocsinh' WHERE email = 'hocsinh@azotalite.vn'");
+  await db.run("UPDATE students SET email = 'hocsinh' WHERE email = 'hocsinh@azotalite.vn'");
 
-  const existing = db
-    .prepare("SELECT id FROM users WHERE role = 'admin' OR email = 'admin'")
-    .get();
+  const existing = await db.get<{ id: number }>(
+    "SELECT id FROM users WHERE role = 'admin' OR email = 'admin'"
+  );
   if (!existing) {
-    const adminHash = bcrypt.hashSync("123456", 10);
-    db.prepare("INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)").run(
+    const initialAdminPassword = process.env.ADMIN_INITIAL_PASSWORD || "123456";
+    if (!process.env.ADMIN_INITIAL_PASSWORD && process.env.NODE_ENV === "production") {
+      console.warn(
+        "[Security] ADMIN_INITIAL_PASSWORD is not set; using default password for initial admin account. Please change it immediately."
+      );
+    }
+    const adminHash = bcrypt.hashSync(initialAdminPassword, 10);
+    await db.run(
+      "INSERT OR IGNORE INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
       "Quản trị viên",
       "admin",
       adminHash,
@@ -232,86 +400,114 @@ function ensureAdminUser(db: Database.Database) {
   }
 }
 
-function seedDemoData(db: Database.Database) {
-  const userCount = db.prepare("SELECT COUNT(*) as count FROM users").get() as { count: number };
-  if (userCount.count > 0) return;
+async function seedDemoData(db: DbClient) {
+  const userCount = await db.get<{ count: number }>("SELECT COUNT(*) as count FROM users");
+  if ((userCount?.count ?? 0) > 0) return;
 
   const teacherHash = bcrypt.hashSync("123456", 10);
   const studentHash = bcrypt.hashSync("123456", 10);
 
-  const insertUser = db.prepare(
-    "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)"
+  const teacherRes = await db.run(
+    "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
+    "Nguyễn Minh Anh",
+    "giaovien",
+    teacherHash,
+    "teacher"
   );
-  const teacherRes = insertUser.run("Nguyễn Minh Anh", "giaovien", teacherHash, "teacher");
-  const studentRes = insertUser.run("Trần Bảo Nam", "hocsinh", studentHash, "student");
-
-  const teacherId = Number(teacherRes.lastInsertRowid);
-  const studentUserId = Number(studentRes.lastInsertRowid);
-
-  const insertClass = db.prepare(
-    "INSERT INTO classrooms (teacher_id, name, grade, academic_year, join_code) VALUES (?, ?, ?, ?, ?)"
+  const studentRes = await db.run(
+    "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
+    "Trần Bảo Nam",
+    "hocsinh",
+    studentHash,
+    "student"
   );
-  const class1 = Number(insertClass.run(teacherId, "10A1 - Toán học", "Khối 10", "2026-2027", "TOAN10").lastInsertRowid);
-  const class2 = Number(insertClass.run(teacherId, "11B2 - Vật lý", "Khối 11", "2026-2027", "LY11B2").lastInsertRowid);
 
-  const insertStudent = db.prepare(
-    "INSERT INTO students (classroom_id, user_id, student_code, full_name, email, phone) VALUES (?, ?, ?, ?, ?, ?)"
-  );
-  insertStudent.run(class1, studentUserId, "HS001", "Trần Bảo Nam", "hocsinh@azotalite.vn", "0912345678");
-  insertStudent.run(class1, null, "HS002", "Lê Thảo Vy", "thaovy@school.vn", "0912345679");
-  insertStudent.run(class1, null, "HS003", "Phạm Gia Huy", "giahuy@school.vn", "0912345680");
-  insertStudent.run(class1, null, "HS004", "Nguyễn Khánh Linh", "khanhlinh@school.vn", "0912345681");
-  insertStudent.run(class1, null, "HS005", "Đỗ Minh Khôi", "minhkhoi@school.vn", "0912345682");
+  const teacherId = teacherRes.lastInsertRowid;
+  const studentUserId = studentRes.lastInsertRowid;
 
-  insertStudent.run(class2, studentUserId, "HS101", "Trần Bảo Nam", "hocsinh@azotalite.vn", "0912345678");
-  insertStudent.run(class2, null, "HS102", "Hoàng Ngọc Hân", "ngochan@school.vn", "0988112233");
-  insertStudent.run(class2, null, "HS103", "Vũ Đức Anh", "ducanh@school.vn", "0988112234");
+  const class1 = (
+    await db.run(
+      "INSERT INTO classrooms (teacher_id, name, grade, academic_year, join_code) VALUES (?, ?, ?, ?, ?)",
+      teacherId,
+      "10A1 - Toán học",
+      "Khối 10",
+      "2026-2027",
+      "TOAN10"
+    )
+  ).lastInsertRowid;
+
+  const class2 = (
+    await db.run(
+      "INSERT INTO classrooms (teacher_id, name, grade, academic_year, join_code) VALUES (?, ?, ?, ?, ?)",
+      teacherId,
+      "11B2 - Vật lý",
+      "Khối 11",
+      "2026-2027",
+      "LY11B2"
+    )
+  ).lastInsertRowid;
+
+  const insertStudentSql =
+    "INSERT INTO students (classroom_id, user_id, student_code, full_name, email, phone) VALUES (?, ?, ?, ?, ?, ?)";
+  await db.run(insertStudentSql, class1, studentUserId, "HS001", "Trần Bảo Nam", "hocsinh", "0912345678");
+  await db.run(insertStudentSql, class1, null, "HS002", "Lê Thảo Vy", "thaovy@school.vn", "0912345679");
+  await db.run(insertStudentSql, class1, null, "HS003", "Phạm Gia Huy", "giahuy@school.vn", "0912345680");
+  await db.run(insertStudentSql, class1, null, "HS004", "Nguyễn Khánh Linh", "khanhlinh@school.vn", "0912345681");
+  await db.run(insertStudentSql, class1, null, "HS005", "Đỗ Minh Khôi", "minhkhoi@school.vn", "0912345682");
+
+  await db.run(insertStudentSql, class2, studentUserId, "HS101", "Trần Bảo Nam", "hocsinh", "0912345678");
+  await db.run(insertStudentSql, class2, null, "HS102", "Hoàng Ngọc Hân", "ngochan@school.vn", "0988112233");
+  await db.run(insertStudentSql, class2, null, "HS103", "Vũ Đức Anh", "ducanh@school.vn", "0988112234");
 
   // Sample Exams
-  const insertExam = db.prepare(
-    "INSERT INTO exams (teacher_id, classroom_id, title, description, duration_minutes, share_code, is_published, show_answers) VALUES (?, ?, ?, ?, ?, ?, 1, 1)"
-  );
-  const exam1Id = Number(
-    insertExam.run(
+  const insertExamSql =
+    "INSERT INTO exams (teacher_id, classroom_id, title, description, duration_minutes, share_code, is_published, show_answers) VALUES (?, ?, ?, ?, ?, ?, 1, 1)";
+  const exam1Id = (
+    await db.run(
+      insertExamSql,
       teacherId,
       class1,
       "Kiểm tra 15 phút - Hàm số bậc hai",
       "Đề trắc nghiệm kiểm tra kiến thức chương Hàm số bậc hai lớp 10. Học sinh chọn 1 đáp án đúng nhất cho mỗi câu.",
       15,
       "DE10A1"
-    ).lastInsertRowid
-  );
-  const exam2Id = Number(
-    insertExam.run(
+    )
+  ).lastInsertRowid;
+
+  const exam2Id = (
+    await db.run(
+      insertExamSql,
       teacherId,
       class2,
       "Đề ôn tập Dao động điều hòa - Chương 1",
       "Tổng hợp câu hỏi trắc nghiệm lý thuyết và bài tập cơ bản về dao động điều hòa.",
       20,
       "LY2026"
-    ).lastInsertRowid
-  );
+    )
+  ).lastInsertRowid;
 
-  const insertQ = db.prepare(
-    "INSERT INTO exam_questions (exam_id, order_index, content, option_a, option_b, option_c, option_d, correct_option, points) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-  );
+  await db.run("INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id) VALUES (?, ?)", exam1Id, class1);
+  await db.run("INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id) VALUES (?, ?)", exam2Id, class2);
 
-  const q1 = Number(insertQ.run(exam1Id, 1, "Tọa độ đỉnh của parabol y = x² - 4x + 3 là:", "I(2; -1)", "I(-2; 15)", "I(2; 1)", "I(4; 3)", "A", 2).lastInsertRowid);
-  const q2 = Number(insertQ.run(exam1Id, 2, "Hàm số y = -2x² + 4x - 1 đồng biến trên khoảng nào sau đây?", "(-∞; 1)", "(1; +∞)", "(-∞; 2)", "(2; +∞)", "A", 2).lastInsertRowid);
-  const q3 = Number(insertQ.run(exam1Id, 3, "Trục đối xứng của đồ thị hàm số y = 3x² - 6x + 5 là đường thẳng:", "x = 2", "x = -1", "x = 1", "x = -2", "C", 2).lastInsertRowid);
-  const q4 = Number(insertQ.run(exam1Id, 4, "Giá trị nhỏ nhất của hàm số y = x² - 2x + 5 trên ℝ là:", "3", "4", "5", "1", "B", 2).lastInsertRowid);
-  const q5 = Number(insertQ.run(exam1Id, 5, "Parabol y = ax² + bx + c đi qua điểm A(0; 2) thì giá trị của c bằng:", "0", "1", "2", "-2", "C", 2).lastInsertRowid);
+  const insertQSql =
+    "INSERT INTO exam_questions (exam_id, order_index, content, option_a, option_b, option_c, option_d, correct_option, points) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-  insertQ.run(exam2Id, 1, "Trong dao động điều hòa x = A·cos(ωt + φ), đại lượng A được gọi là:", "Tần số góc", "Biên độ dao động", "Pha ban đầu", "Chu kỳ dao động", "B", 2.5);
-  insertQ.run(exam2Id, 2, "Mối liên hệ giữa tần số góc ω và chu kỳ T là:", "ω = 2π/T", "ω = 2πT", "ω = T/2π", "ω = 1/T", "A", 2.5);
-  insertQ.run(exam2Id, 3, "Vật dao động điều hòa có vận tốc đạt giá trị cực đại khi đi qua:", "Vị trí biên dương", "Vị trí biên âm", "Vị trí cân bằng", "Vị trí x = A/2", "C", 2.5);
-  insertQ.run(exam2Id, 4, "Một chất điểm dao động điều hòa với phương trình x = 5cos(4πt) (cm). Tần số dao động của chất điểm là:", "4 Hz", "2 Hz", "0.5 Hz", "4π Hz", "B", 2.5);
+  const q1 = (await db.run(insertQSql, exam1Id, 1, "Tọa độ đỉnh của parabol y = x² - 4x + 3 là:", "I(2; -1)", "I(-2; 15)", "I(2; 1)", "I(4; 3)", "A", 2)).lastInsertRowid;
+  const q2 = (await db.run(insertQSql, exam1Id, 2, "Hàm số y = -2x² + 4x - 1 đồng biến trên khoảng nào sau đây?", "(-∞; 1)", "(1; +∞)", "(-∞; 2)", "(2; +∞)", "A", 2)).lastInsertRowid;
+  const q3 = (await db.run(insertQSql, exam1Id, 3, "Trục đối xứng của đồ thị hàm số y = 3x² - 6x + 5 là đường thẳng:", "x = 2", "x = -1", "x = 1", "x = -2", "C", 2)).lastInsertRowid;
+  const q4 = (await db.run(insertQSql, exam1Id, 4, "Giá trị nhỏ nhất của hàm số y = x² - 2x + 5 trên ℝ là:", "3", "4", "5", "1", "B", 2)).lastInsertRowid;
+  const q5 = (await db.run(insertQSql, exam1Id, 5, "Parabol y = ax² + bx + c đi qua điểm A(0; 2) thì giá trị của c bằng:", "0", "1", "2", "-2", "C", 2)).lastInsertRowid;
+
+  await db.run(insertQSql, exam2Id, 1, "Trong dao động điều hòa x = A·cos(ωt + φ), đại lượng A được gọi là:", "Tần số góc", "Biên độ dao động", "Pha ban đầu", "Chu kỳ dao động", "B", 2.5);
+  await db.run(insertQSql, exam2Id, 2, "Mối liên hệ giữa tần số góc ω và chu kỳ T là:", "ω = 2π/T", "ω = 2πT", "ω = T/2π", "ω = 1/T", "A", 2.5);
+  await db.run(insertQSql, exam2Id, 3, "Vật dao động điều hòa có vận tốc đạt giá trị cực đại khi đi qua:", "Vị trí biên dương", "Vị trí biên âm", "Vị trí cân bằng", "Vị trí x = A/2", "C", 2.5);
+  await db.run(insertQSql, exam2Id, 4, "Một chất điểm dao động điều hòa với phương trình x = 5cos(4πt) (cm). Tần số dao động của chất điểm là:", "4 Hz", "2 Hz", "0.5 Hz", "4π Hz", "B", 2.5);
 
   // Sample exam submissions
-  const insertExamSub = db.prepare(
-    "INSERT INTO exam_submissions (exam_id, student_user_id, student_name, student_class, answers_json, correct_count, total_questions, score, duration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-  );
-  insertExamSub.run(
+  const insertExamSubSql =
+    "INSERT INTO exam_submissions (exam_id, student_user_id, student_name, student_class, answers_json, correct_count, total_questions, score, duration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  await db.run(
+    insertExamSubSql,
     exam1Id,
     null,
     "Lê Thảo Vy",
@@ -322,7 +518,8 @@ function seedDemoData(db: Database.Database) {
     10,
     420
   );
-  insertExamSub.run(
+  await db.run(
+    insertExamSubSql,
     exam1Id,
     null,
     "Phạm Gia Huy",
@@ -333,7 +530,8 @@ function seedDemoData(db: Database.Database) {
     8,
     510
   );
-  insertExamSub.run(
+  await db.run(
+    insertExamSubSql,
     exam1Id,
     null,
     "Nguyễn Khánh Linh",
@@ -346,11 +544,11 @@ function seedDemoData(db: Database.Database) {
   );
 
   // Sample Assignments
-  const insertAssign = db.prepare(
-    "INSERT INTO assignments (teacher_id, classroom_id, title, description, due_date, share_code, max_score) VALUES (?, ?, ?, ?, ?, ?, ?)"
-  );
-  const assign1Id = Number(
-    insertAssign.run(
+  const insertAssignSql =
+    "INSERT INTO assignments (teacher_id, classroom_id, title, description, due_date, share_code, max_score) VALUES (?, ?, ?, ?, ?, ?, ?)";
+  const assign1Id = (
+    await db.run(
+      insertAssignSql,
       teacherId,
       class1,
       "Bài tập về nhà Tuần 5 - Khảo sát Parabol",
@@ -358,10 +556,12 @@ function seedDemoData(db: Database.Database) {
       "2026-12-10T23:59",
       "BT10A1",
       10
-    ).lastInsertRowid
-  );
-  const assign2Id = Number(
-    insertAssign.run(
+    )
+  ).lastInsertRowid;
+
+  const assign2Id = (
+    await db.run(
+      insertAssignSql,
       teacherId,
       class2,
       "Báo cáo thực hành Con lắc đơn",
@@ -369,13 +569,13 @@ function seedDemoData(db: Database.Database) {
       "2026-12-15T23:59",
       "BT11B2",
       10
-    ).lastInsertRowid
-  );
+    )
+  ).lastInsertRowid;
 
-  const insertAssignSub = db.prepare(
-    "INSERT INTO assignment_submissions (assignment_id, student_user_id, student_name, student_class, content, attachment_name, attachment_url, status, score, feedback, graded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-  );
-  insertAssignSub.run(
+  const insertAssignSubSql =
+    "INSERT INTO assignment_submissions (assignment_id, student_user_id, student_name, student_class, content, attachment_name, attachment_url, status, score, feedback, graded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  await db.run(
+    insertAssignSubSql,
     assign1Id,
     null,
     "Lê Thảo Vy",
@@ -388,7 +588,8 @@ function seedDemoData(db: Database.Database) {
     "Trình bày sạch đẹp, lập luận rõ ràng. Thiếu kết luận nhỏ ở câu 2b.",
     "2026-12-01 08:30:00"
   );
-  insertAssignSub.run(
+  await db.run(
+    insertAssignSubSql,
     assign1Id,
     null,
     "Phạm Gia Huy",
@@ -401,7 +602,8 @@ function seedDemoData(db: Database.Database) {
     "",
     null
   );
-  insertAssignSub.run(
+  await db.run(
+    insertAssignSubSql,
     assign2Id,
     null,
     "Hoàng Ngọc Hân",
@@ -416,17 +618,46 @@ function seedDemoData(db: Database.Database) {
   );
 }
 
-export function getDb(): Database.Database {
-  if (!global.__azotaDb) {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
+function getRawClient(): Client {
+  if (!global.__azotaLibsqlClient) {
+    const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
+    if (tursoUrl) {
+      global.__azotaLibsqlClient = createClient({
+        url: tursoUrl,
+        authToken: process.env.TURSO_AUTH_TOKEN?.trim(),
+      });
+    } else {
+      if (!fs.existsSync(DB_DIR)) {
+        fs.mkdirSync(DB_DIR, { recursive: true });
+      }
+      global.__azotaLibsqlClient = createClient({
+        url: `file:${DB_PATH}`,
+      });
     }
-    const db = new Database(DB_PATH);
-    db.pragma("journal_mode = WAL");
-    initSchema(db);
-    seedDemoData(db);
-    ensureAdminUser(db);
-    global.__azotaDb = db;
   }
-  return global.__azotaDb;
+  return global.__azotaLibsqlClient;
+}
+
+export async function getDb(): Promise<DbClient> {
+  if (!global.__azotaDbClient) {
+    global.__azotaDbClient = createDbClient(getRawClient());
+  }
+  const db = global.__azotaDbClient;
+
+  if (global.__azotaSchemaVersion !== SCHEMA_VERSION) {
+    if (!global.__azotaInitPromise) {
+      global.__azotaInitPromise = (async () => {
+        await initSchema(db);
+        await seedDemoData(db);
+        await ensureAdminUser(db);
+        global.__azotaSchemaVersion = SCHEMA_VERSION;
+      })().catch((err) => {
+        global.__azotaInitPromise = undefined;
+        throw err;
+      });
+    }
+    await global.__azotaInitPromise;
+  }
+
+  return db;
 }

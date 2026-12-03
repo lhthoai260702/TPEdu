@@ -54,11 +54,13 @@ export async function POST(
 
   const { id } = await context.params;
   const classroomId = Number(id);
-  const db = getDb();
+  const db = await getDb();
 
-  const classroom = db
-    .prepare("SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?")
-    .get(classroomId, user.id) as { id: number; name: string } | undefined;
+  const classroom = await db.get<{ id: number; name: string }>(
+    "SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?",
+    classroomId,
+    user.id
+  );
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
@@ -78,17 +80,17 @@ export async function POST(
 
   // Fetch selected exams in the exact order chosen (verified to belong to this teacher)
   const placeholders = rawIds.map(() => "?").join(",");
-  const examRows = db
-    .prepare(
-      `SELECT id, title, max_attempts
-       FROM exams
-       WHERE teacher_id = ? AND id IN (${placeholders})`
-    )
-    .all(user.id, ...rawIds) as Array<{
+  const examRows = await db.all<{
     id: number;
     title: string;
     max_attempts: number;
-  }>;
+  }>(
+    `SELECT id, title, max_attempts
+     FROM exams
+     WHERE teacher_id = ? AND id IN (${placeholders})`,
+    user.id,
+    ...rawIds
+  );
 
   const examById = new Map(examRows.map((e) => [e.id, e]));
   const selectedExams = rawIds
@@ -100,18 +102,17 @@ export async function POST(
   }
 
   // Load classroom roster
-  const roster = db
-    .prepare(
-      `SELECT id, user_id, full_name
-       FROM students
-       WHERE classroom_id = ?
-       ORDER BY id ASC`
-    )
-    .all(classroomId) as Array<{
+  const roster = await db.all<{
     id: number;
     user_id: number | null;
     full_name: string;
-  }>;
+  }>(
+    `SELECT id, user_id, full_name
+     FROM students
+     WHERE classroom_id = ?
+     ORDER BY id ASC`,
+    classroomId
+  );
 
   interface StudentEntry {
     key: string;
@@ -139,25 +140,26 @@ export async function POST(
   const examAttemptCounts = new Map<number, number>();
 
   for (const exam of selectedExams) {
-    const subs = db
-      .prepare(
-        `SELECT id, student_user_id, student_name, score
-         FROM exam_submissions
-         WHERE exam_id = ?
-           AND (
-             LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))
-             OR student_user_id IN (
-               SELECT s.user_id FROM students s WHERE s.classroom_id = ? AND s.user_id IS NOT NULL
-             )
-           )
-         ORDER BY id ASC`
-      )
-      .all(exam.id, classroom.name, classroomId) as Array<{
+    const subs = await db.all<{
       id: number;
       student_user_id: number | null;
       student_name: string;
       score: number;
-    }>;
+    }>(
+      `SELECT id, student_user_id, student_name, score
+       FROM exam_submissions
+       WHERE exam_id = ?
+         AND (
+           LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))
+           OR student_user_id IN (
+             SELECT s.user_id FROM students s WHERE s.classroom_id = ? AND s.user_id IS NOT NULL
+           )
+         )
+       ORDER BY id ASC`,
+      exam.id,
+      classroom.name,
+      classroomId
+    );
 
     const perStudent = new Map<string, number[]>();
     let maxRecorded = 0;

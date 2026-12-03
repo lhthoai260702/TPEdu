@@ -9,13 +9,14 @@ import ExcelStudentImporter from "@/components/ExcelStudentImporter";
 import {
   Users,
   Plus,
-  Copy,
-  Check,
   Trash2,
   ArrowRight,
   X,
   CheckCircle2,
   FileSpreadsheet,
+  Dices,
+  Trophy,
+  BarChart3,
 } from "lucide-react";
 
 interface Classroom {
@@ -23,27 +24,38 @@ interface Classroom {
   name: string;
   grade: string;
   academic_year: string;
-  join_code: string;
   student_count: number;
   exam_count: number;
   assignment_count: number;
+  exam_submission_count?: number;
+  avg_exam_score?: number | null;
+  active_quiz_code?: string | null;
+  active_quiz_title?: string | null;
+}
+
+interface ActiveQuizGame {
+  id: number;
+  classroom_id: number;
+  classroom_name: string;
+  title: string;
+  code: string;
+  participant_count: number;
 }
 
 export default function ClassesPage() {
   const router = useRouter();
   const dialog = useDialog();
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
+  const [activeQuizGames, setActiveQuizGames] = useState<ActiveQuizGame[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [name, setName] = useState("");
   const [grade, setGrade] = useState("Khối 10");
   const [academicYear, setAcademicYear] = useState("2026-2027");
   const [saving, setSaving] = useState(false);
-  const [copiedId, setCopiedId] = useState<number | null>(null);
   const [createdClassroom, setCreatedClassroom] = useState<{
     id: number;
     name: string;
-    join_code: string;
   } | null>(null);
   const [importedAfterCreate, setImportedAfterCreate] = useState(false);
 
@@ -53,6 +65,7 @@ export default function ClassesPage() {
     if (res.ok) {
       const data = await res.json();
       setClassrooms(data.classrooms || []);
+      setActiveQuizGames(data.activeQuizGames || []);
     }
     setLoading(false);
   }
@@ -112,12 +125,6 @@ export default function ClassesPage() {
     loadClasses();
   }
 
-  function copyCode(id: number, code: string) {
-    navigator.clipboard.writeText(code);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 1500);
-  }
-
   return (
     <AdminShell title="Quản lý lớp học">
       <div className="space-y-6">
@@ -125,7 +132,7 @@ export default function ClassesPage() {
           <div>
             <h2 className="text-xl font-bold text-slate-800">Danh sách lớp học</h2>
             <p className="text-sm text-slate-500">
-              Tạo lớp, quản lý danh sách học sinh và gửi mã lớp để học sinh tự tham gia.
+              Tạo lớp và quản lý danh sách học sinh trong từng lớp học.
             </p>
           </div>
           <button
@@ -136,6 +143,49 @@ export default function ClassesPage() {
             <span>Tạo lớp mới</span>
           </button>
         </div>
+
+        {/* Active Quiz Games Quick Re-entry Banner */}
+        {activeQuizGames.length > 0 && (
+          <div className="space-y-2.5">
+            {activeQuizGames.map((g) => (
+              <div
+                key={g.id}
+                className="rounded-2xl bg-gradient-to-r from-indigo-950 via-violet-950 to-slate-900 text-white p-4 border border-amber-400/50 shadow-md flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
+                    <Trophy className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        Đang thi đấu
+                      </span>
+                      <span className="text-xs font-semibold text-indigo-200 truncate">
+                        {g.classroom_name}
+                      </span>
+                    </div>
+                    <div className="font-bold text-sm sm:text-base truncate mt-0.5">
+                      {g.title}
+                    </div>
+                    <div className="text-xs text-indigo-200/80">
+                      Mã phòng: <strong className="font-mono text-amber-300">{g.code}</strong> ·{" "}
+                      {g.participant_count} học sinh đã tham gia
+                    </div>
+                  </div>
+                </div>
+                <Link
+                  href={`/admin/classes/${g.classroom_id}/quiz-game/${g.code}`}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold shadow transition shrink-0"
+                >
+                  <span>Vào lại cuộc thi</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            ))}
+          </div>
+        )}
 
         {loading ? (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -162,20 +212,46 @@ export default function ClassesPage() {
             {classrooms.map((cl) => (
               <div
                 key={cl.id}
-                className="bg-white rounded-2xl border border-slate-200/90 p-5 flex flex-col justify-between hover:shadow-md hover:border-blue-300 transition"
+                onClick={() => router.push(`/admin/classes/${cl.id}`)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    router.push(`/admin/classes/${cl.id}`);
+                  }
+                }}
+                className="group bg-white rounded-2xl border border-slate-200/90 p-5 flex flex-col justify-between hover:shadow-md hover:border-blue-300 transition cursor-pointer"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 mb-2">
-                        {cl.grade || "Lớp học"} · {cl.academic_year}
-                      </span>
-                      <h3 className="font-bold text-slate-800 text-lg leading-snug">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                        <span className="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700">
+                          {cl.grade || "Lớp học"} · {cl.academic_year}
+                        </span>
+                        {cl.active_quiz_code && (
+                          <Link
+                            href={`/admin/classes/${cl.id}/quiz-game/${cl.active_quiz_code}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition"
+                            title={`Vào lại: ${cl.active_quiz_title || "Đấu trường"}`}
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            <span>Đang thi đấu</span>
+                          </Link>
+                        )}
+                      </div>
+                      <h3 className="font-bold text-slate-800 group-hover:text-blue-700 text-lg leading-snug transition">
                         {cl.name}
                       </h3>
                     </div>
                     <button
-                      onClick={() => handleDelete(cl.id, cl.name)}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete(cl.id, cl.name);
+                      }}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
                       title="Xóa lớp"
                     >
@@ -183,7 +259,7 @@ export default function ClassesPage() {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 mt-4 py-3 border-y border-slate-100 text-center">
+                  <div className="grid grid-cols-4 gap-1.5 mt-4 py-3 border-y border-slate-100 text-center">
                     <div>
                       <div className="text-base font-bold text-slate-800">{cl.student_count}</div>
                       <div className="text-[11px] text-slate-500">Học sinh</div>
@@ -196,32 +272,46 @@ export default function ClassesPage() {
                       <div className="text-base font-bold text-blue-600">{cl.assignment_count}</div>
                       <div className="text-[11px] text-slate-500">Bài tập</div>
                     </div>
+                    <div>
+                      <div className="text-base font-extrabold text-emerald-600">
+                        {cl.avg_exam_score !== null && cl.avg_exam_score !== undefined
+                          ? cl.avg_exam_score
+                          : "—"}
+                      </div>
+                      <div className="text-[11px] text-slate-500">ĐTB thi</div>
+                    </div>
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2">
-                  <button
-                    onClick={() => copyCode(cl.id, cl.join_code)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                  >
-                    {copiedId === cl.id ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Đã copy mã</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Mã: {cl.join_code}</span>
-                      </>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Link
+                      href={`/admin/classes/${cl.id}?tab=stats`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition"
+                      title="Xem thống kê điểm & phân tích câu hỏi của lớp"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" />
+                      <span>Thống kê</span>
+                    </Link>
+                    {cl.student_count > 0 && (
+                      <Link
+                        href={`/admin/classes/${cl.id}?picker=1`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition"
+                        title="Mở game gọi tên học sinh lên trả bài"
+                      >
+                        <Dices className="w-3.5 h-3.5" />
+                        <span>Gọi tên</span>
+                      </Link>
                     )}
-                  </button>
-
+                  </div>
                   <Link
                     href={`/admin/classes/${cl.id}`}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 group-hover:text-blue-800 group-hover:translate-x-0.5 transition"
                   >
-                    <span>Quản lý HS</span>
+                    <span>Vào lớp</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
@@ -318,11 +408,7 @@ export default function ClassesPage() {
                   <div className="flex items-center gap-2 text-sm text-blue-900">
                     <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
                     <span>
-                      Đã tạo lớp <strong>{createdClassroom.name}</strong> (Mã lớp:{" "}
-                      <code className="font-mono font-bold">
-                        {createdClassroom.join_code}
-                      </code>
-                      )
+                      Đã tạo lớp <strong>{createdClassroom.name}</strong> thành công!
                     </span>
                   </div>
                   <button

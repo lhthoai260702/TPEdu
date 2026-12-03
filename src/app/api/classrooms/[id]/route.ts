@@ -12,18 +12,21 @@ export async function GET(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const classroom = db
-    .prepare("SELECT * FROM classrooms WHERE id = ? AND teacher_id = ?")
-    .get(Number(id), user.id);
+  const db = await getDb();
+  const classroom = await db.get(
+    "SELECT * FROM classrooms WHERE id = ? AND teacher_id = ?",
+    Number(id),
+    user.id
+  );
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
   }
 
-  const students = db
-    .prepare("SELECT * FROM students WHERE classroom_id = ? ORDER BY id ASC")
-    .all(Number(id));
+  const students = await db.all(
+    "SELECT * FROM students WHERE classroom_id = ? ORDER BY id ASC",
+    Number(id)
+  );
 
   return NextResponse.json({ classroom, students });
 }
@@ -38,10 +41,12 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const res = db
-    .prepare("DELETE FROM classrooms WHERE id = ? AND teacher_id = ?")
-    .run(Number(id), user.id);
+  const db = await getDb();
+  const res = await db.run(
+    "DELETE FROM classrooms WHERE id = ? AND teacher_id = ?",
+    Number(id),
+    user.id
+  );
 
   if (res.changes === 0) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });

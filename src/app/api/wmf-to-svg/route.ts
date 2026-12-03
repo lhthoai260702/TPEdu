@@ -7,12 +7,22 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const relPath = url.searchParams.get("path") || "";
 
-  // Restrict strictly to public/uploads/docx/
-  if (!relPath.startsWith("/uploads/docx/") || relPath.includes("..")) {
+  // Restrict strictly to public/uploads/docx/ and .wmf/.emf files
+  if (!relPath.startsWith("/uploads/docx/") || relPath.includes("..") || relPath.includes("\0")) {
     return NextResponse.json({ error: "Invalid path" }, { status: 400 });
   }
 
-  const fullPath = path.join(process.cwd(), "public", relPath);
+  const allowedRoot = path.resolve(process.cwd(), "public", "uploads", "docx");
+  const fullPath = path.resolve(process.cwd(), "public", relPath.replace(/^\/+/, ""));
+  if (!fullPath.startsWith(allowedRoot + path.sep)) {
+    return NextResponse.json({ error: "Invalid path" }, { status: 400 });
+  }
+
+  const ext = path.extname(fullPath).toLowerCase();
+  if (ext !== ".wmf" && ext !== ".emf") {
+    return NextResponse.json({ error: "Unsupported file type" }, { status: 400 });
+  }
+
   if (!fs.existsSync(fullPath)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

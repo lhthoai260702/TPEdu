@@ -8,8 +8,6 @@ import { formatDateTime } from "@/lib/utils";
 import {
   ClipboardList,
   Plus,
-  Copy,
-  Check,
   Trash2,
   ExternalLink,
   CheckCircle2,
@@ -40,7 +38,6 @@ export default function AdminAssignmentsPage() {
   const [classrooms, setClassrooms] = useState<ClassroomOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -105,12 +102,6 @@ export default function AdminAssignmentsPage() {
     if (!ok) return;
     await fetch(`/api/assignments/${id}`, { method: "DELETE" });
     loadAll();
-  }
-
-  function copyLink(code: string) {
-    navigator.clipboard.writeText(`${window.location.origin}/assignment/${code}`);
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 1800);
   }
 
   return (
@@ -196,40 +187,22 @@ export default function AdminAssignmentsPage() {
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <button
-                    onClick={() => copyLink(a.share_code)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer"
+                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                  <Link
+                    href={`/assignment/${a.share_code}`}
+                    target="_blank"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-600 hover:bg-blue-50 transition"
+                    title="Mở trang nộp bài"
                   >
-                    {copiedCode === a.share_code ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Đã copy link</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>{a.share_code}</span>
-                      </>
-                    )}
-                  </button>
-
-                  <div className="flex items-center gap-2">
-                    <Link
-                      href={`/assignment/${a.share_code}`}
-                      target="_blank"
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
-                      title="Mở trang nộp bài"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                    </Link>
-                    <Link
-                      href={`/admin/assignments/${a.id}`}
-                      className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition"
-                    >
-                      Chấm bài
-                    </Link>
-                  </div>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Xem trang nộp</span>
+                  </Link>
+                  <Link
+                    href={`/admin/assignments/${a.id}`}
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition"
+                  >
+                    Chấm bài
+                  </Link>
                 </div>
               </div>
             ))}

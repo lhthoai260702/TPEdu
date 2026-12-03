@@ -16,28 +16,46 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT u.id, u.name, u.email, u.role
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.token = ? AND s.expires_at > datetime('now')`
-    )
-    .get(token) as AuthUser | undefined;
+  const db = await getDb();
+  const row = await db.get<AuthUser>(
+    `SELECT u.id, u.name, u.email, u.role
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.token = ? AND s.expires_at > datetime('now')`,
+    token
+  );
 
   return row ?? null;
 }
 
-export async function createSession(userId: number): Promise<string> {
-  const db = getDb();
+function shouldUseSecureCookie(request?: Request): boolean {
+  if (process.env.COOKIE_SECURE === "true") return true;
+  if (process.env.COOKIE_SECURE === "false") return false;
+  if (request) {
+    const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    if (proto === "https") return true;
+    try {
+      if (new URL(request.url).protocol === "https:") return true;
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  return false;
+}
+
+export async function createSession(userId: number, request?: Request): Promise<string> {
+  const db = await getDb();
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
     .toISOString()
     .replace("T", " ")
     .slice(0, 19);
 
-  db.prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)").run(
+  // Clean up expired sessions opportunistically
+  await db.run("DELETE FROM sessions WHERE expires_at <= datetime('now')");
+
+  await db.run(
+    "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
     token,
     userId,
     expiresAt
@@ -46,6 +64,7 @@ export async function createSession(userId: number): Promise<string> {
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
+    secure: shouldUseSecureCookie(request),
     sameSite: "lax",
     path: "/",
     maxAge: 7 * 24 * 60 * 60,
@@ -54,12 +73,32 @@ export async function createSession(userId: number): Promise<string> {
   return token;
 }
 
+export async function invalidateUserSessions(
+  userId: number,
+  exceptCurrent = false
+): Promise<void> {
+  const db = await getDb();
+  if (exceptCurrent) {
+    const cookieStore = await cookies();
+    const currentToken = cookieStore.get(SESSION_COOKIE)?.value;
+    if (currentToken) {
+      await db.run(
+        "DELETE FROM sessions WHERE user_id = ? AND token != ?",
+        userId,
+        currentToken
+      );
+      return;
+    }
+  }
+  await db.run("DELETE FROM sessions WHERE user_id = ?", userId);
+}
+
 export async function destroySession(): Promise<void> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (token) {
-    const db = getDb();
-    db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+    const db = await getDb();
+    await db.run("DELETE FROM sessions WHERE token = ?", token);
   }
   cookieStore.delete(SESSION_COOKIE);
 }
@@ -68,7 +107,7 @@ export function generateCode(prefix = "", length = 6): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let result = prefix;
   for (let i = 0; i < length; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
+    result += chars.charAt(crypto.randomInt(0, chars.length));
   }
   return result;
 }

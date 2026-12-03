@@ -8,11 +8,11 @@ import {
   FileText,
   Users,
   Plus,
-  Copy,
-  Check,
   ArrowRight,
   Clock,
   CheckCircle2,
+  AlertCircle,
+  GraduationCap,
 } from "lucide-react";
 
 interface DashboardData {
@@ -45,7 +45,6 @@ interface DashboardData {
 
 export default function DashboardWelcomePage() {
   const [data, setData] = useState<DashboardData | null>(null);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/dashboard")
@@ -53,16 +52,93 @@ export default function DashboardWelcomePage() {
       .then((d) => d && setData(d));
   }, []);
 
-  function copyLink(type: "exam" | "assignment", code: string) {
-    const url = `${window.location.origin}/${type}/${code}`;
-    navigator.clipboard.writeText(url);
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 1800);
-  }
-
   return (
     <AdminShell title="Màn hình chính">
       <div className="space-y-6">
+        {/* Compact Overview KPIs */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <Link
+            href="/admin/classes"
+            className="bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-emerald-300 hover:shadow-sm transition flex items-center gap-3.5"
+          >
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <Users className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Lớp học / Học sinh</div>
+              <div className="text-lg font-extrabold text-slate-800">
+                {data ? `${data.stats.classCount} lớp` : "—"}
+                {data && (
+                  <span className="text-xs font-medium text-slate-400 ml-1.5">
+                    ({data.stats.studentCount} HS)
+                  </span>
+                )}
+              </div>
+            </div>
+          </Link>
+
+          <Link
+            href="/admin/exams"
+            className="bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-indigo-300 hover:shadow-sm transition flex items-center gap-3.5"
+          >
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Tổng đề thi</div>
+              <div className="text-lg font-extrabold text-slate-800">
+                {data ? data.stats.examCount : "—"}
+              </div>
+            </div>
+          </Link>
+
+          <Link
+            href="/admin/assignments"
+            className="bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-blue-300 hover:shadow-sm transition flex items-center gap-3.5"
+          >
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Bài tập đã giao</div>
+              <div className="text-lg font-extrabold text-slate-800">
+                {data ? data.stats.assignmentCount : "—"}
+              </div>
+            </div>
+          </Link>
+
+          <Link
+            href="/admin/assignments"
+            className={`rounded-2xl p-4 border transition flex items-center gap-3.5 ${
+              data && data.stats.pendingGradingCount > 0
+                ? "bg-amber-50/70 border-amber-200 hover:border-amber-400"
+                : "bg-white border-slate-200/80 hover:border-slate-300"
+            }`}
+          >
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                data && data.stats.pendingGradingCount > 0
+                  ? "bg-amber-100 text-amber-700"
+                  : "bg-slate-100 text-slate-500"
+              }`}
+            >
+              <AlertCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Bài tập chờ chấm</div>
+              <div
+                className={`text-lg font-extrabold ${
+                  data && data.stats.pendingGradingCount > 0
+                    ? "text-amber-700"
+                    : "text-slate-800"
+                }`}
+              >
+                {data ? data.stats.pendingGradingCount : "—"}
+              </div>
+            </div>
+          </Link>
+        </div>
+
         {/* 3 Core Shortcut Cards (Signature Azota Welcome) */}
         <div className="grid sm:grid-cols-3 gap-4">
           <Link
@@ -160,23 +236,13 @@ export default function DashboardWelcomePage() {
                         </span>
                       </div>
                     </div>
-                    <button
-                      onClick={() => copyLink("exam", exam.share_code)}
-                      className="shrink-0 inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition cursor-pointer"
-                      title="Sao chép link cho học sinh"
+                    <Link
+                      href={`/admin/exams/${exam.id}`}
+                      className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition"
                     >
-                      {copiedCode === exam.share_code ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Đã copy</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{exam.share_code}</span>
-                        </>
-                      )}
-                    </button>
+                      <span>Chi tiết</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
                   </div>
                 ))
               ) : (
@@ -223,22 +289,13 @@ export default function DashboardWelcomePage() {
                         </span>
                       </div>
                     </div>
-                    <button
-                      onClick={() => copyLink("assignment", a.share_code)}
-                      className="shrink-0 inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer"
+                    <Link
+                      href={`/admin/assignments/${a.id}`}
+                      className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition"
                     >
-                      {copiedCode === a.share_code ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Đã copy</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{a.share_code}</span>
-                        </>
-                      )}
-                    </button>
+                      <span>Chấm bài</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
                   </div>
                 ))
               ) : (

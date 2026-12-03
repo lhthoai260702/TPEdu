@@ -200,29 +200,29 @@ export default function ProfilePage() {
       )}
 
       {/* User Summary Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 flex items-center gap-4 shadow-sm">
-        <div className="w-14 h-14 rounded-2xl bg-blue-600 text-white font-bold text-xl flex items-center justify-center shrink-0 shadow-md shadow-blue-600/20">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 flex items-center gap-3.5 sm:gap-4 shadow-sm">
+        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-blue-600 text-white font-bold text-lg sm:text-xl flex items-center justify-center shrink-0 shadow-md shadow-blue-600/20">
           {user.name.charAt(0).toUpperCase()}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-900 truncate">{user.name}</h2>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">{user.name}</h2>
             <span
               className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${roleMeta.badgeClass}`}
             >
               {roleMeta.label}
             </span>
           </div>
-          <p className="text-sm text-slate-500 mt-0.5 truncate">
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5 truncate">
             Tên đăng nhập: <span className="font-medium text-slate-700">{user.email}</span>
           </p>
         </div>
       </div>
 
       {/* Edit Name Form */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 shadow-sm">
         <div className="flex items-center gap-2.5 mb-5">
-          <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <User className="w-5 h-5" />
           </div>
           <div>
@@ -242,7 +242,7 @@ export default function ProfilePage() {
                 type="text"
                 value={user.email}
                 disabled
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-500 text-sm cursor-not-allowed"
+                className="w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-500 text-base sm:text-sm cursor-not-allowed"
               />
             </div>
           </div>
@@ -268,7 +268,7 @@ export default function ProfilePage() {
                 placeholder="Nhập họ và tên của bạn"
                 maxLength={100}
                 required
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                className="w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl border border-slate-200 text-slate-800 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
               />
             </div>
           </div>
@@ -291,7 +291,7 @@ export default function ProfilePage() {
             <button
               type="submit"
               disabled={savingName || nameUnchanged || !name.trim()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
             >
               <Save className="w-4 h-4" />
               <span>{savingName ? "Đang lưu..." : "Lưu thay đổi"}</span>
@@ -301,9 +301,9 @@ export default function ProfilePage() {
       </div>
 
       {/* Change Password Form */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 shadow-sm">
         <div className="flex items-center gap-2.5 mb-5">
-          <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <KeyRound className="w-5 h-5" />
           </div>
           <div>
@@ -335,12 +335,12 @@ export default function ProfilePage() {
                 }}
                 placeholder="Nhập mật khẩu hiện tại"
                 required
-                className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                className="w-full pl-10 pr-10 py-3 sm:py-2.5 rounded-xl border border-slate-200 text-slate-800 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
               />
               <button
                 type="button"
                 onClick={() => setShowCurrentPw((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
                 aria-label={showCurrentPw ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
               >
                 {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -370,12 +370,12 @@ export default function ProfilePage() {
                   placeholder="Tối thiểu 6 ký tự"
                   minLength={6}
                   required
-                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                  className="w-full pl-10 pr-10 py-3 sm:py-2.5 rounded-xl border border-slate-200 text-slate-800 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
                 />
                 <button
                   type="button"
                   onClick={() => setShowNewPw((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
                   aria-label={showNewPw ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                 >
                   {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -404,12 +404,12 @@ export default function ProfilePage() {
                   placeholder="Nhập lại mật khẩu mới"
                   minLength={6}
                   required
-                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                  className="w-full pl-10 pr-10 py-3 sm:py-2.5 rounded-xl border border-slate-200 text-slate-800 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirmPw((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
                   aria-label={showConfirmPw ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                 >
                   {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -436,7 +436,7 @@ export default function ProfilePage() {
             <button
               type="submit"
               disabled={savingPassword || !currentPassword || !newPassword || !confirmPassword}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
             >
               <KeyRound className="w-4 h-4" />
               <span>{savingPassword ? "Đang cập nhật..." : "Cập nhật mật khẩu"}</span>

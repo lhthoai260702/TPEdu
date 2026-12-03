@@ -8,8 +8,6 @@ import {
   FileText,
   Plus,
   Clock,
-  Copy,
-  Check,
   Trash2,
   ExternalLink,
   BarChart3,
@@ -53,7 +51,6 @@ export default function AdminExamsPage() {
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [classrooms, setClassrooms] = useState<ClassroomInfo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"all" | "by_class">("all");
   const [selectedFolder, setSelectedFolder] = useState<SelectedFolder>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -83,13 +80,6 @@ export default function AdminExamsPage() {
     if (!ok) return;
     await fetch(`/api/exams/${id}`, { method: "DELETE" });
     loadExams();
-  }
-
-  function copyLink(code: string) {
-    const url = `${window.location.origin}/exam/${code}`;
-    navigator.clipboard.writeText(url);
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 1800);
   }
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -255,41 +245,23 @@ export default function AdminExamsPage() {
           </div>
         </div>
 
-        <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-          <button
-            onClick={() => copyLink(exam.share_code)}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition cursor-pointer"
+        <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+          <Link
+            href={`/exam/${exam.share_code}`}
+            target="_blank"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-600 hover:bg-blue-50 transition"
+            title="Xem thử đề thi"
           >
-            {copiedCode === exam.share_code ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Đã copy link</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                <span>{exam.share_code}</span>
-              </>
-            )}
-          </button>
-
-          <div className="flex items-center gap-2">
-            <Link
-              href={`/exam/${exam.share_code}`}
-              target="_blank"
-              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
-              title="Mở link làm bài"
-            >
-              <ExternalLink className="w-4 h-4" />
-            </Link>
-            <Link
-              href={`/admin/exams/${exam.id}`}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800"
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Kết quả</span>
-            </Link>
-          </div>
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Xem thử</span>
+          </Link>
+          <Link
+            href={`/admin/exams/${exam.id}`}
+            className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition"
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Kết quả</span>
+          </Link>
         </div>
       </div>
     );
@@ -352,7 +324,7 @@ export default function AdminExamsPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm tên đề hoặc mã đề..."
+              placeholder="Tìm theo tên đề thi hoặc lớp..."
               className="w-full pl-9 pr-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
             />
           </div>

@@ -13,24 +13,25 @@ export async function GET(
 
   const { id } = await context.params;
   const assignId = Number(id);
-  const db = getDb();
+  const db = await getDb();
 
-  const assignment = db
-    .prepare(
-      `SELECT a.*, cl.name as classroom_name
-       FROM assignments a
-       LEFT JOIN classrooms cl ON cl.id = a.classroom_id
-       WHERE a.id = ? AND a.teacher_id = ?`
-    )
-    .get(assignId, user.id);
+  const assignment = await db.get(
+    `SELECT a.*, cl.name as classroom_name
+     FROM assignments a
+     LEFT JOIN classrooms cl ON cl.id = a.classroom_id
+     WHERE a.id = ? AND a.teacher_id = ?`,
+    assignId,
+    user.id
+  );
 
   if (!assignment) {
     return NextResponse.json({ error: "Không tìm thấy bài tập." }, { status: 404 });
   }
 
-  const submissions = db
-    .prepare("SELECT * FROM assignment_submissions WHERE assignment_id = ? ORDER BY id DESC")
-    .all(assignId);
+  const submissions = await db.all(
+    "SELECT * FROM assignment_submissions WHERE assignment_id = ? ORDER BY id DESC",
+    assignId
+  );
 
   return NextResponse.json({ assignment, submissions });
 }
@@ -45,10 +46,12 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const res = db
-    .prepare("DELETE FROM assignments WHERE id = ? AND teacher_id = ?")
-    .run(Number(id), user.id);
+  const db = await getDb();
+  const res = await db.run(
+    "DELETE FROM assignments WHERE id = ? AND teacher_id = ?",
+    Number(id),
+    user.id
+  );
 
   if (res.changes === 0) {
     return NextResponse.json({ error: "Không tìm thấy bài tập." }, { status: 404 });

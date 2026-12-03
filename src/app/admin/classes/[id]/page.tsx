@@ -6,12 +6,13 @@ import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import { useDialog } from "@/components/DialogProvider";
 import ExcelStudentImporter from "@/components/ExcelStudentImporter";
+import StudentRandomGameModal from "@/components/StudentRandomGameModal";
+import ClassQuizGameSetupModal from "@/components/ClassQuizGameSetupModal";
+import ClassroomStatisticsPanel from "@/components/ClassroomStatisticsPanel";
 import {
   ArrowLeft,
   UserPlus,
   Trash2,
-  Copy,
-  Check,
   KeyRound,
   X,
   Eye,
@@ -19,6 +20,12 @@ import {
   CheckCircle2,
   AlertCircle,
   FileSpreadsheet,
+  Dices,
+  Trophy,
+  Download,
+  ExternalLink,
+  Users,
+  BarChart3,
 } from "lucide-react";
 
 interface Classroom {
@@ -26,7 +33,6 @@ interface Classroom {
   name: string;
   grade: string;
   academic_year: string;
-  join_code: string;
 }
 
 interface Student {
@@ -35,6 +41,18 @@ interface Student {
   student_code: string;
   full_name: string;
   email: string;
+}
+
+interface QuizGameSummary {
+  id: number;
+  title: string;
+  code: string;
+  status: "waiting" | "active" | "finished";
+  duration_minutes: number;
+  question_count: number;
+  participant_count: number;
+  avg_grade: number | null;
+  created_at: string;
 }
 
 export default function ClassDetailPage() {
@@ -48,7 +66,6 @@ export default function ClassDetailPage() {
   const [studentCode, setStudentCode] = useState("");
   const [email, setEmail] = useState("");
   const [saving, setSaving] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   // Reset password modal state
   const [pwTarget, setPwTarget] = useState<Student | null>(null);
@@ -58,18 +75,39 @@ export default function ClassDetailPage() {
   const [pwError, setPwError] = useState("");
   const [toastMsg, setToastMsg] = useState("");
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showRandomGame, setShowRandomGame] = useState(false);
+  const [showQuizSetup, setShowQuizSetup] = useState(false);
+  const [quizGames, setQuizGames] = useState<QuizGameSummary[]>([]);
+  const [activeTab, setActiveTab] = useState<"students" | "stats" | "games">("students");
 
   const loadData = useCallback(async () => {
-    const res = await fetch(`/api/classrooms/${id}`);
+    const [res, gamesRes] = await Promise.all([
+      fetch(`/api/classrooms/${id}`),
+      fetch(`/api/classrooms/${id}/quiz-games`),
+    ]);
     if (res.ok) {
       const data = await res.json();
       setClassroom(data.classroom);
       setStudents(data.students || []);
     }
+    if (gamesRes.ok) {
+      const gData = await gamesRes.json();
+      setQuizGames(gData.games || []);
+    }
   }, [id]);
 
   useEffect(() => {
     loadData();
+    if (typeof window !== "undefined") {
+      const search = new URLSearchParams(window.location.search);
+      if (search.get("picker") === "1") {
+        setShowRandomGame(true);
+      }
+      const tabParam = search.get("tab");
+      if (tabParam === "stats" || tabParam === "games" || tabParam === "students") {
+        setActiveTab(tabParam);
+      }
+    }
   }, [loadData]);
 
   async function handleAddStudent(e: React.FormEvent) {
@@ -106,6 +144,22 @@ export default function ClassDetailPage() {
       method: "DELETE",
     });
     loadData();
+  }
+
+  async function handleDeleteQuizGame(gameCode: string, gameTitle: string) {
+    const ok = await dialog.confirm({
+      title: "Xóa đấu trường",
+      message: `Bạn có chắc muốn xóa đấu trường "${gameTitle}" và toàn bộ bảng xếp hạng / điểm của vòng đấu này?`,
+      confirmText: "Xóa đấu trường",
+      variant: "danger",
+    });
+    if (!ok) return;
+    const res = await fetch(`/api/quiz-games/${gameCode}`, { method: "DELETE" });
+    if (res.ok) {
+      setToastMsg(`Đã xóa đấu trường "${gameTitle}".`);
+      setTimeout(() => setToastMsg(""), 3500);
+      loadData();
+    }
   }
 
   function openResetPassword(st: Student) {
@@ -151,13 +205,6 @@ export default function ClassDetailPage() {
     }
   }
 
-  function copyJoinCode() {
-    if (!classroom) return;
-    navigator.clipboard.writeText(classroom.join_code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }
-
   return (
     <AdminShell title={classroom ? `Lớp ${classroom.name}` : "Chi tiết lớp học"}>
       <div className="space-y-6">
@@ -170,15 +217,32 @@ export default function ClassDetailPage() {
             <span>Quay lại danh sách lớp</span>
           </Link>
 
-          {classroom && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={copyJoinCode}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-sm font-semibold hover:bg-blue-100 transition cursor-pointer"
+              type="button"
+              onClick={() => setShowQuizSetup(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-sm font-bold shadow-sm transition cursor-pointer"
+              title="Tạo trò chơi đua tốc độ lấy điểm cho cả lớp và xuất Excel"
             >
-              {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-              <span>Mã tham gia lớp: {classroom.join_code}</span>
+              <Trophy className="w-4 h-4" />
+              <span>Đấu trường lấy điểm</span>
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={() => setShowRandomGame(true)}
+              disabled={students.length === 0}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+              title={
+                students.length === 0
+                  ? "Cần thêm ít nhất 1 học sinh vào lớp"
+                  : "Mở game gọi tên học sinh lên trả bài"
+              }
+            >
+              <Dices className="w-4 h-4 text-amber-300" />
+              <span>Gọi tên trả bài</span>
+            </button>
+          </div>
         </div>
 
         {toastMsg && (
@@ -188,120 +252,326 @@ export default function ClassDetailPage() {
           </div>
         )}
 
-        {/* Add Student Card */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h3 className="font-bold text-slate-800 flex items-center gap-2 text-sm">
-              <UserPlus className="w-4 h-4 text-blue-600" />
-              <span>Thêm học sinh vào lớp</span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => setShowImportModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition cursor-pointer"
+        {/* Active Quiz Game Prominent Re-entry Banner */}
+        {quizGames
+          .filter((g) => g.status === "active")
+          .map((g) => (
+            <div
+              key={`active-${g.id}`}
+              className="rounded-2xl bg-gradient-to-r from-indigo-950 via-violet-950 to-slate-900 text-white p-4 sm:p-5 border border-amber-400/50 shadow-lg flex flex-wrap items-center justify-between gap-3"
             >
-              <FileSpreadsheet className="w-4 h-4" />
-              <span>Nhập từ file Excel</span>
-            </button>
-          </div>
-          <form onSubmit={handleAddStudent} className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <input
-              type="text"
-              value={studentCode}
-              onChange={(e) => setStudentCode(e.target.value)}
-              placeholder="Mã HS (VD: HS006)"
-              className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <input
-              type="text"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Họ và tên *"
-              className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <input
-              type="text"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Tên đăng nhập (tùy chọn)"
-              className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <button
-              type="submit"
-              disabled={saving}
-              className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl py-2 px-4 transition cursor-pointer disabled:opacity-60"
-            >
-              {saving ? "Đang thêm..." : "+ Thêm học sinh"}
-            </button>
-          </form>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-amber-400/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
+                  <Trophy className="w-6 h-6" />
+                </div>
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span>Cuộc thi đang diễn ra</span>
+                  </div>
+                  <div className="font-extrabold text-base sm:text-lg truncate mt-1">
+                    {g.title}
+                  </div>
+                  <div className="text-xs text-indigo-200/85">
+                    Mã phòng: <strong className="font-mono text-amber-300">{g.code}</strong> ·{" "}
+                    {g.question_count} câu · {g.participant_count} học sinh đã tham gia
+                  </div>
+                </div>
+              </div>
+              <Link
+                href={`/admin/classes/${id}/quiz-game/${g.code}`}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-extrabold shadow transition shrink-0"
+              >
+                <span>Vào lại cuộc thi</span>
+                <ExternalLink className="w-4 h-4" />
+              </Link>
+            </div>
+          ))}
+
+        {/* Class Section Tabs */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab("students")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
+              activeTab === "students"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Học sinh ({students.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("stats")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
+              activeTab === "stats"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>Thống kê & Điểm</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("games")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
+              activeTab === "games"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+          >
+            <Trophy className="w-4 h-4" />
+            <span>Đấu trường ({quizGames.length})</span>
+          </button>
         </div>
 
-        {/* Student Table */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="font-bold text-slate-800">
-              Danh sách học sinh ({students.length})
-            </h3>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
-                <tr>
-                  <th className="px-5 py-3">STT</th>
-                  <th className="px-5 py-3">Mã HS</th>
-                  <th className="px-5 py-3">Họ và tên</th>
-                  <th className="px-5 py-3">Tên đăng nhập</th>
-                  <th className="px-5 py-3 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {students.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-5 py-10 text-center text-slate-400">
-                      Chưa có học sinh nào trong lớp này.
-                    </td>
-                  </tr>
-                ) : (
-                  students.map((st, idx) => (
-                    <tr key={st.id} className="hover:bg-slate-50/70">
-                      <td className="px-5 py-3 text-slate-500">{idx + 1}</td>
-                      <td className="px-5 py-3 font-mono text-xs text-slate-600">
-                        {st.student_code || "—"}
-                      </td>
-                      <td className="px-5 py-3 font-semibold text-slate-800">{st.full_name}</td>
-                      <td className="px-5 py-3 text-slate-600">{st.email || "—"}</td>
-                      <td className="px-5 py-3 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            onClick={() => openResetPassword(st)}
-                            disabled={!st.user_id && !st.email}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
-                            title={
-                              st.user_id || st.email
-                                ? "Cập nhật mật khẩu"
-                                : "Học sinh chưa có tài khoản đăng nhập"
-                            }
-                          >
-                            <KeyRound className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleRemoveStudent(st.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                            title="Xóa khỏi lớp"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
+        {/* Tab 1: Students */}
+        {activeTab === "students" && (
+          <div className="space-y-6">
+            {/* Add Student Card */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 className="font-bold text-slate-800 flex items-center gap-2 text-sm">
+                  <UserPlus className="w-4 h-4 text-blue-600" />
+                  <span>Thêm học sinh vào lớp</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>Nhập từ file Excel</span>
+                </button>
+              </div>
+              <form onSubmit={handleAddStudent} className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <input
+                  type="text"
+                  value={studentCode}
+                  onChange={(e) => setStudentCode(e.target.value)}
+                  placeholder="Mã HS (VD: HS006)"
+                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Họ và tên *"
+                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <input
+                  type="text"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Tên đăng nhập (tùy chọn)"
+                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl py-2 px-4 transition cursor-pointer disabled:opacity-60"
+                >
+                  {saving ? "Đang thêm..." : "+ Thêm học sinh"}
+                </button>
+              </form>
+            </div>
+
+            {/* Student Table */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h3 className="font-bold text-slate-800">
+                  Danh sách học sinh ({students.length})
+                </h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
+                    <tr>
+                      <th className="px-5 py-3">STT</th>
+                      <th className="px-5 py-3">Mã HS</th>
+                      <th className="px-5 py-3">Họ và tên</th>
+                      <th className="px-5 py-3">Tên đăng nhập</th>
+                      <th className="px-5 py-3 text-right">Thao tác</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {students.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-5 py-10 text-center text-slate-400">
+                          Chưa có học sinh nào trong lớp này.
+                        </td>
+                      </tr>
+                    ) : (
+                      students.map((st, idx) => (
+                        <tr key={st.id} className="hover:bg-slate-50/70">
+                          <td className="px-5 py-3 text-slate-500">{idx + 1}</td>
+                          <td className="px-5 py-3 font-mono text-xs text-slate-600">
+                            {st.student_code || "—"}
+                          </td>
+                          <td className="px-5 py-3 font-semibold text-slate-800">{st.full_name}</td>
+                          <td className="px-5 py-3 text-slate-600">{st.email || "—"}</td>
+                          <td className="px-5 py-3 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                onClick={() => openResetPassword(st)}
+                                disabled={!st.user_id && !st.email}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                                title={
+                                  st.user_id || st.email
+                                    ? "Cập nhật mật khẩu"
+                                    : "Học sinh chưa có tài khoản đăng nhập"
+                                }
+                              >
+                                <KeyRound className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => handleRemoveStudent(st.id)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                                title="Xóa khỏi lớp"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Tab 2: Classroom Statistics & Question Analysis */}
+        {activeTab === "stats" && <ClassroomStatisticsPanel classroomId={Number(id)} />}
+
+        {/* Tab 3: Quiz Games History */}
+        {activeTab === "games" && (
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-amber-500" />
+                <span>Đấu trường lấy điểm của lớp ({quizGames.length})</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowQuizSetup(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-bold transition cursor-pointer"
+              >
+                <Trophy className="w-3.5 h-3.5" />
+                <span>+ Tạo đấu trường mới</span>
+              </button>
+            </div>
+            {quizGames.length === 0 ? (
+              <div className="p-12 text-center">
+                <Trophy className="w-10 h-10 text-slate-200 mx-auto mb-3" />
+                <div className="font-semibold text-slate-700 text-sm">
+                  Chưa có đấu trường nào trong lớp này
+                </div>
+                <p className="text-xs text-slate-500 mt-1 mb-4">
+                  Tạo trò chơi đua tốc độ lấy điểm cho cả lớp và xuất bảng điểm Excel tự động.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowQuizSetup(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition cursor-pointer"
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>Tạo đấu trường ngay</span>
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {quizGames.map((g) => (
+                  <div
+                    key={g.id}
+                    className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/70"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                            g.status === "active"
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {g.status === "active" ? "Đang diễn ra" : "Đã kết thúc"}
+                        </span>
+                        <Link
+                          href={`/admin/classes/${id}/quiz-game/${g.code}`}
+                          className="font-bold text-sm text-slate-800 hover:text-indigo-700 truncate"
+                        >
+                          {g.title}
+                        </Link>
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        Mã phòng: <strong className="font-mono">{g.code}</strong> · {g.question_count}{" "}
+                        câu · {g.duration_minutes} phút · {g.participant_count} HS tham gia
+                        {g.avg_grade !== null ? ` · TB: ${g.avg_grade}/10` : ""}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <a
+                        href={`/api/quiz-games/${g.code}/export`}
+                        download
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Xuất Excel</span>
+                      </a>
+                      <Link
+                        href={`/admin/classes/${id}/quiz-game/${g.code}`}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                          g.status === "active"
+                            ? "bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold"
+                            : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700"
+                        }`}
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>{g.status === "active" ? "Vào lại cuộc thi" : "Bảng xếp hạng"}</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteQuizGame(g.code, g.title)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                        title="Xóa đấu trường này"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Quiz Game Setup Modal */}
+      {showQuizSetup && (
+        <ClassQuizGameSetupModal
+          classroomId={Number(id)}
+          classroomName={classroom?.name || "Lớp học"}
+          onClose={() => setShowQuizSetup(false)}
+        />
+      )}
+
+      {/* Student Random Picker Game Modal */}
+      {showRandomGame && (
+        <StudentRandomGameModal
+          classroomName={classroom?.name || "Lớp học"}
+          students={students}
+          onClose={() => setShowRandomGame(false)}
+        />
+      )}
 
       {/* Excel Import Modal */}
       {showImportModal && (

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { parseDueDateMs } from "@/lib/utils";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -8,32 +9,22 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const db = getDb();
+  const db = await getDb();
 
-  const classrooms = db
-    .prepare(
-      `SELECT DISTINCT cl.id, cl.name, cl.grade, cl.academic_year, cl.join_code, u.name as teacher_name
-       FROM students s
-       JOIN classrooms cl ON cl.id = s.classroom_id
-       JOIN users u ON u.id = cl.teacher_id
-       WHERE s.user_id = ? OR LOWER(s.email) = LOWER(?)
-       ORDER BY cl.id DESC`
-    )
-    .all(user.id, user.email) as Array<{ id: number }>;
+  const classrooms = await db.all<{ id: number }>(
+    `SELECT DISTINCT cl.id, cl.name, cl.grade, cl.academic_year, cl.join_code, u.name as teacher_name
+     FROM students s
+     JOIN classrooms cl ON cl.id = s.classroom_id
+     JOIN users u ON u.id = cl.teacher_id
+     WHERE s.user_id = ? OR (s.user_id IS NULL AND LOWER(s.email) = LOWER(?))
+     ORDER BY cl.id DESC`,
+    user.id,
+    user.email
+  );
 
   const classIds = classrooms.map((c) => c.id);
 
-  const examHistoryRows = db
-    .prepare(
-      `SELECT sub.id, sub.exam_id, sub.student_name, sub.correct_count, sub.total_questions,
-              sub.score, sub.duration_seconds, sub.submitted_at,
-              e.title as exam_title, e.share_code, e.show_answers
-       FROM exam_submissions sub
-       JOIN exams e ON e.id = sub.exam_id
-       WHERE sub.student_user_id = ? OR LOWER(sub.student_name) = LOWER(?)
-       ORDER BY sub.id DESC`
-    )
-    .all(user.id, user.name) as Array<{
+  const examHistoryRows = await db.all<{
     id: number;
     exam_id: number;
     student_name: string;
@@ -45,7 +36,16 @@ export async function GET() {
     exam_title: string;
     share_code: string;
     show_answers: number;
-  }>;
+  }>(
+    `SELECT sub.id, sub.exam_id, sub.student_name, sub.correct_count, sub.total_questions,
+            sub.score, sub.duration_seconds, sub.submitted_at,
+            e.title as exam_title, e.share_code, e.show_answers
+     FROM exam_submissions sub
+     JOIN exams e ON e.id = sub.exam_id
+     WHERE sub.student_user_id = ?
+     ORDER BY sub.id DESC`,
+    user.id
+  );
 
   const submissionByExamId = new Map<
     number,
@@ -65,21 +65,20 @@ export async function GET() {
     }
   }
 
-  const assignmentHistory = db
-    .prepare(
-      `SELECT sub.*, a.title as assignment_title, a.share_code, a.max_score
-       FROM assignment_submissions sub
-       JOIN assignments a ON a.id = sub.assignment_id
-       WHERE sub.student_user_id = ? OR LOWER(sub.student_name) = LOWER(?)
-       ORDER BY sub.id DESC`
-    )
-    .all(user.id, user.name) as Array<{
+  const assignmentHistory = await db.all<{
     id: number;
     assignment_id: number;
     status: "submitted" | "graded";
     score: number | null;
     max_score: number;
-  }>;
+  }>(
+    `SELECT sub.*, a.title as assignment_title, a.share_code, a.max_score
+     FROM assignment_submissions sub
+     JOIN assignments a ON a.id = sub.assignment_id
+     WHERE sub.student_user_id = ?
+     ORDER BY sub.id DESC`,
+    user.id
+  );
 
   const submissionByAssignmentId = new Map<
     number,
@@ -96,29 +95,11 @@ export async function GET() {
 
   let exams: unknown[] = [];
   let assignments: unknown[] = [];
+  let quizGames: unknown[] = [];
 
   if (classIds.length > 0) {
     const placeholders = classIds.map(() => "?").join(",");
-    const rawExams = db
-      .prepare(
-        `SELECT DISTINCT e.id, e.title, e.description, e.duration_minutes, e.share_code, e.show_answers, e.max_attempts,
-                COALESCE(
-                  (SELECT cl2.name
-                   FROM exam_classrooms ec2
-                   JOIN classrooms cl2 ON cl2.id = ec2.classroom_id
-                   WHERE ec2.exam_id = e.id AND ec2.classroom_id IN (${placeholders})
-                   LIMIT 1),
-                  cl.name
-                ) as classroom_name,
-                (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count
-         FROM exams e
-         LEFT JOIN classrooms cl ON cl.id = e.classroom_id
-         LEFT JOIN exam_classrooms ec ON ec.exam_id = e.id
-         WHERE (e.classroom_id IN (${placeholders}) OR ec.classroom_id IN (${placeholders}))
-           AND e.is_published = 1
-         ORDER BY e.id DESC`
-      )
-      .all(...classIds, ...classIds, ...classIds) as Array<{
+    const rawExams = await db.all<{
       id: number;
       title: string;
       description: string;
@@ -126,10 +107,32 @@ export async function GET() {
       share_code: string;
       show_answers: number;
       max_attempts: number;
+      due_date: string;
       classroom_name: string;
       question_count: number;
-    }>;
+    }>(
+      `SELECT DISTINCT e.id, e.title, e.description, e.duration_minutes, e.share_code, e.show_answers, e.max_attempts, e.due_date,
+              COALESCE(
+                (SELECT cl2.name
+                 FROM exam_classrooms ec2
+                 JOIN classrooms cl2 ON cl2.id = ec2.classroom_id
+                 WHERE ec2.exam_id = e.id AND ec2.classroom_id IN (${placeholders})
+                 LIMIT 1),
+                cl.name
+              ) as classroom_name,
+              (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count
+       FROM exams e
+       LEFT JOIN classrooms cl ON cl.id = e.classroom_id
+       LEFT JOIN exam_classrooms ec ON ec.exam_id = e.id
+       WHERE (e.classroom_id IN (${placeholders}) OR ec.classroom_id IN (${placeholders}))
+         AND e.is_published = 1
+       ORDER BY e.id DESC`,
+      ...classIds,
+      ...classIds,
+      ...classIds
+    );
 
+    const nowMs = Date.now();
     exams = rawExams.map((e) => {
       const sub = submissionByExamId.get(e.id);
       const attemptsUsed = sub?.count ?? 0;
@@ -137,8 +140,12 @@ export async function GET() {
       const isLocked = maxAttempts > 0 && attemptsUsed >= maxAttempts;
       const remainingAttempts =
         maxAttempts > 0 ? Math.max(0, maxAttempts - attemptsUsed) : null;
+      const dueDateMs = parseDueDateMs(e.due_date);
+      const isExpired = dueDateMs !== null && nowMs > dueDateMs;
       return {
         ...e,
+        due_date: e.due_date || "",
+        is_expired: isExpired,
         show_answers: Boolean(e.show_answers),
         max_attempts: maxAttempts,
         attempts_used: attemptsUsed,
@@ -150,15 +157,7 @@ export async function GET() {
       };
     });
 
-    const rawAssignments = db
-      .prepare(
-        `SELECT a.id, a.title, a.description, a.due_date, a.share_code, a.max_score, cl.name as classroom_name
-         FROM assignments a
-         LEFT JOIN classrooms cl ON cl.id = a.classroom_id
-         WHERE a.classroom_id IN (${placeholders})
-         ORDER BY a.id DESC`
-      )
-      .all(...classIds) as Array<{
+    const rawAssignments = await db.all<{
       id: number;
       title: string;
       description: string;
@@ -166,7 +165,14 @@ export async function GET() {
       share_code: string;
       max_score: number;
       classroom_name: string;
-    }>;
+    }>(
+      `SELECT a.id, a.title, a.description, a.due_date, a.share_code, a.max_score, cl.name as classroom_name
+       FROM assignments a
+       LEFT JOIN classrooms cl ON cl.id = a.classroom_id
+       WHERE a.classroom_id IN (${placeholders})
+       ORDER BY a.id DESC`,
+      ...classIds
+    );
 
     assignments = rawAssignments.map((a) => {
       const sub = submissionByAssignmentId.get(a.id);
@@ -177,6 +183,48 @@ export async function GET() {
         score: sub?.score ?? null,
       };
     });
+
+    // Auto-expire finished quiz games and load classroom quiz games
+    await db.run(
+      `UPDATE quiz_games SET status = 'finished'
+       WHERE classroom_id IN (${placeholders}) AND status = 'active' AND ends_at <= ?`,
+      ...classIds,
+      nowMs
+    );
+
+    const rawGames = await db.all<{
+      id: number;
+      title: string;
+      code: string;
+      status: string;
+      duration_minutes: number;
+      ends_at: number;
+      classroom_name: string;
+      question_count: number;
+      answered_count: number | null;
+      correct_count: number | null;
+      speed_score: number | null;
+      grade_score: number | null;
+      finished_at: number | null;
+    }>(
+      `SELECT g.id, g.title, g.code, g.status, g.duration_minutes, g.ends_at,
+              cl.name as classroom_name,
+              (SELECT COUNT(*) FROM quiz_game_questions q WHERE q.game_id = g.id) as question_count,
+              p.answered_count, p.correct_count, p.speed_score, p.grade_score, p.finished_at
+       FROM quiz_games g
+       JOIN classrooms cl ON cl.id = g.classroom_id
+       LEFT JOIN quiz_game_participants p ON p.game_id = g.id AND p.student_user_id = ?
+       WHERE g.classroom_id IN (${placeholders})
+       ORDER BY CASE WHEN g.status = 'active' THEN 0 ELSE 1 END, g.id DESC
+       LIMIT 10`,
+      user.id,
+      ...classIds
+    );
+
+    quizGames = rawGames.map((g) => ({
+      ...g,
+      remaining_ms: Math.max(0, g.ends_at - nowMs),
+    }));
   }
 
   const examHistory = examHistoryRows.map((row) => ({
@@ -195,6 +243,7 @@ export async function GET() {
     classrooms,
     exams,
     assignments,
+    quizGames,
     examHistory,
     assignmentHistory,
   });

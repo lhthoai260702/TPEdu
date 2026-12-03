@@ -1,9 +1,9 @@
 import JSZip from "jszip";
 import { XMLParser } from "fast-xml-parser";
-import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { wmfToSvg } from "./wmf-to-svg";
+import { uploadFile } from "./storage";
 
 export interface DocxAsset {
   type: "image" | "mathml" | "mathtype";
@@ -232,7 +232,6 @@ export async function convertDocxToAzota(
 
   // Prepare upload folder for extracted images
   const batchId = `${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
-  const uploadsDir = path.join(process.cwd(), "public", "uploads", "docx", batchId);
   const savedMediaCache = new Map<string, { url: string; filename: string }>();
 
   async function saveMediaByRelId(rId: string): Promise<{ url: string; filename: string } | null> {
@@ -245,27 +244,25 @@ export async function convertDocxToAzota(
     const mediaFile = zip.file(normalized);
     if (!mediaFile) return null;
 
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
-    }
     const ext = (path.extname(normalized) || ".png").toLowerCase();
     const base = path.basename(normalized, path.extname(normalized)).replace(/[^a-zA-Z0-9_-]/g, "_");
     const fileBuf = await mediaFile.async("nodebuffer");
 
     let filename = `${base}${ext}`;
+    let url: string;
     if (ext === ".wmf") {
       const svg = wmfToSvg(fileBuf);
       if (svg) {
         filename = `${base}.svg`;
-        fs.writeFileSync(path.join(uploadsDir, filename), svg, "utf8");
+        url = await uploadFile(`docx/${batchId}/${filename}`, svg, "image/svg+xml");
       } else {
-        fs.writeFileSync(path.join(uploadsDir, filename), fileBuf);
+        url = await uploadFile(`docx/${batchId}/${filename}`, fileBuf);
       }
     } else {
-      fs.writeFileSync(path.join(uploadsDir, filename), fileBuf);
+      url = await uploadFile(`docx/${batchId}/${filename}`, fileBuf);
     }
 
-    const info = { url: `/uploads/docx/${batchId}/${filename}`, filename };
+    const info = { url, filename };
     savedMediaCache.set(normalized, info);
     return info;
   }

@@ -43,6 +43,7 @@ export default function NewExamPage() {
   const [showAnswers, setShowAnswers] = useState(false);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [maxAttempts, setMaxAttempts] = useState(1);
+  const [dueDate, setDueDate] = useState("");
   const [questions, setQuestions] = useState<QuestionDraft[]>([emptyQuestion()]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -103,6 +104,7 @@ export default function NewExamPage() {
         show_answers: showAnswers,
         shuffle_questions: shuffleQuestions,
         max_attempts: maxAttempts,
+        due_date: dueDate,
         questions,
       }),
     });
@@ -230,26 +232,41 @@ export default function NewExamPage() {
               />
             </div>
 
-            <div className="flex flex-col justify-end gap-2 pb-1">
-              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showAnswers}
-                  onChange={(e) => setShowAnswers(e.target.checked)}
-                  className="w-4 h-4 accent-blue-600 rounded"
-                />
-                <span>Bật kết quả (HS thấy điểm &amp; đáp án)</span>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Hạn thực hiện (để trống = không giới hạn)
               </label>
-              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={shuffleQuestions}
-                  onChange={(e) => setShuffleQuestions(e.target.checked)}
-                  className="w-4 h-4 accent-indigo-600 rounded"
-                />
-                <span>Trộn câu hỏi &amp; đáp án trong từng phần</span>
-              </label>
+              <input
+                type="datetime-local"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+              <p className="text-[11px] text-slate-400 mt-1">
+                Quá thời gian này học sinh sẽ không thể làm hoặc nộp bài nữa.
+              </p>
             </div>
+          </div>
+
+          <div className="flex flex-wrap gap-6 pt-1">
+            <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showAnswers}
+                onChange={(e) => setShowAnswers(e.target.checked)}
+                className="w-4 h-4 accent-blue-600 rounded"
+              />
+              <span>Bật kết quả (HS thấy điểm &amp; đáp án)</span>
+            </label>
+            <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={shuffleQuestions}
+                onChange={(e) => setShuffleQuestions(e.target.checked)}
+                className="w-4 h-4 accent-indigo-600 rounded"
+              />
+              <span>Trộn câu hỏi &amp; đáp án trong từng phần</span>
+            </label>
           </div>
 
           <div>

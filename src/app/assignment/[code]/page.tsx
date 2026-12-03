@@ -30,6 +30,8 @@ export default function SubmitAssignmentPage() {
 
   const [assignment, setAssignment] = useState<AssignmentInfo | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [forbiddenMessage, setForbiddenMessage] = useState("");
 
   const [studentName, setStudentName] = useState("");
   const [studentClass, setStudentClass] = useState("");
@@ -44,10 +46,21 @@ export default function SubmitAssignmentPage() {
     Promise.all([
       fetch(`/api/assignments/code/${code}`).then(async (r) => ({
         ok: r.ok,
+        status: r.status,
         data: await r.json(),
       })),
       fetch("/api/auth/me").then((r) => r.json()),
     ]).then(([aRes, authRes]) => {
+      if (aRes.status === 401) {
+        setAuthRequired(true);
+        return;
+      }
+      if (aRes.status === 403) {
+        setForbiddenMessage(
+          aRes.data?.error || "Bạn không thuộc lớp học được giao bài tập này."
+        );
+        return;
+      }
       if (!aRes.ok) {
         setNotFound(true);
         return;
@@ -96,6 +109,44 @@ export default function SubmitAssignmentPage() {
       return;
     }
     setSubmitted(true);
+  }
+
+  if (authRequired) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-[#f4f6fa]">
+        <div className="bg-white rounded-2xl p-8 max-w-md w-full text-center shadow-sm border border-slate-200">
+          <AlertCircle className="w-12 h-12 text-blue-600 mx-auto mb-3" />
+          <h1 className="text-lg font-bold text-slate-800">Yêu cầu đăng nhập</h1>
+          <p className="text-sm text-slate-500 mt-1 mb-5">
+            Vui lòng đăng nhập tài khoản học sinh để xem và nộp bài tập <strong>{code}</strong>.
+          </p>
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition"
+          >
+            Đăng nhập ngay
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (forbiddenMessage) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-[#f4f6fa]">
+        <div className="bg-white rounded-2xl p-8 max-w-md w-full text-center shadow-sm border border-slate-200">
+          <AlertCircle className="w-12 h-12 text-amber-500 mx-auto mb-3" />
+          <h1 className="text-lg font-bold text-slate-800">Không có quyền truy cập</h1>
+          <p className="text-sm text-slate-500 mt-1 mb-5">{forbiddenMessage}</p>
+          <Link
+            href="/student"
+            className="inline-flex items-center gap-1.5 bg-blue-600 text-white text-sm font-semibold px-4 py-2 rounded-xl"
+          >
+            <ArrowLeft className="w-4 h-4" /> Quay lại
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   if (notFound) {
@@ -152,11 +203,11 @@ export default function SubmitAssignmentPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f4f6fa] py-8 px-4">
-      <div className="max-w-2xl mx-auto space-y-5">
+    <div className="min-h-screen bg-[#f4f6fa] py-5 sm:py-8 px-3 sm:px-4">
+      <div className="max-w-2xl mx-auto space-y-4 sm:space-y-5">
         <Link
           href="/student"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-blue-700"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-blue-700 py-1"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Về cổng Học sinh</span>
@@ -164,34 +215,34 @@ export default function SubmitAssignmentPage() {
 
         {/* Prompt Card */}
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-          <div className="p-6 bg-gradient-to-r from-[#1e3a8a] to-[#2563eb] text-white">
+          <div className="p-4 sm:p-6 bg-gradient-to-r from-[#1e3a8a] to-[#2563eb] text-white">
             <div className="flex items-center gap-2 text-xs text-blue-100 mb-2">
-              <ClipboardList className="w-4 h-4" />
+              <ClipboardList className="w-4 h-4 shrink-0" />
               <span>TPEdu · Nộp bài tập trực tuyến</span>
             </div>
-            <h1 className="text-xl font-bold">{assignment.title}</h1>
-            <div className="flex flex-wrap items-center gap-4 mt-3 text-xs text-blue-100">
+            <h1 className="text-lg sm:text-xl font-bold break-words">{assignment.title}</h1>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-3 text-xs text-blue-100">
               <span>GV: {assignment.teacher_name}</span>
               {assignment.classroom_name && <span>Lớp: {assignment.classroom_name}</span>}
               <span className="inline-flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5" /> Hạn nộp: {formatDateTime(assignment.due_date)}
+                <Calendar className="w-3.5 h-3.5 shrink-0" /> Hạn nộp: {formatDateTime(assignment.due_date)}
               </span>
             </div>
           </div>
 
           {assignment.description && (
-            <div className="p-6 border-b border-slate-100">
+            <div className="p-4 sm:p-6 border-b border-slate-100">
               <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
                 Đề bài / Yêu cầu
               </div>
-              <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
+              <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed break-words">
                 {assignment.description}
               </p>
             </div>
           )}
 
           {/* Submission Form */}
-          <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4">
             {error && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
                 {error}
@@ -210,7 +261,7 @@ export default function SubmitAssignmentPage() {
                     value={studentName}
                     onChange={(e) => setStudentName(e.target.value)}
                     placeholder="Nhập họ tên của bạn"
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                    className="w-full px-3.5 py-3 sm:py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                   />
                 </div>
                 <div>
@@ -222,7 +273,7 @@ export default function SubmitAssignmentPage() {
                     value={studentClass}
                     onChange={(e) => setStudentClass(e.target.value)}
                     placeholder="VD: 10A1"
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                    className="w-full px-3.5 py-3 sm:py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                   />
                 </div>
               </div>
@@ -237,7 +288,7 @@ export default function SubmitAssignmentPage() {
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 placeholder="Gõ câu trả lời của bạn tại đây..."
-                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full px-3.5 py-3 sm:py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               />
             </div>
 
@@ -245,23 +296,33 @@ export default function SubmitAssignmentPage() {
               <label className="block text-sm font-medium text-slate-700 mb-1.5">
                 Đính kèm ảnh chụp bài làm / tệp (tùy chọn, tối đa 10MB)
               </label>
-              <label className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-300 hover:border-blue-400 rounded-xl p-4 cursor-pointer transition bg-slate-50/60">
-                <Upload className="w-4 h-4 text-blue-600" />
-                <span className="text-sm text-slate-600">
-                  {file ? `Đã chọn: ${file.name}` : "Nhấn để chọn ảnh hoặc tệp đính kèm"}
+              <label className="flex flex-col sm:flex-row items-center justify-center gap-2 border-2 border-dashed border-slate-300 hover:border-blue-400 rounded-xl p-5 sm:p-4 cursor-pointer transition bg-slate-50/60 text-center">
+                <Upload className="w-5 h-5 sm:w-4 sm:h-4 text-blue-600 shrink-0" />
+                <span className="text-sm text-slate-600 break-all">
+                  {file ? `Đã chọn: ${file.name}` : "Chạm để chụp ảnh vở hoặc chọn tệp đính kèm"}
                 </span>
                 <input
                   type="file"
+                  accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip"
                   className="hidden"
                   onChange={(e) => setFile(e.target.files?.[0] || null)}
                 />
               </label>
+              {file && (
+                <button
+                  type="button"
+                  onClick={() => setFile(null)}
+                  className="mt-2 text-xs font-medium text-red-600 hover:text-red-700 cursor-pointer"
+                >
+                  Xóa tệp đã chọn
+                </button>
+              )}
             </div>
 
             <button
               type="submit"
               disabled={submitting}
-              className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold py-3 rounded-xl text-sm shadow-md shadow-blue-600/20 transition cursor-pointer"
+              className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold py-3.5 sm:py-3 rounded-xl text-base sm:text-sm shadow-md shadow-blue-600/20 transition cursor-pointer"
             >
               {submitting ? "Đang nộp bài..." : "Nộp bài tập"}
             </button>

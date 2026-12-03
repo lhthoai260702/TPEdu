@@ -13,42 +13,41 @@ export async function GET(
 
   const { id } = await context.params;
   const examId = Number(id);
-  const db = getDb();
+  const db = await getDb();
 
-  const exam = db
-    .prepare(
-      `SELECT e.*, cl.name as classroom_name
-       FROM exams e
-       LEFT JOIN classrooms cl ON cl.id = e.classroom_id
-       WHERE e.id = ? AND e.teacher_id = ?`
-    )
-    .get(examId, user.id) as Record<string, unknown> | undefined;
+  const exam = await db.get<Record<string, unknown>>(
+    `SELECT e.*, cl.name as classroom_name
+     FROM exams e
+     LEFT JOIN classrooms cl ON cl.id = e.classroom_id
+     WHERE e.id = ? AND e.teacher_id = ?`,
+    examId,
+    user.id
+  );
 
   if (!exam) {
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
   }
 
-  const assignedClassrooms = db
-    .prepare(
-      `SELECT cl.id, cl.name
-       FROM exam_classrooms ec
-       JOIN classrooms cl ON cl.id = ec.classroom_id
-       WHERE ec.exam_id = ?
-       ORDER BY cl.name ASC`
-    )
-    .all(examId) as Array<{ id: number; name: string }>;
+  const assignedClassrooms = await db.all<{ id: number; name: string }>(
+    `SELECT cl.id, cl.name
+     FROM exam_classrooms ec
+     JOIN classrooms cl ON cl.id = ec.classroom_id
+     WHERE ec.exam_id = ?
+     ORDER BY cl.name ASC`,
+    examId
+  );
 
-  const questions = db
-    .prepare("SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC")
-    .all(examId);
+  const questions = await db.all(
+    "SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC",
+    examId
+  );
 
-  const submissions = db
-    .prepare(
-      `SELECT * FROM exam_submissions
-       WHERE exam_id = ?
-       ORDER BY LOWER(COALESCE(student_class, '')) ASC, score DESC, id DESC`
-    )
-    .all(examId);
+  const submissions = await db.all(
+    `SELECT * FROM exam_submissions
+     WHERE exam_id = ?
+     ORDER BY LOWER(COALESCE(student_class, '')) ASC, score DESC, id DESC`,
+    examId
+  );
 
   return NextResponse.json({
     exam: {
@@ -73,22 +72,21 @@ export async function PATCH(
   const { id } = await context.params;
   const examId = Number(id);
   const body = await request.json();
-  const db = getDb();
+  const db = await getDb();
 
-  const existing = db
-    .prepare(
-      "SELECT id, show_answers, shuffle_questions, max_attempts, classroom_id, duration_minutes FROM exams WHERE id = ? AND teacher_id = ?"
-    )
-    .get(examId, user.id) as
-    | {
-        id: number;
-        show_answers: number;
-        shuffle_questions: number;
-        max_attempts: number;
-        classroom_id: number | null;
-        duration_minutes: number;
-      }
-    | undefined;
+  const existing = await db.get<{
+    id: number;
+    show_answers: number;
+    shuffle_questions: number;
+    max_attempts: number;
+    classroom_id: number | null;
+    duration_minutes: number;
+    due_date: string;
+  }>(
+    "SELECT id, show_answers, shuffle_questions, max_attempts, classroom_id, duration_minutes, due_date FROM exams WHERE id = ? AND teacher_id = ?",
+    examId,
+    user.id
+  );
 
   if (!existing) {
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
@@ -112,57 +110,74 @@ export async function PATCH(
     body.duration_minutes !== undefined
       ? Math.max(1, Number(body.duration_minutes))
       : existing.duration_minutes;
+  const dueDate =
+    body.due_date !== undefined ? String(body.due_date || "").trim() : existing.due_date || "";
+  if (dueDate) {
+    const parsedDue = new Date(dueDate.includes("T") ? dueDate : dueDate.replace(" ", "T"));
+    if (Number.isNaN(parsedDue.getTime())) {
+      return NextResponse.json(
+        { error: "Hạn thực hiện không đúng định dạng ngày giờ." },
+        { status: 400 }
+      );
+    }
+  }
 
   let classroomId = existing.classroom_id;
 
-  const updateTx = db.transaction(() => {
+  await db.transaction(async (tx) => {
     if (Array.isArray(body.classroom_ids)) {
       const ids: number[] = body.classroom_ids
         .map(Number)
         .filter((n: number) => !Number.isNaN(n) && n > 0);
       classroomId = ids.length > 0 ? ids[0] : null;
-      db.prepare("DELETE FROM exam_classrooms WHERE exam_id = ?").run(examId);
-      const ins = db.prepare(
-        "INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id) VALUES (?, ?)"
-      );
+      await tx.run("DELETE FROM exam_classrooms WHERE exam_id = ?", examId);
       for (const cid of ids) {
-        ins.run(examId, cid);
+        await tx.run(
+          "INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id) VALUES (?, ?)",
+          examId,
+          cid
+        );
       }
     } else if (body.classroom_id !== undefined) {
       classroomId = body.classroom_id ? Number(body.classroom_id) : null;
-      db.prepare("DELETE FROM exam_classrooms WHERE exam_id = ?").run(examId);
+      await tx.run("DELETE FROM exam_classrooms WHERE exam_id = ?", examId);
       if (classroomId) {
-        db.prepare(
-          "INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id) VALUES (?, ?)"
-        ).run(examId, classroomId);
+        await tx.run(
+          "INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id) VALUES (?, ?)",
+          examId,
+          classroomId
+        );
       }
     }
 
-    db.prepare(
-      "UPDATE exams SET show_answers = ?, shuffle_questions = ?, max_attempts = ?, classroom_id = ?, duration_minutes = ? WHERE id = ?"
-    ).run(showAnswers, shuffleQuestions, maxAttempts, classroomId, durationMinutes, examId);
+    await tx.run(
+      "UPDATE exams SET show_answers = ?, shuffle_questions = ?, max_attempts = ?, classroom_id = ?, duration_minutes = ?, due_date = ? WHERE id = ?",
+      showAnswers,
+      shuffleQuestions,
+      maxAttempts,
+      classroomId,
+      durationMinutes,
+      dueDate,
+      examId
+    );
   });
 
-  updateTx();
+  const updated = (await db.get<Record<string, unknown>>(
+    `SELECT e.*, cl.name as classroom_name
+     FROM exams e
+     LEFT JOIN classrooms cl ON cl.id = e.classroom_id
+     WHERE e.id = ?`,
+    examId
+  ))!;
 
-  const updated = db
-    .prepare(
-      `SELECT e.*, cl.name as classroom_name
-       FROM exams e
-       LEFT JOIN classrooms cl ON cl.id = e.classroom_id
-       WHERE e.id = ?`
-    )
-    .get(examId) as Record<string, unknown>;
-
-  const assignedClassrooms = db
-    .prepare(
-      `SELECT cl.id, cl.name
-       FROM exam_classrooms ec
-       JOIN classrooms cl ON cl.id = ec.classroom_id
-       WHERE ec.exam_id = ?
-       ORDER BY cl.name ASC`
-    )
-    .all(examId) as Array<{ id: number; name: string }>;
+  const assignedClassrooms = await db.all<{ id: number; name: string }>(
+    `SELECT cl.id, cl.name
+     FROM exam_classrooms ec
+     JOIN classrooms cl ON cl.id = ec.classroom_id
+     WHERE ec.exam_id = ?
+     ORDER BY cl.name ASC`,
+    examId
+  );
 
   return NextResponse.json({
     exam: {
@@ -183,10 +198,12 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const res = db
-    .prepare("DELETE FROM exams WHERE id = ? AND teacher_id = ?")
-    .run(Number(id), user.id);
+  const db = await getDb();
+  const res = await db.run(
+    "DELETE FROM exams WHERE id = ? AND teacher_id = ?",
+    Number(id),
+    user.id
+  );
 
   if (res.changes === 0) {
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });

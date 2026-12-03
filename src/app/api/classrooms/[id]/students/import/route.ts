@@ -20,10 +20,12 @@ export async function GET(
   }
 
   const { id } = await context.params;
-  const db = getDb();
-  const classroom = db
-    .prepare("SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?")
-    .get(Number(id), user.id);
+  const db = await getDb();
+  const classroom = await db.get(
+    "SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?",
+    Number(id),
+    user.id
+  );
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
@@ -51,11 +53,13 @@ export async function POST(
 
   const { id } = await context.params;
   const classroomId = Number(id);
-  const db = getDb();
+  const db = await getDb();
 
-  const classroom = db
-    .prepare("SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?")
-    .get(classroomId, user.id) as { id: number; name: string } | undefined;
+  const classroom = await db.get<{ id: number; name: string }>(
+    "SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?",
+    classroomId,
+    user.id
+  );
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
@@ -114,19 +118,16 @@ export async function POST(
     );
   }
 
-  const findUserByUsername = db.prepare(
-    "SELECT id, role FROM users WHERE LOWER(email) = ?"
-  );
-  const findStudentInClassByUserOrEmail = db.prepare(
-    "SELECT id FROM students WHERE classroom_id = ? AND ((user_id IS NOT NULL AND user_id = ?) OR (email != '' AND LOWER(email) = ?))"
-  );
-  const findStudentInClassByName = db.prepare(
-    "SELECT id FROM students WHERE classroom_id = ? AND LOWER(full_name) = ? AND email = ''"
-  );
+  const findUserByUsernameSql = "SELECT id, role FROM users WHERE LOWER(email) = ?";
+  const findStudentInClassByUserOrEmailSql =
+    "SELECT id FROM students WHERE classroom_id = ? AND ((user_id IS NOT NULL AND user_id = ?) OR (email != '' AND LOWER(email) = ?))";
+  const findStudentInClassByNameSql =
+    "SELECT id FROM students WHERE classroom_id = ? AND LOWER(full_name) = ? AND email = ''";
 
   if (isPreview) {
     const seenUsernames = new Set<string>();
-    const previewStudents = parsed.students.map((st) => {
+    const previewStudents = [];
+    for (const st of parsed.students) {
       const usernameLower = st.username.trim().toLowerCase();
       let status: "new" | "existing_account" | "duplicate_in_class" | "duplicate_in_file" | "conflict_role" =
         "new";
@@ -138,15 +139,17 @@ export async function POST(
           note = "Trùng tên đăng nhập trong file";
         } else {
           seenUsernames.add(usernameLower);
-          const existingUser = findUserByUsername.get(usernameLower) as
-            | { id: number; role: string }
-            | undefined;
+          const existingUser = await db.get<{ id: number; role: string }>(
+            findUserByUsernameSql,
+            usernameLower
+          );
 
           if (existingUser && existingUser.role !== "student") {
             status = "conflict_role";
             note = "Tên đăng nhập thuộc tài khoản giáo viên/quản trị";
           } else {
-            const inClass = findStudentInClassByUserOrEmail.get(
+            const inClass = await db.get(
+              findStudentInClassByUserOrEmailSql,
               classroomId,
               existingUser?.id ?? -1,
               usernameLower
@@ -161,7 +164,8 @@ export async function POST(
           }
         }
       } else {
-        const inClass = findStudentInClassByName.get(
+        const inClass = await db.get(
+          findStudentInClassByNameSql,
           classroomId,
           st.full_name.toLowerCase()
         );
@@ -173,7 +177,7 @@ export async function POST(
         }
       }
 
-      return {
+      previewStudents.push({
         rowNumber: st.rowNumber,
         full_name: st.full_name,
         username: st.username,
@@ -181,8 +185,8 @@ export async function POST(
         student_code: st.student_code,
         status,
         note,
-      };
-    });
+      });
+    }
 
     return NextResponse.json({
       sheetName: parsed.sheetName,
@@ -193,12 +197,10 @@ export async function POST(
   }
 
   // Perform actual import in a transaction
-  const insertUser = db.prepare(
-    "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'student')"
-  );
-  const insertStudent = db.prepare(
-    "INSERT INTO students (classroom_id, user_id, student_code, full_name, email) VALUES (?, ?, ?, ?, ?)"
-  );
+  const insertUserSql =
+    "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'student')";
+  const insertStudentSql =
+    "INSERT INTO students (classroom_id, user_id, student_code, full_name, email) VALUES (?, ?, ?, ?, ?)";
 
   // Pre-compute password hashes outside or cached in a map so repeated passwords are fast
   const passwordHashCache = new Map<string, string>();
@@ -218,7 +220,7 @@ export async function POST(
   let skipped = 0;
   const errors: string[] = [];
 
-  const runImport = db.transaction(() => {
+  await db.transaction(async (tx) => {
     for (const st of parsed.students) {
       const fullName = st.full_name.trim();
       const rawUsername = st.username.trim();
@@ -231,9 +233,10 @@ export async function POST(
       }
 
       if (usernameLower) {
-        const existingUser = findUserByUsername.get(usernameLower) as
-          | { id: number; role: string }
-          | undefined;
+        const existingUser = await tx.get<{ id: number; role: string }>(
+          findUserByUsernameSql,
+          usernameLower
+        );
 
         if (existingUser && existingUser.role !== "student") {
           errors.push(
@@ -248,12 +251,13 @@ export async function POST(
           userId = existingUser.id;
         } else {
           const passwordHash = getPasswordHash(st.password);
-          const userRes = insertUser.run(fullName, usernameLower, passwordHash);
+          const userRes = await tx.run(insertUserSql, fullName, usernameLower, passwordHash);
           userId = Number(userRes.lastInsertRowid);
           accountsCreated++;
         }
 
-        const alreadyInClass = findStudentInClassByUserOrEmail.get(
+        const alreadyInClass = await tx.get(
+          findStudentInClassByUserOrEmailSql,
           classroomId,
           userId,
           usernameLower
@@ -263,13 +267,14 @@ export async function POST(
           continue;
         }
 
-        insertStudent.run(classroomId, userId, studentCode, fullName, usernameLower);
+        await tx.run(insertStudentSql, classroomId, userId, studentCode, fullName, usernameLower);
         if (existingUser) {
           linkedExisting++;
         }
         imported++;
       } else {
-        const alreadyInClass = findStudentInClassByName.get(
+        const alreadyInClass = await tx.get(
+          findStudentInClassByNameSql,
           classroomId,
           fullName.toLowerCase()
         );
@@ -278,13 +283,11 @@ export async function POST(
           continue;
         }
 
-        insertStudent.run(classroomId, null, studentCode, fullName, "");
+        await tx.run(insertStudentSql, classroomId, null, studentCode, fullName, "");
         imported++;
       }
     }
   });
-
-  runImport();
 
   return NextResponse.json(
     {

@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { checkExamClassroomAccess } from "@/lib/access-control";
+import { parseDueDateMs } from "@/lib/utils";
+
+const SUBMIT_GRACE_MS = 15_000;
 
 function normalizeShortAnswer(val: string): string {
   return val.trim().toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
@@ -11,64 +15,56 @@ export async function POST(
   context: { params: Promise<{ code: string }> }
 ) {
   const { code } = await context.params;
-  const db = getDb();
+  const db = await getDb();
   const user = await getCurrentUser();
 
-  const exam = db
-    .prepare(
-      `SELECT e.*, cl.name as classroom_name
-       FROM exams e
-       LEFT JOIN classrooms cl ON cl.id = e.classroom_id
-       WHERE UPPER(e.share_code) = UPPER(?)`
-    )
-    .get(code) as
-    | { id: number; show_answers: number; max_attempts: number; classroom_name: string | null }
-    | undefined;
+  if (!user) {
+    return NextResponse.json(
+      { error: "Vui lòng đăng nhập tài khoản để nộp bài thi." },
+      { status: 401 }
+    );
+  }
+
+  const exam = await db.get<{
+    id: number;
+    teacher_id: number;
+    classroom_id: number | null;
+    duration_minutes: number;
+    show_answers: number;
+    max_attempts: number;
+    due_date: string;
+    classroom_name: string | null;
+  }>(
+    `SELECT e.*, cl.name as classroom_name
+     FROM exams e
+     LEFT JOIN classrooms cl ON cl.id = e.classroom_id
+     WHERE UPPER(e.share_code) = UPPER(?) AND e.is_published = 1`,
+    code
+  );
 
   if (!exam) {
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
   }
 
-  const body = await request.json();
-  const studentName = String(body.student_name || user?.name || "").trim();
-  const studentClass = String(body.student_class || exam.classroom_name || "").trim();
-  const answers: Record<string, string> =
-    body.answers && typeof body.answers === "object" ? body.answers : {};
-  const durationSeconds = Math.max(0, Number(body.duration_seconds || 0));
-
-  if (!studentName) {
-    return NextResponse.json({ error: "Vui lòng nhập họ tên học sinh." }, { status: 400 });
-  }
-
-  // Enforce max_attempts (0 = unlimited)
-  const maxAttempts = Number(exam.max_attempts ?? 1);
-  const existingCountRow = user
-    ? (db
-        .prepare(
-          `SELECT COUNT(*) as cnt FROM exam_submissions
-           WHERE exam_id = ? AND (student_user_id = ? OR LOWER(student_name) = LOWER(?))`
-        )
-        .get(exam.id, user.id, user.name) as { cnt: number })
-    : (db
-        .prepare(
-          `SELECT COUNT(*) as cnt FROM exam_submissions
-           WHERE exam_id = ? AND LOWER(student_name) = LOWER(?)`
-        )
-        .get(exam.id, studentName) as { cnt: number });
-  const existingAttempts = existingCountRow?.cnt ?? 0;
-
-  if (maxAttempts > 0 && existingAttempts >= maxAttempts) {
+  const access = await checkExamClassroomAccess(db, exam, user);
+  if (!access.allowed) {
     return NextResponse.json(
-      {
-        error: `Bạn đã hết số lần nộp bài cho phép (${existingAttempts}/${maxAttempts} lần). Đề thi đã được khóa.`,
-      },
+      { error: "Bạn không thuộc lớp học được giao đề thi này." },
       { status: 403 }
     );
   }
 
-  const questions = db
-    .prepare("SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC")
-    .all(exam.id) as Array<{
+  const body = await request.json();
+  const studentName = user.name;
+  const studentClass = String(
+    body.student_class || access.matchedClassName || exam.classroom_name || ""
+  )
+    .trim()
+    .slice(0, 100);
+  const answers: Record<string, string> =
+    body.answers && typeof body.answers === "object" ? body.answers : {};
+
+  const questions = await db.all<{
     id: number;
     order_index: number;
     part: string;
@@ -81,7 +77,7 @@ export async function POST(
     correct_option: string;
     explanation: string;
     points: number;
-  }>;
+  }>("SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC", exam.id);
 
   let correctCount = 0;
   let earnedPoints = 0;
@@ -148,14 +144,78 @@ export async function POST(
   const score =
     totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 10 * 100) / 100 : 0;
 
-  const res = db
-    .prepare(
-      `INSERT INTO exam_submissions (exam_id, student_user_id, student_name, student_class, answers_json, correct_count, total_questions, score, duration_seconds)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
+  const maxAttempts = Number(exam.max_attempts ?? 1);
+  const maxDurationSeconds = Math.max(1, Number(exam.duration_minutes || 15)) * 60;
+  const dueDateMs = parseDueDateMs(exam.due_date);
+  const now = Date.now();
+
+  // Atomically validate deadline, attempt, server-side timer, and max_attempts inside a transaction
+  const txResult = await db.transaction(async (tx) => {
+    if (dueDateMs !== null && now > dueDateMs + SUBMIT_GRACE_MS) {
+      return {
+        ok: false as const,
+        status: 403,
+        error: "Đề thi đã quá hạn thực hiện, không thể nộp bài.",
+      };
+    }
+    const existingCountRow = await tx.get<{ cnt: number }>(
+      `SELECT COUNT(*) as cnt FROM exam_submissions
+       WHERE exam_id = ? AND student_user_id = ?`,
       exam.id,
-      user?.id ?? null,
+      user.id
+    );
+    const existingAttempts = existingCountRow?.cnt ?? 0;
+
+    if (maxAttempts > 0 && existingAttempts >= maxAttempts) {
+      return {
+        ok: false as const,
+        status: 403,
+        error: `Bạn đã hết số lần nộp bài cho phép (${existingAttempts}/${maxAttempts} lần). Đề thi đã được khóa.`,
+      };
+    }
+
+    const activeAttempt = await tx.get<{ id: number; started_at: number; expires_at: number }>(
+      `SELECT id, started_at, expires_at
+       FROM exam_attempts
+       WHERE exam_id = ? AND student_user_id = ? AND submitted_at IS NULL
+       ORDER BY id DESC
+       LIMIT 1`,
+      exam.id,
+      user.id
+    );
+
+    if (!activeAttempt) {
+      return {
+        ok: false as const,
+        status: 403,
+        error: "Phiên làm bài không hợp lệ. Vui lòng bấm Bắt đầu làm bài trước khi nộp.",
+      };
+    }
+
+    if (now > activeAttempt.expires_at + SUBMIT_GRACE_MS) {
+      return {
+        ok: false as const,
+        status: 403,
+        error: "Đã hết thời gian làm bài thi cho phép.",
+      };
+    }
+
+    const durationSeconds = Math.min(
+      maxDurationSeconds,
+      Math.max(1, Math.round((now - activeAttempt.started_at) / 1000))
+    );
+
+    await tx.run(
+      "UPDATE exam_attempts SET submitted_at = ? WHERE id = ?",
+      now,
+      activeAttempt.id
+    );
+
+    const res = await tx.run(
+      `INSERT INTO exam_submissions (exam_id, student_user_id, student_name, student_class, answers_json, correct_count, total_questions, score, duration_seconds)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      exam.id,
+      user.id,
       studentName,
       studentClass,
       JSON.stringify(answers),
@@ -165,26 +225,37 @@ export async function POST(
       durationSeconds
     );
 
+    return {
+      ok: true as const,
+      submissionId: Number(res.lastInsertRowid),
+      durationSeconds,
+      newAttemptsUsed: existingAttempts + 1,
+    };
+  });
+
+  if (!txResult.ok) {
+    return NextResponse.json({ error: txResult.error }, { status: txResult.status });
+  }
+
   const canShowResults = Boolean(exam.show_answers);
-  const newAttemptsUsed = existingAttempts + 1;
-  const isNowLocked = maxAttempts > 0 && newAttemptsUsed >= maxAttempts;
+  const isNowLocked = maxAttempts > 0 && txResult.newAttemptsUsed >= maxAttempts;
   const remainingAttempts =
-    maxAttempts > 0 ? Math.max(0, maxAttempts - newAttemptsUsed) : null;
+    maxAttempts > 0 ? Math.max(0, maxAttempts - txResult.newAttemptsUsed) : null;
 
   return NextResponse.json(
     {
       submission: {
-        id: Number(res.lastInsertRowid),
+        id: txResult.submissionId,
         student_name: studentName,
         student_class: studentClass,
         total_questions: questions.length,
-        duration_seconds: durationSeconds,
+        duration_seconds: txResult.durationSeconds,
         correct_count: canShowResults ? correctCount : null,
         score: canShowResults ? score : null,
       },
       attempt_info: {
         max_attempts: maxAttempts,
-        attempts_used: newAttemptsUsed,
+        attempts_used: txResult.newAttemptsUsed,
         remaining_attempts: remainingAttempts,
         is_locked: isNowLocked,
       },

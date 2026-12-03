@@ -16,31 +16,29 @@ export async function GET(
   }
 
   const { subId } = await context.params;
-  const db = getDb();
+  const db = await getDb();
 
-  const sub = db
-    .prepare(
-      `SELECT sub.*, e.title as exam_title, e.show_answers, e.assets_json
-       FROM exam_submissions sub
-       JOIN exams e ON e.id = sub.exam_id
-       WHERE sub.id = ? AND (sub.student_user_id = ? OR LOWER(sub.student_name) = LOWER(?))`
-    )
-    .get(Number(subId), user.id, user.name) as
-    | {
-        id: number;
-        exam_id: number;
-        student_name: string;
-        answers_json: string;
-        correct_count: number;
-        total_questions: number;
-        score: number;
-        duration_seconds: number;
-        submitted_at: string;
-        exam_title: string;
-        show_answers: number;
-        assets_json: string;
-      }
-    | undefined;
+  const sub = await db.get<{
+    id: number;
+    exam_id: number;
+    student_name: string;
+    answers_json: string;
+    correct_count: number;
+    total_questions: number;
+    score: number;
+    duration_seconds: number;
+    submitted_at: string;
+    exam_title: string;
+    show_answers: number;
+    assets_json: string;
+  }>(
+    `SELECT sub.*, e.title as exam_title, e.show_answers, e.assets_json
+     FROM exam_submissions sub
+     JOIN exams e ON e.id = sub.exam_id
+     WHERE sub.id = ? AND sub.student_user_id = ?`,
+    Number(subId),
+    user.id
+  );
 
   if (!sub) {
     return NextResponse.json({ error: "Không tìm thấy bài làm." }, { status: 404 });
@@ -60,9 +58,7 @@ export async function GET(
     answers = {};
   }
 
-  const questions = db
-    .prepare("SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC")
-    .all(sub.exam_id) as Array<{
+  const questions = await db.all<{
     id: number;
     order_index: number;
     part: string;
@@ -71,7 +67,7 @@ export async function GET(
     correct_option: string;
     explanation: string;
     points: number;
-  }>;
+  }>("SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC", sub.exam_id);
 
   const breakdown = questions.map((q) => {
     const selectedRaw = answers[String(q.id)] || "";

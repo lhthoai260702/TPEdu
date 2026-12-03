@@ -7,8 +7,6 @@ import AdminShell from "@/components/AdminShell";
 import { formatDateTime } from "@/lib/utils";
 import {
   ArrowLeft,
-  Copy,
-  Check,
   CheckCircle2,
   Clock,
   Paperclip,
@@ -51,7 +49,6 @@ export default function AdminAssignmentGradingPage() {
   const [feedback, setFeedback] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   const loadData = useCallback(async () => {
     const res = await fetch(`/api/assignments/${id}`);
@@ -97,13 +94,6 @@ export default function AdminAssignmentGradingPage() {
     }
   }
 
-  function copyLink() {
-    if (!assignment) return;
-    navigator.clipboard.writeText(`${window.location.origin}/assignment/${assignment.share_code}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  }
-
   const isImageUrl = (url: string) => /\.(png|jpe?g|gif|webp)$/i.test(url);
 
   return (
@@ -120,13 +110,6 @@ export default function AdminAssignmentGradingPage() {
 
           {assignment && (
             <div className="flex items-center gap-2">
-              <button
-                onClick={copyLink}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 text-sm font-semibold hover:bg-blue-100 transition cursor-pointer"
-              >
-                {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                <span>{copied ? "Đã copy link" : `Link nộp bài (${assignment.share_code})`}</span>
-              </button>
               <Link
                 href={`/assignment/${assignment.share_code}`}
                 target="_blank"

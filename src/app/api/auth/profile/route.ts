@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, invalidateUserSessions } from "@/lib/auth";
 
 export async function PATCH(request: Request) {
   try {
@@ -22,18 +22,14 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const db = getDb();
-    const userRow = db
-      .prepare("SELECT id, name, email, password_hash, role FROM users WHERE id = ?")
-      .get(currentUser.id) as
-      | {
-          id: number;
-          name: string;
-          email: string;
-          password_hash: string;
-          role: "admin" | "teacher" | "student";
-        }
-      | undefined;
+    const db = await getDb();
+    const userRow = await db.get<{
+      id: number;
+      name: string;
+      email: string;
+      password_hash: string;
+      role: "admin" | "teacher" | "student";
+    }>("SELECT id, name, email, password_hash, role FROM users WHERE id = ?", currentUser.id);
 
     if (!userRow) {
       return NextResponse.json({ error: "Không tìm thấy tài khoản." }, { status: 404 });
@@ -88,26 +84,25 @@ export async function PATCH(request: Request) {
     }
 
     if (hasName && newPasswordHash) {
-      db.prepare("UPDATE users SET name = ?, password_hash = ? WHERE id = ?").run(
+      await db.run(
+        "UPDATE users SET name = ?, password_hash = ? WHERE id = ?",
         updatedName,
         newPasswordHash,
         userRow.id
       );
     } else if (hasName) {
-      db.prepare("UPDATE users SET name = ? WHERE id = ?").run(updatedName, userRow.id);
+      await db.run("UPDATE users SET name = ? WHERE id = ?", updatedName, userRow.id);
     } else if (newPasswordHash) {
-      db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(
-        newPasswordHash,
-        userRow.id
-      );
+      await db.run("UPDATE users SET password_hash = ? WHERE id = ?", newPasswordHash, userRow.id);
+    }
+
+    if (newPasswordHash) {
+      await invalidateUserSessions(userRow.id, true);
     }
 
     // Keep student roster name synced when a student updates their name
     if (hasName && userRow.role === "student") {
-      db.prepare("UPDATE students SET full_name = ? WHERE user_id = ?").run(
-        updatedName,
-        userRow.id
-      );
+      await db.run("UPDATE students SET full_name = ? WHERE user_id = ?", updatedName, userRow.id);
     }
 
     return NextResponse.json({
