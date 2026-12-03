@@ -233,41 +233,86 @@ export async function convertDocxToAzota(
   // Prepare upload folder for extracted images
   const batchId = `${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
   const savedMediaCache = new Map<string, { url: string; filename: string }>();
+  const inflightMedia = new Map<string, Promise<{ url: string; filename: string } | null>>();
+
+  const INLINE_SVG_MAX_BYTES = 16 * 1024;
+
+  async function saveMediaByNormalized(normalized: string): Promise<{ url: string; filename: string } | null> {
+    if (savedMediaCache.has(normalized)) {
+      return savedMediaCache.get(normalized)!;
+    }
+    if (inflightMedia.has(normalized)) {
+      return inflightMedia.get(normalized)!;
+    }
+
+    const mediaFile = zip.file(normalized);
+    if (!mediaFile) return null;
+
+    const promise = (async () => {
+      const ext = (path.extname(normalized) || ".png").toLowerCase();
+      const base = path.basename(normalized, path.extname(normalized)).replace(/[^a-zA-Z0-9_-]/g, "_");
+      const fileBuf = await mediaFile.async("nodebuffer");
+
+      let filename = `${base}${ext}`;
+      let url: string;
+      if (ext === ".wmf") {
+        const svg = wmfToSvg(fileBuf);
+        if (svg) {
+          filename = `${base}.svg`;
+          const svgBuf = Buffer.from(svg, "utf8");
+          if (svgBuf.length <= INLINE_SVG_MAX_BYTES) {
+            // Inline small math formula SVGs as data URLs (0ms upload, instant render)
+            url = `data:image/svg+xml;base64,${svgBuf.toString("base64")}`;
+          } else {
+            url = await uploadFile(`docx/${batchId}/${filename}`, svg, "image/svg+xml");
+          }
+        } else {
+          url = await uploadFile(`docx/${batchId}/${filename}`, fileBuf);
+        }
+      } else {
+        url = await uploadFile(`docx/${batchId}/${filename}`, fileBuf);
+      }
+
+      const info = { url, filename };
+      savedMediaCache.set(normalized, info);
+      return info;
+    })();
+
+    inflightMedia.set(normalized, promise);
+    try {
+      return await promise;
+    } finally {
+      inflightMedia.delete(normalized);
+    }
+  }
 
   async function saveMediaByRelId(rId: string): Promise<{ url: string; filename: string } | null> {
     const target = relMap.get(rId);
     if (!target) return null;
     const normalized = target.startsWith("/") ? target.slice(1) : `word/${target.replace(/^\.\//, "")}`;
-    if (savedMediaCache.has(normalized)) {
-      return savedMediaCache.get(normalized)!;
-    }
-    const mediaFile = zip.file(normalized);
-    if (!mediaFile) return null;
-
-    const ext = (path.extname(normalized) || ".png").toLowerCase();
-    const base = path.basename(normalized, path.extname(normalized)).replace(/[^a-zA-Z0-9_-]/g, "_");
-    const fileBuf = await mediaFile.async("nodebuffer");
-
-    let filename = `${base}${ext}`;
-    let url: string;
-    if (ext === ".wmf") {
-      const svg = wmfToSvg(fileBuf);
-      if (svg) {
-        filename = `${base}.svg`;
-        url = await uploadFile(`docx/${batchId}/${filename}`, svg, "image/svg+xml");
-      } else {
-        url = await uploadFile(`docx/${batchId}/${filename}`, fileBuf);
-      }
-    } else {
-      url = await uploadFile(`docx/${batchId}/${filename}`, fileBuf);
-    }
-
-    const info = { url, filename };
-    savedMediaCache.set(normalized, info);
-    return info;
+    return saveMediaByNormalized(normalized);
   }
 
   const docXml = await docXmlFile.async("string");
+
+  // Pre-upload all media files referenced in document.xml in parallel (concurrency = 10)
+  // so paragraph traversal hits savedMediaCache in 0ms instead of awaiting sequentially.
+  const referencedMediaPaths = new Set<string>();
+  const rIdMatches = docXml.matchAll(/r:(?:embed|id)="([^"]+)"/g);
+  for (const m of rIdMatches) {
+    const target = relMap.get(m[1]);
+    if (!target) continue;
+    const normalized = target.startsWith("/") ? target.slice(1) : `word/${target.replace(/^\.\//, "")}`;
+    if (normalized.startsWith("word/media/") && zip.file(normalized)) {
+      referencedMediaPaths.add(normalized);
+    }
+  }
+  const mediaQueue = Array.from(referencedMediaPaths);
+  const UPLOAD_CONCURRENCY = 10;
+  for (let i = 0; i < mediaQueue.length; i += UPLOAD_CONCURRENCY) {
+    await Promise.all(mediaQueue.slice(i, i + UPLOAD_CONCURRENCY).map((p) => saveMediaByNormalized(p)));
+  }
+
   const parsedDoc = orderedParser.parse(docXml) as OrderedNode[];
   const docRoot = parsedDoc.find((n) => getTagName(n) === "w:document");
   const bodyNode = docRoot ? findChild(getChildren(docRoot, "w:document"), "w:body") : undefined;

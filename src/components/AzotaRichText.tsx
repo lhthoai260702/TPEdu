@@ -67,7 +67,10 @@ export default function AzotaRichText({ text, assets = {}, className = "" }: Azo
             // [!m:$mathml_2$] or [!m:$mathtype_5$]
             const mKey = match[3];
             const asset = assets[mKey];
-            const isWebImage = asset?.url && /\.(png|jpe?g|gif|webp|svg)$/i.test(asset.url);
+            const isWebImage =
+              asset?.url &&
+              (asset.url.startsWith("data:image/") ||
+                /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(asset.url));
             const isWmf = asset?.url && /\.wmf$/i.test(asset.url);
             const imgSrc = isWebImage
               ? asset.url
