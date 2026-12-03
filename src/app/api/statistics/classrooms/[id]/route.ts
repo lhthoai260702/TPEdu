@@ -10,6 +10,12 @@ export async function GET(
   if (!user || user.role !== "teacher") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!user.permissions.classes) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
+      { status: 403 }
+    );
+  }
 
   const { id } = await context.params;
   const classroomId = Number(id);

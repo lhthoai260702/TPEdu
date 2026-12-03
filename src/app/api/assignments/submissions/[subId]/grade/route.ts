@@ -10,6 +10,12 @@ export async function PATCH(
   if (!user || user.role !== "teacher") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!user.permissions.assignments) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền Bài tập về nhà." },
+      { status: 403 }
+    );
+  }
 
   const { subId } = await context.params;
   const db = await getDb();

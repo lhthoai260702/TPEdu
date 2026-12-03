@@ -9,6 +9,12 @@ export async function POST(request: Request) {
     if (!user || user.role !== "teacher") {
       return NextResponse.json({ error: "Chưa đăng nhập tài khoản giáo viên." }, { status: 401 });
     }
+    if (!user.permissions.exams && !user.permissions.classroom_games) {
+      return NextResponse.json(
+        { error: "Tài khoản chưa được cấp quyền tải đề Word." },
+        { status: 403 }
+      );
+    }
 
     const formData = await request.formData();
     const file = formData.get("file");

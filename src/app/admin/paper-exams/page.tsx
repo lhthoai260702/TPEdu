@@ -1,25 +1,33 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import AdminShell from "@/components/AdminShell";
+import AdminShell, { useTeacherAuth } from "@/components/AdminShell";
 import ExamMixerPanel from "@/components/ExamMixerPanel";
 import OmrGraderPanel from "@/components/OmrGraderPanel";
 import { Shuffle, ScanLine } from "lucide-react";
 
 type PaperTab = "mixer" | "omr";
 
-export default function PaperExamsPage() {
+function PaperExamsContent() {
+  const { permissions, loaded } = useTeacherAuth();
+  const canMixer = Boolean(permissions.exam_mixer);
+  const canOmr = Boolean(permissions.omr_grader);
   const [activeTab, setActiveTab] = useState<PaperTab>("mixer");
 
   useEffect(() => {
+    if (!loaded) return;
+    let preferred: PaperTab = canMixer ? "mixer" : "omr";
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get("tab");
-      if (tab === "omr" || tab === "mixer") {
-        setActiveTab(tab);
+      if (tab === "omr" && canOmr) {
+        preferred = "omr";
+      } else if (tab === "mixer" && canMixer) {
+        preferred = "mixer";
       }
     }
-  }, []);
+    setActiveTab(preferred);
+  }, [loaded, canMixer, canOmr]);
 
   function switchTab(next: PaperTab) {
     setActiveTab(next);
@@ -30,10 +38,18 @@ export default function PaperExamsPage() {
     }
   }
 
+  if (!loaded) {
+    return (
+      <div className="p-8 text-center text-sm text-slate-400">
+        Đang tải công cụ thi giấy...
+      </div>
+    );
+  }
+
   return (
-    <AdminShell title="Thi giấy & Chấm phiếu OMR">
-      <div className="space-y-6">
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 flex flex-wrap items-center gap-1.5">
+    <div className="space-y-6">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 flex flex-wrap items-center gap-1.5">
+        {canMixer && (
           <button
             type="button"
             onClick={() => switchTab("mixer")}
@@ -46,7 +62,9 @@ export default function PaperExamsPage() {
             <Shuffle className="w-4 h-4" />
             <span>Trộn đề Word (.docx)</span>
           </button>
+        )}
 
+        {canOmr && (
           <button
             type="button"
             onClick={() => switchTab("omr")}
@@ -59,15 +77,27 @@ export default function PaperExamsPage() {
             <ScanLine className="w-4 h-4" />
             <span>Chấm phiếu OMR</span>
           </button>
-        </div>
+        )}
+      </div>
 
+      {canMixer && (
         <div className={activeTab === "mixer" ? "block" : "hidden"}>
           <ExamMixerPanel />
         </div>
+      )}
+      {canOmr && (
         <div className={activeTab === "omr" ? "block" : "hidden"}>
           <OmrGraderPanel />
         </div>
-      </div>
+      )}
+    </div>
+  );
+}
+
+export default function PaperExamsPage() {
+  return (
+    <AdminShell title="Thi giấy & Chấm phiếu OMR">
+      <PaperExamsContent />
     </AdminShell>
   );
 }

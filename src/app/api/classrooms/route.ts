@@ -7,6 +7,12 @@ export async function GET() {
   if (!user || user.role !== "teacher") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!user.permissions.classes && !user.permissions.exams && !user.permissions.assignments) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
+      { status: 403 }
+    );
+  }
 
   const db = await getDb();
   const now = Date.now();
@@ -94,6 +100,12 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user || user.role !== "teacher") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!user.permissions.classes) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
+      { status: 403 }
+    );
   }
 
   const body = await request.json();

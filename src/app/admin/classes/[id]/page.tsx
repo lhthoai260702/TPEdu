@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import AdminShell from "@/components/AdminShell";
+import AdminShell, { useTeacherAuth } from "@/components/AdminShell";
 import { useDialog } from "@/components/DialogProvider";
 import ExcelStudentImporter from "@/components/ExcelStudentImporter";
 import StudentRandomGameModal from "@/components/StudentRandomGameModal";
@@ -55,7 +55,13 @@ interface QuizGameSummary {
   created_at: string;
 }
 
-export default function ClassDetailPage() {
+function ClassDetailContent({
+  onTitleChange,
+}: {
+  onTitleChange: (title: string) => void;
+}) {
+  const { permissions, loaded } = useTeacherAuth();
+  const canClassroomGames = Boolean(permissions.classroom_games);
   const dialog = useDialog();
   const params = useParams();
   const id = String(params.id);
@@ -81,34 +87,42 @@ export default function ClassDetailPage() {
   const [activeTab, setActiveTab] = useState<"students" | "stats" | "games">("students");
 
   const loadData = useCallback(async () => {
-    const [res, gamesRes] = await Promise.all([
-      fetch(`/api/classrooms/${id}`),
-      fetch(`/api/classrooms/${id}/quiz-games`),
-    ]);
+    const res = await fetch(`/api/classrooms/${id}`);
     if (res.ok) {
       const data = await res.json();
       setClassroom(data.classroom);
+      if (data.classroom?.name) {
+        onTitleChange(`Lớp ${data.classroom.name}`);
+      }
       setStudents(data.students || []);
     }
-    if (gamesRes.ok) {
-      const gData = await gamesRes.json();
-      setQuizGames(gData.games || []);
+    if (canClassroomGames) {
+      const gamesRes = await fetch(`/api/classrooms/${id}/quiz-games`);
+      if (gamesRes.ok) {
+        const gData = await gamesRes.json();
+        setQuizGames(gData.games || []);
+      }
+    } else {
+      setQuizGames([]);
     }
-  }, [id]);
+  }, [id, canClassroomGames, onTitleChange]);
 
   useEffect(() => {
+    if (!loaded) return;
     loadData();
     if (typeof window !== "undefined") {
       const search = new URLSearchParams(window.location.search);
-      if (search.get("picker") === "1") {
+      if (search.get("picker") === "1" && canClassroomGames) {
         setShowRandomGame(true);
       }
       const tabParam = search.get("tab");
-      if (tabParam === "stats" || tabParam === "games" || tabParam === "students") {
+      if (tabParam === "stats" || tabParam === "students") {
         setActiveTab(tabParam);
+      } else if (tabParam === "games" && canClassroomGames) {
+        setActiveTab("games");
       }
     }
-  }, [loadData]);
+  }, [loadData, loaded, canClassroomGames]);
 
   async function handleAddStudent(e: React.FormEvent) {
     e.preventDefault();
@@ -206,7 +220,7 @@ export default function ClassDetailPage() {
   }
 
   return (
-    <AdminShell title={classroom ? `Lớp ${classroom.name}` : "Chi tiết lớp học"}>
+    <>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
@@ -217,32 +231,34 @@ export default function ClassDetailPage() {
             <span>Quay lại danh sách lớp</span>
           </Link>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowQuizSetup(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-sm font-bold shadow-sm transition cursor-pointer"
-              title="Tạo trò chơi đua tốc độ lấy điểm cho cả lớp và xuất Excel"
-            >
-              <Trophy className="w-4 h-4" />
-              <span>Đấu trường lấy điểm</span>
-            </button>
+          {canClassroomGames && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowQuizSetup(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-sm font-bold shadow-sm transition cursor-pointer"
+                title="Tạo trò chơi đua tốc độ lấy điểm cho cả lớp và xuất Excel"
+              >
+                <Trophy className="w-4 h-4" />
+                <span>Đấu trường lấy điểm</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setShowRandomGame(true)}
-              disabled={students.length === 0}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
-              title={
-                students.length === 0
-                  ? "Cần thêm ít nhất 1 học sinh vào lớp"
-                  : "Mở game gọi tên học sinh lên trả bài"
-              }
-            >
-              <Dices className="w-4 h-4 text-amber-300" />
-              <span>Gọi tên trả bài</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setShowRandomGame(true)}
+                disabled={students.length === 0}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+                title={
+                  students.length === 0
+                    ? "Cần thêm ít nhất 1 học sinh vào lớp"
+                    : "Mở game gọi tên học sinh lên trả bài"
+                }
+              >
+                <Dices className="w-4 h-4 text-amber-300" />
+                <span>Gọi tên trả bài</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {toastMsg && (
@@ -253,9 +269,10 @@ export default function ClassDetailPage() {
         )}
 
         {/* Active Quiz Game Prominent Re-entry Banner */}
-        {quizGames
-          .filter((g) => g.status === "active")
-          .map((g) => (
+        {canClassroomGames &&
+          quizGames
+            .filter((g) => g.status === "active")
+            .map((g) => (
             <div
               key={`active-${g.id}`}
               className="rounded-2xl bg-gradient-to-r from-indigo-950 via-violet-950 to-slate-900 text-white p-4 sm:p-5 border border-amber-400/50 shadow-lg flex flex-wrap items-center justify-between gap-3"
@@ -316,18 +333,20 @@ export default function ClassDetailPage() {
             <span>Thống kê & Điểm</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("games")}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
-              activeTab === "games"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-            }`}
-          >
-            <Trophy className="w-4 h-4" />
-            <span>Đấu trường ({quizGames.length})</span>
-          </button>
+          {canClassroomGames && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("games")}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                activeTab === "games"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              }`}
+            >
+              <Trophy className="w-4 h-4" />
+              <span>Đấu trường ({quizGames.length})</span>
+            </button>
+          )}
         </div>
 
         {/* Tab 1: Students */}
@@ -722,6 +741,15 @@ export default function ClassDetailPage() {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+export default function ClassDetailPage() {
+  const [pageTitle, setPageTitle] = useState("Chi tiết lớp học");
+  return (
+    <AdminShell title={pageTitle}>
+      <ClassDetailContent onTitleChange={setPageTitle} />
     </AdminShell>
   );
 }

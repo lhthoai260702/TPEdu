@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
 import { createSession } from "@/lib/auth";
+import { parseTeacherPermissions } from "@/lib/teacher-permissions";
 import { checkRateLimit, getClientIp, resetRateLimit } from "@/lib/rate-limit";
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
@@ -50,7 +51,11 @@ export async function POST(request: Request) {
       email: string;
       password_hash: string;
       role: "admin" | "teacher" | "student";
-    }>("SELECT id, name, email, password_hash, role FROM users WHERE LOWER(email) = ?", username);
+      permissions_json: string | null;
+    }>(
+      "SELECT id, name, email, password_hash, role, permissions_json FROM users WHERE LOWER(email) = ?",
+      username
+    );
 
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
       return NextResponse.json(
@@ -68,6 +73,7 @@ export async function POST(request: Request) {
         name: user.name,
         email: user.email,
         role: user.role,
+        permissions: parseTeacherPermissions(user.permissions_json, user.role),
       },
     });
   } catch (err) {

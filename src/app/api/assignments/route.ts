@@ -7,6 +7,12 @@ export async function GET() {
   if (!user || user.role !== "teacher") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!user.permissions.assignments) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền Bài tập về nhà." },
+      { status: 403 }
+    );
+  }
 
   const db = await getDb();
   const [assignments, classrooms] = await Promise.all([
@@ -34,6 +40,12 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user || user.role !== "teacher") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!user.permissions.assignments) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền Bài tập về nhà." },
+      { status: 403 }
+    );
   }
 
   const body = await request.json();

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import AdminShell from "@/components/AdminShell";
+import AdminShell, { useTeacherAuth } from "@/components/AdminShell";
 import { useDialog } from "@/components/DialogProvider";
 import ExcelStudentImporter from "@/components/ExcelStudentImporter";
 import { getCached, setCached } from "@/lib/client-cache";
@@ -43,7 +43,9 @@ interface ActiveQuizGame {
   participant_count: number;
 }
 
-export default function ClassesPage() {
+function ClassesContent() {
+  const { permissions } = useTeacherAuth();
+  const canClassroomGames = Boolean(permissions.classroom_games);
   const router = useRouter();
   const dialog = useDialog();
   const cachedClasses = getCached<{ classrooms: Classroom[]; activeQuizGames: ActiveQuizGame[] }>("/api/classrooms");
@@ -130,7 +132,7 @@ export default function ClassesPage() {
   }
 
   return (
-    <AdminShell title="Quản lý lớp học">
+    <>
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -149,7 +151,7 @@ export default function ClassesPage() {
         </div>
 
         {/* Active Quiz Games Quick Re-entry Banner */}
-        {activeQuizGames.length > 0 && (
+        {canClassroomGames && activeQuizGames.length > 0 && (
           <div className="space-y-2.5">
             {activeQuizGames.map((g) => (
               <div
@@ -234,7 +236,7 @@ export default function ClassesPage() {
                         <span className="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700">
                           {cl.grade || "Lớp học"} · {cl.academic_year}
                         </span>
-                        {cl.active_quiz_code && (
+                        {canClassroomGames && cl.active_quiz_code && (
                           <Link
                             href={`/admin/classes/${cl.id}/quiz-game/${cl.active_quiz_code}`}
                             onClick={(e) => e.stopPropagation()}
@@ -298,7 +300,7 @@ export default function ClassesPage() {
                       <BarChart3 className="w-3.5 h-3.5" />
                       <span>Thống kê</span>
                     </Link>
-                    {cl.student_count > 0 && (
+                    {canClassroomGames && cl.student_count > 0 && (
                       <Link
                         href={`/admin/classes/${cl.id}?picker=1`}
                         onClick={(e) => e.stopPropagation()}
@@ -453,6 +455,14 @@ export default function ClassesPage() {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+export default function ClassesPage() {
+  return (
+    <AdminShell title="Quản lý lớp học">
+      <ClassesContent />
     </AdminShell>
   );
 }

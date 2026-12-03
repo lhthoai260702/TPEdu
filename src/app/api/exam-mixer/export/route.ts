@@ -25,6 +25,12 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+    if (!user.permissions.exam_mixer) {
+      return NextResponse.json(
+        { error: "Tài khoản chưa được cấp quyền Trộn đề Word." },
+        { status: 403 }
+      );
+    }
 
     const formData = await request.formData();
     const file = formData.get("file");

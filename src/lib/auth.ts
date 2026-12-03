@@ -1,6 +1,10 @@
 import { cookies } from "next/headers";
 import crypto from "crypto";
 import { getDb } from "./db";
+import {
+  parseTeacherPermissions,
+  type TeacherPermissions,
+} from "./teacher-permissions";
 
 export const SESSION_COOKIE = "azota_lite_session";
 
@@ -9,6 +13,7 @@ export interface AuthUser {
   name: string;
   email: string;
   role: "admin" | "teacher" | "student";
+  permissions: TeacherPermissions;
 }
 
 const SESSION_CACHE_TTL_MS = 30_000;
@@ -25,8 +30,14 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   }
 
   const db = await getDb();
-  const row = await db.get<AuthUser>(
-    `SELECT u.id, u.name, u.email, u.role
+  const row = await db.get<{
+    id: number;
+    name: string;
+    email: string;
+    role: "admin" | "teacher" | "student";
+    permissions_json: string | null;
+  }>(
+    `SELECT u.id, u.name, u.email, u.role, u.permissions_json
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token = ? AND s.expires_at > datetime('now')`,
@@ -34,12 +45,19 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   );
 
   if (row) {
-    sessionCache.set(token, { user: row, cachedAt: Date.now() });
+    const authUser: AuthUser = {
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      permissions: parseTeacherPermissions(row.permissions_json, row.role),
+    };
+    sessionCache.set(token, { user: authUser, cachedAt: Date.now() });
     if (sessionCache.size > 200) {
       const oldestKey = sessionCache.keys().next().value;
       if (oldestKey) sessionCache.delete(oldestKey);
     }
-    return row;
+    return authUser;
   }
 
   sessionCache.delete(token);
@@ -91,13 +109,17 @@ export async function createSession(userId: number, request?: Request): Promise<
   return token;
 }
 
+export function clearUserSessionCache(userId: number): void {
+  for (const [k, v] of sessionCache.entries()) {
+    if (v.user.id === userId) sessionCache.delete(k);
+  }
+}
+
 export async function invalidateUserSessions(
   userId: number,
   exceptCurrent = false
 ): Promise<void> {
-  for (const [k, v] of sessionCache.entries()) {
-    if (v.user.id === userId) sessionCache.delete(k);
-  }
+  clearUserSessionCache(userId);
   const db = await getDb();
   if (exceptCurrent) {
     const cookieStore = await cookies();

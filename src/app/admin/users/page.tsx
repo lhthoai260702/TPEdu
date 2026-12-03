@@ -6,6 +6,14 @@ import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/utils";
 import { useDialog } from "@/components/DialogProvider";
 import {
+  ALL_TEACHER_PERMISSIONS,
+  EMPTY_TEACHER_PERMISSIONS,
+  TEACHER_PERMISSION_LIST,
+  countEnabledTeacherPermissions,
+  type TeacherPermissionKey,
+  type TeacherPermissions,
+} from "@/lib/teacher-permissions";
+import {
   ShieldCheck,
   UserPlus,
   Trash2,
@@ -20,6 +28,8 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
+  SlidersHorizontal,
+  Check,
 } from "lucide-react";
 
 interface UserRecord {
@@ -27,7 +37,119 @@ interface UserRecord {
   name: string;
   email: string;
   role: "admin" | "teacher" | "student";
+  permissions?: TeacherPermissions;
   created_at: string;
+}
+
+function togglePermissionWithDeps(
+  prev: TeacherPermissions,
+  key: TeacherPermissionKey
+): TeacherPermissions {
+  const nextVal = !prev[key];
+  const next: TeacherPermissions = { ...prev, [key]: nextVal };
+  if (key === "classroom_games" && nextVal) {
+    next.classes = true;
+  }
+  if (key === "classes" && !nextVal) {
+    next.classroom_games = false;
+  }
+  return next;
+}
+
+function PermissionGrid({
+  value,
+  onChange,
+  disabled = false,
+}: {
+  value: TeacherPermissions;
+  onChange: (next: TeacherPermissions) => void;
+  disabled?: boolean;
+}) {
+  const enabledCount = countEnabledTeacherPermissions(value);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
+            Cấp quyền chức năng cho giáo viên
+          </span>
+          <span
+            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+              enabledCount > 0
+                ? "bg-blue-50 text-blue-700"
+                : "bg-slate-100 text-slate-500"
+            }`}
+          >
+            Đã chọn {enabledCount}/{TEACHER_PERMISSION_LIST.length}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...ALL_TEACHER_PERMISSIONS })}
+            className="text-xs font-semibold text-blue-600 hover:text-blue-800 disabled:opacity-50 cursor-pointer"
+          >
+            Chọn tất cả
+          </button>
+          <span className="text-slate-300">|</span>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange({ ...EMPTY_TEACHER_PERMISSIONS })}
+            className="text-xs font-semibold text-slate-500 hover:text-slate-700 disabled:opacity-50 cursor-pointer"
+          >
+            Bỏ chọn tất cả
+          </button>
+        </div>
+      </div>
+
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+        {TEACHER_PERMISSION_LIST.map((item) => {
+          const checked = Boolean(value[item.key]);
+          return (
+            <button
+              key={item.key}
+              type="button"
+              disabled={disabled}
+              onClick={() => onChange(togglePermissionWithDeps(value, item.key))}
+              className={`text-left p-3 rounded-xl border transition cursor-pointer flex items-start gap-2.5 disabled:opacity-60 ${
+                checked
+                  ? "bg-blue-50/70 border-blue-400 shadow-xs"
+                  : "bg-slate-50/60 border-slate-200 hover:border-slate-300 hover:bg-white"
+              }`}
+            >
+              <span
+                className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
+                  checked
+                    ? "bg-blue-600 border-blue-600 text-white"
+                    : "bg-white border-slate-300"
+                }`}
+              >
+                {checked && <Check className="w-3 h-3 stroke-[3]" />}
+              </span>
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  {item.group}
+                </div>
+                <div
+                  className={`text-xs font-bold leading-snug mt-0.5 ${
+                    checked ? "text-blue-900" : "text-slate-800"
+                  }`}
+                >
+                  {item.label}
+                </div>
+                <p className="text-[11px] text-slate-500 leading-relaxed mt-1">
+                  {item.description}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export default function AdminUsersPage() {
@@ -41,6 +163,9 @@ export default function AdminUsersPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<"teacher" | "student">("teacher");
+  const [createPerms, setCreatePerms] = useState<TeacherPermissions>({
+    ...EMPTY_TEACHER_PERMISSIONS,
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -51,6 +176,15 @@ export default function AdminUsersPage() {
   const [showNewPw, setShowNewPw] = useState(false);
   const [savingPw, setSavingPw] = useState(false);
   const [pwError, setPwError] = useState("");
+
+  // Edit teacher permissions modal state
+  const [permTarget, setPermTarget] = useState<UserRecord | null>(null);
+  const [editingPerms, setEditingPerms] = useState<TeacherPermissions>({
+    ...EMPTY_TEACHER_PERMISSIONS,
+  });
+  const [savingPerms, setSavingPerms] = useState(false);
+  const [permError, setPermError] = useState("");
+
   const [toastMsg, setToastMsg] = useState("");
 
   const loadUsers = useCallback(async () => {
@@ -82,21 +216,30 @@ export default function AdminUsersPage() {
     setSuccess("");
     setSaving(true);
     try {
+      const payload: Record<string, unknown> = { name, email, password, role };
+      if (role === "teacher") {
+        payload.permissions = createPerms;
+      }
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, role }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Không thể tạo tài khoản.");
       } else {
+        const permCount =
+          role === "teacher" ? countEnabledTeacherPermissions(createPerms) : 0;
         setSuccess(
-          `Đã tạo tài khoản ${role === "teacher" ? "Giáo viên" : "Học sinh"} (${data.user.email}) thành công!`
+          role === "teacher"
+            ? `Đã tạo tài khoản Giáo viên (${data.user.email}) với ${permCount}/${TEACHER_PERMISSION_LIST.length} quyền chức năng!`
+            : `Đã tạo tài khoản Học sinh (${data.user.email}) thành công!`
         );
         setName("");
         setEmail("");
         setPassword("");
+        setCreatePerms({ ...EMPTY_TEACHER_PERMISSIONS });
         loadUsers();
       }
     } catch {
@@ -125,6 +268,45 @@ export default function AdminUsersPage() {
     setNewPassword("");
     setShowNewPw(false);
     setPwError("");
+  }
+
+  function openEditPermissions(u: UserRecord) {
+    setPermTarget(u);
+    setEditingPerms({
+      ...EMPTY_TEACHER_PERMISSIONS,
+      ...(u.permissions || {}),
+    });
+    setPermError("");
+  }
+
+  async function handleSavePermissions(e: React.FormEvent) {
+    e.preventDefault();
+    if (!permTarget) return;
+    setPermError("");
+    setSavingPerms(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: permTarget.id,
+          permissions: editingPerms,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPermError(data.error || "Không thể cập nhật quyền chức năng.");
+      } else {
+        setPermTarget(null);
+        setToastMsg(data.message || "Đã cập nhật quyền chức năng.");
+        setTimeout(() => setToastMsg(""), 4000);
+        loadUsers();
+      }
+    } catch {
+      setPermError("Lỗi kết nối máy chủ.");
+    } finally {
+      setSavingPerms(false);
+    }
   }
 
   async function handleResetPassword(e: React.FormEvent) {
@@ -271,51 +453,72 @@ export default function AdminUsersPage() {
             </div>
           )}
 
-          <form onSubmit={handleCreateUser} className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as "teacher" | "student")}
-              className="px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-semibold bg-slate-50 text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none"
-            >
-              <option value="teacher">Vai trò: Giáo viên</option>
-              <option value="student">Vai trò: Học sinh</option>
-            </select>
+          <form onSubmit={handleCreateUser} className="space-y-5">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <select
+                value={role}
+                onChange={(e) => {
+                  const nextRole = e.target.value as "teacher" | "student";
+                  setRole(nextRole);
+                  if (nextRole === "teacher") {
+                    setCreatePerms({ ...EMPTY_TEACHER_PERMISSIONS });
+                  }
+                }}
+                className="px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-semibold bg-slate-50 text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none"
+              >
+                <option value="teacher">Vai trò: Giáo viên</option>
+                <option value="student">Vai trò: Học sinh</option>
+              </select>
 
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Họ và tên *"
-              className="px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-            />
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Họ và tên *"
+                className="px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
 
-            <input
-              type="text"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Tên đăng nhập *"
-              className="px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-            />
+              <input
+                type="text"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Tên đăng nhập *"
+                className="px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
 
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Mật khẩu (≥ 6 ký tự) *"
-              className="px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-            />
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Mật khẩu (≥ 6 ký tự) *"
+                className="px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold rounded-xl py-2.5 px-4 shadow-sm transition cursor-pointer"
-            >
-              {saving ? "Đang tạo..." : "+ Tạo tài khoản"}
-            </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold rounded-xl py-2.5 px-4 shadow-sm transition cursor-pointer"
+              >
+                {saving ? "Đang tạo..." : "+ Tạo tài khoản"}
+              </button>
+            </div>
+
+            {role === "teacher" && (
+              <div className="pt-4 border-t border-slate-100">
+                <PermissionGrid
+                  value={createPerms}
+                  onChange={setCreatePerms}
+                  disabled={saving}
+                />
+                <p className="text-[11px] text-slate-400 mt-2">
+                  Mặc định tất cả chức năng đang tắt. Click chọn các chức năng bạn muốn cấp quyền cho giáo viên này.
+                </p>
+              </div>
+            )}
           </form>
         </div>
 
@@ -355,63 +558,171 @@ export default function AdminUsersPage() {
                   <th className="px-5 py-3">Họ và tên</th>
                   <th className="px-5 py-3">Tên đăng nhập</th>
                   <th className="px-5 py-3">Vai trò</th>
+                  <th className="px-5 py-3">Quyền chức năng</th>
                   <th className="px-5 py-3">Ngày tạo</th>
                   <th className="px-5 py-3 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3 text-slate-400 font-mono text-xs">#{u.id}</td>
-                    <td className="px-5 py-3 font-semibold text-slate-800">{u.name}</td>
-                    <td className="px-5 py-3 text-slate-600">{u.email}</td>
-                    <td className="px-5 py-3">
-                      {u.role === "admin" ? (
-                        <span className="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-purple-50 text-purple-700">
-                          Admin
-                        </span>
-                      ) : u.role === "teacher" ? (
-                        <span className="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-blue-50 text-blue-700">
-                          Giáo viên
-                        </span>
-                      ) : (
-                        <span className="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700">
-                          Học sinh
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-5 py-3 text-xs text-slate-500">
-                      {formatDateTime(u.created_at)}
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      {u.role !== "admin" ? (
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            onClick={() => openResetPassword(u)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
-                            title="Cập nhật mật khẩu"
-                          >
-                            <KeyRound className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteUser(u)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                            title="Xóa tài khoản"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-300">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {filtered.map((u) => {
+                  const enabledPerms =
+                    u.role === "teacher" && u.permissions
+                      ? TEACHER_PERMISSION_LIST.filter((p) => u.permissions?.[p.key])
+                      : [];
+
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/70">
+                      <td className="px-5 py-3 text-slate-400 font-mono text-xs">#{u.id}</td>
+                      <td className="px-5 py-3 font-semibold text-slate-800">{u.name}</td>
+                      <td className="px-5 py-3 text-slate-600">{u.email}</td>
+                      <td className="px-5 py-3">
+                        {u.role === "admin" ? (
+                          <span className="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-purple-50 text-purple-700">
+                            Admin
+                          </span>
+                        ) : u.role === "teacher" ? (
+                          <span className="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-blue-50 text-blue-700">
+                            Giáo viên
+                          </span>
+                        ) : (
+                          <span className="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700">
+                            Học sinh
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3">
+                        {u.role === "teacher" ? (
+                          enabledPerms.length > 0 ? (
+                            <div className="flex flex-wrap gap-1 max-w-xs">
+                              {enabledPerms.map((p) => (
+                                <span
+                                  key={p.key}
+                                  className="inline-block px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-50 text-indigo-700"
+                                >
+                                  {p.shortLabel}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="inline-block px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 text-amber-700">
+                              Chưa cấp quyền
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-xs text-slate-300">—</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3 text-xs text-slate-500">
+                        {formatDateTime(u.created_at)}
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        {u.role !== "admin" ? (
+                          <div className="inline-flex items-center gap-1">
+                            {u.role === "teacher" && (
+                              <button
+                                onClick={() => openEditPermissions(u)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                                title="Phân quyền chức năng"
+                              >
+                                <SlidersHorizontal className="w-4 h-4" />
+                              </button>
+                            )}
+                            <button
+                              onClick={() => openResetPassword(u)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
+                              title="Cập nhật mật khẩu"
+                            >
+                              <KeyRound className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteUser(u)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                              title="Xóa tài khoản"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-300">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </div>
       </main>
+
+      {/* Edit Teacher Permissions Modal */}
+      {permTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => !savingPerms && setPermTarget(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl p-6 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <SlidersHorizontal className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">
+                    Phân quyền chức năng giáo viên
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {permTarget.name} ({permTarget.email})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !savingPerms && setPermTarget(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePermissions} className="space-y-4">
+              <PermissionGrid
+                value={editingPerms}
+                onChange={setEditingPerms}
+                disabled={savingPerms}
+              />
+
+              {permError && (
+                <div className="flex items-center gap-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{permError}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={savingPerms}
+                  onClick={() => setPermTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-sm font-medium transition cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPerms}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition cursor-pointer"
+                >
+                  {savingPerms ? "Đang lưu..." : "Lưu phân quyền"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Reset Password Modal */}
       {pwTarget && (

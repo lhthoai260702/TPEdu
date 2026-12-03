@@ -10,6 +10,11 @@ export async function GET() {
 
   const db = await getDb();
 
+  const perms = user.permissions;
+  const canClasses = Boolean(perms?.classes);
+  const canExams = Boolean(perms?.exams);
+  const canAssignments = Boolean(perms?.assignments);
+
   const [
     classRow,
     studentRow,
@@ -19,45 +24,59 @@ export async function GET() {
     recentExams,
     recentAssignments,
   ] = await Promise.all([
-    db.get<{ c: number }>("SELECT COUNT(*) as c FROM classrooms WHERE teacher_id = ?", user.id),
-    db.get<{ c: number }>(
-      `SELECT COUNT(*) as c FROM students s
-       JOIN classrooms cl ON cl.id = s.classroom_id
-       WHERE cl.teacher_id = ?`,
-      user.id
-    ),
-    db.get<{ c: number }>("SELECT COUNT(*) as c FROM exams WHERE teacher_id = ?", user.id),
-    db.get<{ c: number }>("SELECT COUNT(*) as c FROM assignments WHERE teacher_id = ?", user.id),
-    db.get<{ c: number }>(
-      `SELECT COUNT(*) as c FROM assignment_submissions sub
-       JOIN assignments a ON a.id = sub.assignment_id
-       WHERE a.teacher_id = ? AND sub.status = 'submitted'`,
-      user.id
-    ),
-    db.all(
-      `SELECT e.id, e.title, e.share_code, e.duration_minutes, e.created_at,
-              cl.name as classroom_name,
-              (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count,
-              (SELECT COUNT(*) FROM exam_submissions s WHERE s.exam_id = e.id) as submission_count
-       FROM exams e
-       LEFT JOIN classrooms cl ON cl.id = e.classroom_id
-       WHERE e.teacher_id = ?
-       ORDER BY e.id DESC
-       LIMIT 4`,
-      user.id
-    ),
-    db.all(
-      `SELECT a.id, a.title, a.share_code, a.due_date, a.created_at,
-              cl.name as classroom_name,
-              (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id) as submission_count,
-              (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') as graded_count
-       FROM assignments a
-       LEFT JOIN classrooms cl ON cl.id = a.classroom_id
-       WHERE a.teacher_id = ?
-       ORDER BY a.id DESC
-       LIMIT 4`,
-      user.id
-    ),
+    canClasses
+      ? db.get<{ c: number }>("SELECT COUNT(*) as c FROM classrooms WHERE teacher_id = ?", user.id)
+      : Promise.resolve({ c: 0 }),
+    canClasses
+      ? db.get<{ c: number }>(
+          `SELECT COUNT(*) as c FROM students s
+           JOIN classrooms cl ON cl.id = s.classroom_id
+           WHERE cl.teacher_id = ?`,
+          user.id
+        )
+      : Promise.resolve({ c: 0 }),
+    canExams
+      ? db.get<{ c: number }>("SELECT COUNT(*) as c FROM exams WHERE teacher_id = ?", user.id)
+      : Promise.resolve({ c: 0 }),
+    canAssignments
+      ? db.get<{ c: number }>("SELECT COUNT(*) as c FROM assignments WHERE teacher_id = ?", user.id)
+      : Promise.resolve({ c: 0 }),
+    canAssignments
+      ? db.get<{ c: number }>(
+          `SELECT COUNT(*) as c FROM assignment_submissions sub
+           JOIN assignments a ON a.id = sub.assignment_id
+           WHERE a.teacher_id = ? AND sub.status = 'submitted'`,
+          user.id
+        )
+      : Promise.resolve({ c: 0 }),
+    canExams
+      ? db.all(
+          `SELECT e.id, e.title, e.share_code, e.duration_minutes, e.created_at,
+                  cl.name as classroom_name,
+                  (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count,
+                  (SELECT COUNT(*) FROM exam_submissions s WHERE s.exam_id = e.id) as submission_count
+           FROM exams e
+           LEFT JOIN classrooms cl ON cl.id = e.classroom_id
+           WHERE e.teacher_id = ?
+           ORDER BY e.id DESC
+           LIMIT 4`,
+          user.id
+        )
+      : Promise.resolve([]),
+    canAssignments
+      ? db.all(
+          `SELECT a.id, a.title, a.share_code, a.due_date, a.created_at,
+                  cl.name as classroom_name,
+                  (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id) as submission_count,
+                  (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') as graded_count
+           FROM assignments a
+           LEFT JOIN classrooms cl ON cl.id = a.classroom_id
+           WHERE a.teacher_id = ?
+           ORDER BY a.id DESC
+           LIMIT 4`,
+          user.id
+        )
+      : Promise.resolve([]),
   ]);
 
   return NextResponse.json({

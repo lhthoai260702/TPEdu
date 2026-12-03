@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 export interface RunResult {
   changes: number;
@@ -110,6 +110,7 @@ async function initSchema(db: DbClient) {
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL CHECK(role IN ('admin', 'teacher', 'student')),
+      permissions_json TEXT DEFAULT NULL,
       created_at TEXT DEFAULT (datetime('now', 'localtime'))
     );
 
@@ -369,6 +370,12 @@ async function initSchema(db: DbClient) {
       PRAGMA legacy_alter_table = OFF;
       PRAGMA foreign_keys = ON;
     `);
+  }
+
+  // Safe migration: add permissions_json column to users for teacher feature permissions
+  const userCols = await db.all<{ name: string }>("PRAGMA table_info(users)");
+  if (!userCols.some((c) => c.name === "permissions_json")) {
+    await db.exec("ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT NULL");
   }
 }
 

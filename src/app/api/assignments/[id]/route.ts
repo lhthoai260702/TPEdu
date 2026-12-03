@@ -10,6 +10,12 @@ export async function GET(
   if (!user || user.role !== "teacher") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!user.permissions.assignments) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền Bài tập về nhà." },
+      { status: 403 }
+    );
+  }
 
   const { id } = await context.params;
   const assignId = Number(id);
@@ -43,6 +49,12 @@ export async function DELETE(
   const user = await getCurrentUser();
   if (!user || user.role !== "teacher") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!user.permissions.assignments) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền Bài tập về nhà." },
+      { status: 403 }
+    );
   }
 
   const { id } = await context.params;

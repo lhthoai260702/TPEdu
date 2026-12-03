@@ -22,6 +22,12 @@ export async function GET(
   if (!user || (user.role !== "teacher" && user.role !== "admin")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (user.role === "teacher" && !user.permissions.classroom_games) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền Đấu trường Quiz Game." },
+      { status: 403 }
+    );
+  }
 
   const { code } = await context.params;
   const db = await getDb();

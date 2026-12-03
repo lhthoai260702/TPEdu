@@ -14,6 +14,12 @@ export async function PATCH(
   if (!user || user.role !== "teacher") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!user.permissions.exams) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền Đề thi Trắc nghiệm Online." },
+      { status: 403 }
+    );
+  }
 
   const { id } = await context.params;
   const examId = Number(id);
