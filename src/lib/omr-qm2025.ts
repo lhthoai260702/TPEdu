@@ -70,6 +70,230 @@ export const P3_V = [
 export const P3_ROW_SYMBOLS = ["-", ",", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 export const MAIN_R_U = 0.00878;
 
+export type OmrTemplateId = "qm_2025" | "form40_tn" | "sheet_12_2_8" | "sheet_ngang_2025";
+
+export interface OmrPart1Block {
+  u: readonly [number, number, number, number];
+  v: readonly number[];
+}
+
+export interface OmrPart2Question {
+  u: readonly [number, number];
+  v: readonly [number, number, number, number];
+}
+
+export interface OmrTemplateSpec {
+  id: OmrTemplateId;
+  name: string;
+  shortLabel: string;
+  description: string;
+  pdfUrl: string;
+  pdfFileName: string;
+  blankPngUrl: string;
+  warpW: number;
+  warpH: number;
+  pad: number;
+  cornerSearchMode: "full" | "top_half";
+  sbdU: readonly number[];
+  mdU: readonly number[];
+  sbdMdV: readonly number[];
+  sbdMdRU: number;
+  mainRU: number;
+  part1Blocks: readonly OmrPart1Block[];
+  part1Max: number;
+  part2Questions: readonly OmrPart2Question[];
+  part2Max: number;
+  part3QuestionsU: readonly (readonly [number, number, number, number])[];
+  part3V: readonly number[];
+  part3Max: number;
+}
+
+const FORM40_TOP_V = [
+  0.2942, 0.3263, 0.3584, 0.3905, 0.4226, 0.4547, 0.4868, 0.5189, 0.551, 0.5831,
+] as const;
+const FORM40_BOT_V = [
+  0.64965, 0.67918, 0.71174, 0.741, 0.77499, 0.80898, 0.83957, 0.87009, 0.90531, 0.93433,
+] as const;
+
+const S12_P2_V = [0.18121, 0.20932, 0.23669, 0.26405] as const;
+
+const SNGANG_P1_V = [
+  0.08444, 0.11111, 0.1376, 0.16296, 0.18963, 0.21778, 0.24416, 0.27055, 0.29593, 0.32287,
+  0.34963, 0.37593, 0.4013, 0.42815, 0.4563,
+] as const;
+const SNGANG_P2_TOP_V = [0.18148, 0.20889, 0.23667, 0.26407] as const;
+const SNGANG_P2_BOT_V = [0.37148, 0.39889, 0.42704, 0.45481] as const;
+
+export const OMR_TEMPLATES_MAP: Record<OmrTemplateId, OmrTemplateSpec> = {
+  qm_2025: {
+    id: "qm_2025",
+    name: "Phiếu QM 2025 chuẩn A4",
+    shortLabel: "QM 2025 (40 TN · 8 Đ/S · 6 TLN)",
+    description: "40 câu Trắc nghiệm · 8 câu Đúng/Sai · 6 câu Trả lời ngắn",
+    pdfUrl: "/templates/QM_2025_A4_Ky-kiem-tra.pdf",
+    pdfFileName: "1_Phieu_QM_2025_40TN_8DS_6TLN.pdf",
+    blankPngUrl: "/templates/QM_2025_A4_blank.png",
+    warpW: QM_WARP_W,
+    warpH: QM_WARP_H,
+    pad: QM_WARP_PAD,
+    cornerSearchMode: "full",
+    sbdU: SBD_U,
+    mdU: MD_U,
+    sbdMdV: SBD_MD_V,
+    sbdMdRU: SBD_MD_R_U,
+    mainRU: MAIN_R_U,
+    part1Blocks: P1_BLOCKS_U.map((u) => ({ u, v: P1_V })),
+    part1Max: 40,
+    part2Questions: P2_QUESTIONS_U.map((u) => ({ u, v: P2_V })),
+    part2Max: 8,
+    part3QuestionsU: P3_QUESTIONS_U,
+    part3V: P3_V,
+    part3Max: 6,
+  },
+  form40_tn: {
+    id: "form40_tn",
+    name: "Phiếu 40 câu trắc nghiệm (6 SBD)",
+    shortLabel: "Phiếu 40 câu TN (6 SBD)",
+    description: "40 câu Trắc nghiệm 4 lựa chọn A/B/C/D · 6 ô SBD · 3 ô Mã đề",
+    pdfUrl: "/templates/Phieu_40_cau_TN_6SBD.pdf",
+    pdfFileName: "2_Phieu_40_cau_TN_6SBD.pdf",
+    blankPngUrl: "/templates/Phieu_40_cau_TN_6SBD_blank.png",
+    warpW: 1000,
+    warpH: 1478,
+    pad: 45,
+    cornerSearchMode: "full",
+    sbdU: [0.13323, 0.17353, 0.21497, 0.25808, 0.29394, 0.33844],
+    mdU: [0.42116, 0.46632, 0.50426],
+    sbdMdV: FORM40_TOP_V,
+    sbdMdRU: 0.0135,
+    mainRU: 0.0135,
+    part1Blocks: [
+      { u: [0.67206, 0.7116, 0.75382, 0.79119], v: FORM40_TOP_V }, // Q1-10
+      { u: [0.17365, 0.21457, 0.25485, 0.29546], v: FORM40_BOT_V }, // Q11-20
+      { u: [0.42295, 0.4631, 0.50395, 0.54406], v: FORM40_BOT_V }, // Q21-30
+      { u: [0.66856, 0.71287, 0.75352, 0.7941], v: FORM40_BOT_V }, // Q31-40
+    ],
+    part1Max: 40,
+    part2Questions: [],
+    part2Max: 0,
+    part3QuestionsU: [],
+    part3V: [],
+    part3Max: 0,
+  },
+  sheet_12_2_8: {
+    id: "sheet_12_2_8",
+    name: "Phiếu 12-2-8 có Tự luận (2 mặt)",
+    shortLabel: "12 TN · 2 Đ/S · 8 TLN + Tự luận",
+    description: "12 câu TN · 2 câu Đúng/Sai · 8 câu Trả lời ngắn · Có phần Tự luận",
+    pdfUrl: "/templates/Phieu_12TN_2DS_8TLN_Tu_luan_2mat.pdf",
+    pdfFileName: "3_Phieu_12TN_2DS_8TLN_Tu_luan_2mat.pdf",
+    blankPngUrl: "/templates/Phieu_12TN_2DS_8TLN_blank.png",
+    warpW: 1000,
+    warpH: 677,
+    pad: 45,
+    cornerSearchMode: "top_half",
+    sbdU: [0.75952, 0.78006, 0.7996, 0.81979, 0.84018, 0.86072],
+    mdU: [0.91082, 0.93111, 0.9514],
+    sbdMdV: [
+      0.07262, 0.11551, 0.15828, 0.20131, 0.24448, 0.28785, 0.33015, 0.37365, 0.41655, 0.45945,
+    ],
+    sbdMdRU: 0.0079,
+    mainRU: 0.0079,
+    part1Blocks: [
+      {
+        u: [0.06212, 0.09719, 0.13226, 0.16633],
+        v: [
+          0.08506, 0.11095, 0.13757, 0.1642, 0.18954, 0.21746, 0.24408, 0.27034, 0.29605, 0.32249,
+          0.34911, 0.37574,
+        ],
+      },
+    ],
+    part1Max: 12,
+    part2Questions: [
+      { u: [0.41232, 0.4484], v: S12_P2_V },
+      { u: [0.48547, 0.52154], v: S12_P2_V },
+    ],
+    part2Max: 2,
+    part3QuestionsU: [
+      [0.11473, 0.13828, 0.16232, 0.18537],
+      [0.22445, 0.24749, 0.27145, 0.29459],
+      [0.33367, 0.35671, 0.38071, 0.40386],
+      [0.44289, 0.46693, 0.49093, 0.51403],
+      [0.55288, 0.57615, 0.5997, 0.62375],
+      [0.66182, 0.68537, 0.70919, 0.73246],
+      [0.77154, 0.79459, 0.81859, 0.84168],
+      [0.88076, 0.90381, 0.92786, 0.9514],
+    ],
+    part3V: [
+      0.62796, 0.65385, 0.68269, 0.70858, 0.73595, 0.76331, 0.7892, 0.81509, 0.8432, 0.86834,
+      0.89571, 0.92308,
+    ],
+    part3Max: 8,
+  },
+  sheet_ngang_2025: {
+    id: "sheet_ngang_2025",
+    name: "Phiếu ngang 2025 có Tự luận",
+    shortLabel: "Ngang 2025 (30 TN · 8 Đ/S · 8 TLN)",
+    description: "30 câu TN · 8 câu Đúng/Sai · 8 câu Trả lời ngắn · Có phần Tự luận",
+    pdfUrl: "/templates/Phieu_ngang_2025_30TN_8DS_8TLN_Tu_luan.pdf",
+    pdfFileName: "4_Phieu_ngang_2025_30TN_8DS_8TLN_Tu_luan.pdf",
+    blankPngUrl: "/templates/Phieu_ngang_2025_30TN_8DS_8TLN_blank.png",
+    warpW: 1000,
+    warpH: 676,
+    pad: 45,
+    cornerSearchMode: "top_half",
+    sbdU: [0.7605, 0.7806, 0.8007, 0.8208, 0.8409, 0.86129],
+    mdU: [0.91137, 0.9314, 0.9506],
+    sbdMdV: [
+      0.07289, 0.11545, 0.15778, 0.20021, 0.24425, 0.28771, 0.33111, 0.37407, 0.41648, 0.45975,
+    ],
+    sbdMdRU: 0.0077,
+    mainRU: 0.0077,
+    part1Blocks: [
+      { u: [0.06259, 0.09671, 0.13177, 0.16675], v: SNGANG_P1_V }, // Q1-15
+      { u: [0.23598, 0.27098, 0.30543, 0.34034], v: SNGANG_P1_V }, // Q16-30
+    ],
+    part1Max: 30,
+    part2Questions: [
+      { u: [0.41212, 0.44867], v: SNGANG_P2_TOP_V },
+      { u: [0.48473, 0.52178], v: SNGANG_P2_TOP_V },
+      { u: [0.59389, 0.63045], v: SNGANG_P2_TOP_V },
+      { u: [0.668, 0.70456], v: SNGANG_P2_TOP_V },
+      { u: [0.41212, 0.44867], v: SNGANG_P2_BOT_V },
+      { u: [0.48473, 0.52178], v: SNGANG_P2_BOT_V },
+      { u: [0.59389, 0.63045], v: SNGANG_P2_BOT_V },
+      { u: [0.668, 0.70456], v: SNGANG_P2_BOT_V },
+    ],
+    part2Max: 8,
+    part3QuestionsU: [
+      [0.11467, 0.13771, 0.16174, 0.18578],
+      [0.22384, 0.24787, 0.27091, 0.29494],
+      [0.333, 0.35704, 0.38007, 0.40411],
+      [0.44216, 0.4672, 0.49069, 0.51427],
+      [0.55319, 0.57636, 0.5994, 0.62344],
+      [0.66149, 0.68553, 0.70901, 0.7326],
+      [0.77166, 0.79469, 0.81868, 0.84176],
+      [0.88082, 0.90386, 0.92784, 0.95143],
+    ],
+    part3V: [
+      0.62815, 0.65481, 0.68296, 0.70889, 0.7363, 0.76444, 0.78963, 0.81556, 0.84296, 0.86963,
+      0.8963, 0.9237,
+    ],
+    part3Max: 8,
+  },
+};
+
+export const OMR_TEMPLATES: OmrTemplateSpec[] = [
+  OMR_TEMPLATES_MAP.qm_2025,
+  OMR_TEMPLATES_MAP.form40_tn,
+  OMR_TEMPLATES_MAP.sheet_12_2_8,
+  OMR_TEMPLATES_MAP.sheet_ngang_2025,
+];
+
+export function getOmrTemplate(id: OmrTemplateId = "qm_2025"): OmrTemplateSpec {
+  return OMR_TEMPLATES_MAP[id] || OMR_TEMPLATES_MAP.qm_2025;
+}
+
 export interface Point2D {
   x: number;
   y: number;
@@ -132,6 +356,7 @@ export interface OmrScoreBreakdown {
 export interface GradedSheetResult {
   id: string;
   fileName: string;
+  templateId: OmrTemplateId;
   cornersFound: boolean;
   detected: OmrDetectedAnswers;
   score: OmrScoreBreakdown;
@@ -172,7 +397,7 @@ export function parseQm2025AnswerKeyExcel(arrayBuffer: ArrayBuffer): ParsedAnswe
 
   const p1Cols = Math.min(40, Math.max(0, p2Start - 1));
   const p2QuestionsMax = Math.min(8, Math.floor(Math.max(0, p3Start - p2Start) / 4));
-  const p3Cols = Math.min(6, Math.max(0, header.length - p3Start));
+  const p3Cols = Math.min(8, Math.max(0, header.length - p3Start));
 
   const entries: Record<string, AnswerKeyEntry> = {};
   const examCodes: string[] = [];
@@ -215,7 +440,7 @@ export function parseQm2025AnswerKeyExcel(arrayBuffer: ArrayBuffer): ParsedAnswe
     }
 
     const part3: string[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       const raw = i < p3Cols ? String(row[p3Start + i] ?? "").trim() : "";
       part3.push(raw);
       if (raw && i + 1 > maxP3Used) maxP3Used = i + 1;
@@ -418,20 +643,39 @@ function findSquareBlobsInRegion(
 
 /**
  * Detect the 4 big outer corner black alignment squares [TL, TR, BL, BR].
+ * For "top_half" sheets (where the OMR area sits in the upper half of an A4 page above
+ * the written essay section), automatically searches y≈0.32..0.66 when given a full A4
+ * portrait photo, or the bottom edge if the photo was cropped to the OMR box only.
  */
 export function detectCornerMarkers(
   gray: Uint8Array,
   w: number,
-  h: number
+  h: number,
+  cornerSearchMode: "full" | "top_half" = "full"
 ): [Point2D, Point2D, Point2D, Point2D] | null {
   const bin = adaptiveBinarizeDark(gray, w, h);
 
-  const regions: Array<[number, number, number, number, Point2D]> = [
-    [0, 0, Math.floor(w * 0.32), Math.floor(h * 0.28), { x: 0, y: 0 }], // TL
-    [Math.floor(w * 0.68), 0, w, Math.floor(h * 0.28), { x: w, y: 0 }], // TR
-    [0, Math.floor(h * 0.72), Math.floor(w * 0.32), h, { x: 0, y: h }], // BL
-    [Math.floor(w * 0.68), Math.floor(h * 0.72), w, h, { x: w, y: h }], // BR
-  ];
+  const isFullPageTopHalf = cornerSearchMode === "top_half" && h / Math.max(1, w) > 1.05;
+
+  const regions: Array<[number, number, number, number, Point2D]> = isFullPageTopHalf
+    ? [
+        [0, 0, Math.floor(w * 0.32), Math.floor(h * 0.24), { x: 0, y: 0 }], // TL
+        [Math.floor(w * 0.68), 0, w, Math.floor(h * 0.24), { x: w, y: 0 }], // TR
+        [0, Math.floor(h * 0.34), Math.floor(w * 0.32), Math.floor(h * 0.64), { x: 0, y: h * 0.48 }], // BL
+        [
+          Math.floor(w * 0.68),
+          Math.floor(h * 0.34),
+          w,
+          Math.floor(h * 0.64),
+          { x: w, y: h * 0.48 },
+        ], // BR
+      ]
+    : [
+        [0, 0, Math.floor(w * 0.32), Math.floor(h * 0.28), { x: 0, y: 0 }], // TL
+        [Math.floor(w * 0.68), 0, w, Math.floor(h * 0.28), { x: w, y: 0 }], // TR
+        [0, Math.floor(h * 0.72), Math.floor(w * 0.32), h, { x: 0, y: h }], // BL
+        [Math.floor(w * 0.68), Math.floor(h * 0.72), w, h, { x: w, y: h }], // BR
+      ];
 
   const cornerCandidates = regions.map(([x0, y0, x1, y1, idealCorner]) => {
     const blobs = findSquareBlobsInRegion(bin, w, h, x0, y0, x1, y1);
@@ -515,21 +759,25 @@ export function warpRgbaImage(
   srcData: Uint8ClampedArray,
   srcW: number,
   srcH: number,
-  corners: [Point2D, Point2D, Point2D, Point2D]
+  corners: [Point2D, Point2D, Point2D, Point2D],
+  templateId: OmrTemplateId = "qm_2025"
 ): Uint8ClampedArray {
+  const tpl = getOmrTemplate(templateId);
+  const canvasW = tpl.warpW + tpl.pad * 2;
+  const canvasH = tpl.warpH + tpl.pad * 2;
   const dstCorners: [Point2D, Point2D, Point2D, Point2D] = [
-    { x: QM_WARP_PAD, y: QM_WARP_PAD },
-    { x: QM_WARP_PAD + QM_WARP_W, y: QM_WARP_PAD },
-    { x: QM_WARP_PAD, y: QM_WARP_PAD + QM_WARP_H },
-    { x: QM_WARP_PAD + QM_WARP_W, y: QM_WARP_PAD + QM_WARP_H },
+    { x: tpl.pad, y: tpl.pad },
+    { x: tpl.pad + tpl.warpW, y: tpl.pad },
+    { x: tpl.pad, y: tpl.pad + tpl.warpH },
+    { x: tpl.pad + tpl.warpW, y: tpl.pad + tpl.warpH },
   ];
 
   const H = computeHomography(dstCorners, corners);
-  const out = new Uint8ClampedArray(QM_CANVAS_W * QM_CANVAS_H * 4);
+  const out = new Uint8ClampedArray(canvasW * canvasH * 4);
 
-  for (let y = 0; y < QM_CANVAS_H; y++) {
-    const rowBase = y * QM_CANVAS_W;
-    for (let x = 0; x < QM_CANVAS_W; x++) {
+  for (let y = 0; y < canvasH; y++) {
+    const rowBase = y * canvasW;
+    for (let x = 0; x < canvasW; x++) {
       const denom = H[6] * x + H[7] * y + H[8];
       const sx = (H[0] * x + H[1] * y + H[2]) / denom;
       const sy = (H[3] * x + H[4] * y + H[5]) / denom;
@@ -581,10 +829,14 @@ export function warpRgbaImage(
 // 3. Bubble Fill Measurement & Classification on Warped Sheet
 // ============================================================================
 
-export function uvToCanvas(u: number, v: number): Point2D {
+export function uvToCanvas(
+  u: number,
+  v: number,
+  tpl: OmrTemplateSpec = OMR_TEMPLATES_MAP.qm_2025
+): Point2D {
   return {
-    x: QM_WARP_PAD + u * QM_WARP_W,
-    y: QM_WARP_PAD + v * QM_WARP_H,
+    x: tpl.pad + u * tpl.warpW,
+    y: tpl.pad + v * tpl.warpH,
   };
 }
 
@@ -597,10 +849,13 @@ export function measureBubbleFill(
   warpedGray: Uint8Array,
   u: number,
   v: number,
-  radiusU: number
+  radiusU: number,
+  tpl: OmrTemplateSpec = OMR_TEMPLATES_MAP.qm_2025
 ): number {
-  const { x: cx, y: cy } = uvToCanvas(u, v);
-  const rPx = radiusU * QM_WARP_W;
+  const canvasW = tpl.warpW + tpl.pad * 2;
+  const canvasH = tpl.warpH + tpl.pad * 2;
+  const { x: cx, y: cy } = uvToCanvas(u, v, tpl);
+  const rPx = radiusU * tpl.warpW;
   const innerR = rPx * 0.72;
   const innerR2 = innerR * innerR;
   const bgMinR2 = (rPx * 1.25) ** 2;
@@ -608,9 +863,9 @@ export function measureBubbleFill(
 
   const boxR = Math.ceil(rPx * 1.7);
   const xMin = Math.max(0, Math.floor(cx - boxR));
-  const xMax = Math.min(QM_CANVAS_W - 1, Math.ceil(cx + boxR));
+  const xMax = Math.min(canvasW - 1, Math.ceil(cx + boxR));
   const yMin = Math.max(0, Math.floor(cy - boxR));
-  const yMax = Math.min(QM_CANVAS_H - 1, Math.ceil(cy + boxR));
+  const yMax = Math.min(canvasH - 1, Math.ceil(cy + boxR));
 
   const bgSamples: number[] = [];
   const innerSamples: number[] = [];
@@ -618,7 +873,7 @@ export function measureBubbleFill(
   for (let y = yMin; y <= yMax; y++) {
     const dy = y - cy;
     const dy2 = dy * dy;
-    const rowOff = y * QM_CANVAS_W;
+    const rowOff = y * canvasW;
     for (let x = xMin; x <= xMax; x++) {
       const dx = x - cx;
       const d2 = dx * dx + dy2;
@@ -686,15 +941,19 @@ function pickBubbleInGroup(scores: number[], threshold: number): PickResult {
 export function readOmrBubblesFromWarpedGray(
   warpedGray: Uint8Array,
   threshold = DEFAULT_SCORING_CONFIG.fillThreshold,
-  activeCounts?: { part1Count: number; part2Count: number; part3Count: number }
+  activeCounts?: { part1Count: number; part2Count: number; part3Count: number },
+  templateId: OmrTemplateId = "qm_2025"
 ): OmrDetectedAnswers {
+  const tpl = getOmrTemplate(templateId);
   const warnings: string[] = [];
 
   // 1. Số báo danh (6 digits)
   let sbd = "";
   let sbdMissing = false;
-  for (let col = 0; col < SBD_U.length; col++) {
-    const scores = SBD_MD_V.map((v) => measureBubbleFill(warpedGray, SBD_U[col], v, SBD_MD_R_U));
+  for (let col = 0; col < tpl.sbdU.length; col++) {
+    const scores = tpl.sbdMdV.map((v) =>
+      measureBubbleFill(warpedGray, tpl.sbdU[col], v, tpl.sbdMdRU, tpl)
+    );
     const pick = pickBubbleInGroup(scores, threshold);
     if (pick.index >= 0) {
       sbd += String(pick.index);
@@ -710,8 +969,10 @@ export function readOmrBubblesFromWarpedGray(
   // 2. Mã đề (3 digits)
   let examCode = "";
   let mdMissing = false;
-  for (let col = 0; col < MD_U.length; col++) {
-    const scores = SBD_MD_V.map((v) => measureBubbleFill(warpedGray, MD_U[col], v, SBD_MD_R_U));
+  for (let col = 0; col < tpl.mdU.length; col++) {
+    const scores = tpl.sbdMdV.map((v) =>
+      measureBubbleFill(warpedGray, tpl.mdU[col], v, tpl.sbdMdRU, tpl)
+    );
     const pick = pickBubbleInGroup(scores, threshold);
     if (pick.index >= 0) {
       examCode += String(pick.index);
@@ -724,37 +985,40 @@ export function readOmrBubblesFromWarpedGray(
     warnings.push(`Mã đề chưa rõ (${examCode}).`);
   }
 
-  // 3. Phần I (40 questions x A,B,C,D)
+  // 3. Phần I (up to 40 questions x A,B,C,D)
   const letters = ["A", "B", "C", "D"];
   const part1: string[] = [];
-  const p1Limit = activeCounts?.part1Count ?? 40;
-  for (let block = 0; block < 4; block++) {
-    for (let row = 0; row < 10; row++) {
-      const qNum = block * 10 + row + 1;
-      const scores = P1_BLOCKS_U[block].map((u) =>
-        measureBubbleFill(warpedGray, u, P1_V[row], MAIN_R_U)
+  const p1Limit = Math.min(tpl.part1Max, activeCounts?.part1Count ?? tpl.part1Max);
+  let qCounter = 0;
+  for (const block of tpl.part1Blocks) {
+    for (let row = 0; row < block.v.length; row++) {
+      qCounter++;
+      const scores = block.u.map((u) =>
+        measureBubbleFill(warpedGray, u, block.v[row], tpl.mainRU, tpl)
       );
       const pick = pickBubbleInGroup(scores, threshold);
       if (pick.index >= 0) {
         part1.push(letters[pick.index]);
       } else if (pick.index === -2) {
         part1.push("?");
-        if (qNum <= p1Limit) warnings.push(`Phần I - Câu ${qNum}: tô nhiều hơn 1 phương án.`);
+        if (qCounter <= p1Limit) warnings.push(`Phần I - Câu ${qCounter}: tô nhiều hơn 1 phương án.`);
       } else {
         part1.push("");
       }
     }
   }
+  while (part1.length < 40) part1.push("");
 
-  // 4. Phần II (8 questions x 4 sub-items x Đúng/Sai)
+  // 4. Phần II (0..8 questions x 4 sub-items x Đúng/Sai)
   const part2: Array<Array<"D" | "S" | "" | "?">> = [];
-  const p2Limit = activeCounts?.part2Count ?? 8;
+  const p2Limit = Math.min(tpl.part2Max, activeCounts?.part2Count ?? tpl.part2Max);
   const subLabels = ["a", "b", "c", "d"];
-  for (let q = 0; q < 8; q++) {
+  for (let q = 0; q < tpl.part2Questions.length; q++) {
+    const qSpec = tpl.part2Questions[q];
     const tuple: Array<"D" | "S" | "" | "?"> = [];
     for (let sub = 0; sub < 4; sub++) {
-      const dScore = measureBubbleFill(warpedGray, P2_QUESTIONS_U[q][0], P2_V[sub], MAIN_R_U);
-      const sScore = measureBubbleFill(warpedGray, P2_QUESTIONS_U[q][1], P2_V[sub], MAIN_R_U);
+      const dScore = measureBubbleFill(warpedGray, qSpec.u[0], qSpec.v[sub], tpl.mainRU, tpl);
+      const sScore = measureBubbleFill(warpedGray, qSpec.u[1], qSpec.v[sub], tpl.mainRU, tpl);
       const pick = pickBubbleInGroup([dScore, sScore], threshold);
       if (pick.index === 0) tuple.push("D");
       else if (pick.index === 1) tuple.push("S");
@@ -769,25 +1033,22 @@ export function readOmrBubblesFromWarpedGray(
     }
     part2.push(tuple);
   }
+  while (part2.length < 8) part2.push(["", "", "", ""]);
 
-  // 5. Phần III (6 questions x 4 columns)
+  // 5. Phần III (0..8 questions x 4 columns)
   const part3: string[] = [];
-  const p3Limit = activeCounts?.part3Count ?? 6;
-  for (let q = 0; q < 6; q++) {
+  const p3Limit = Math.min(tpl.part3Max, activeCounts?.part3Count ?? tpl.part3Max);
+  for (let q = 0; q < tpl.part3QuestionsU.length; q++) {
     let ans = "";
     let hasDouble = false;
     for (let col = 0; col < 4; col++) {
-      // Which rows actually have bubbles in this column?
-      // Row 0 ('-'): only col 0
-      // Row 1 (','): only col 1, 2
-      // Rows 2..11 ('0'..'9'): all 4 cols
       const validRowIndices: number[] = [];
       if (col === 0) validRowIndices.push(0);
       if (col === 1 || col === 2) validRowIndices.push(1);
-      for (let r = 2; r < 12; r++) validRowIndices.push(r);
+      for (let r = 2; r < tpl.part3V.length; r++) validRowIndices.push(r);
 
       const scores = validRowIndices.map((rIdx) =>
-        measureBubbleFill(warpedGray, P3_QUESTIONS_U[q][col], P3_V[rIdx], MAIN_R_U)
+        measureBubbleFill(warpedGray, tpl.part3QuestionsU[q][col], tpl.part3V[rIdx], tpl.mainRU, tpl)
       );
       const pick = pickBubbleInGroup(scores, threshold);
       if (pick.index >= 0) {
@@ -801,6 +1062,7 @@ export function readOmrBubblesFromWarpedGray(
     }
     part3.push(ans);
   }
+  while (part3.length < 8) part3.push("");
 
   return {
     sbd,
@@ -893,7 +1155,8 @@ export function scoreOmrAnswers(
 
   let part3Correct = 0;
   let part3Total = 0;
-  for (let q = 0; q < 6; q++) {
+  const p3Len = Math.max(6, key.part3.length, detected.part3.length);
+  for (let q = 0; q < p3Len; q++) {
     const expected = key.part3[q];
     if (!expected) continue;
     part3Total++;
@@ -933,8 +1196,10 @@ function roundScore(n: number): number {
 export function drawOverlayOnCanvas(
   ctx: CanvasRenderingContext2D,
   detected: OmrDetectedAnswers,
-  keyBook: ParsedAnswerKeyBook
+  keyBook: ParsedAnswerKeyBook,
+  templateId: OmrTemplateId = "qm_2025"
 ): void {
+  const tpl = getOmrTemplate(templateId);
   const key = keyBook.entries[detected.examCode] || null;
   const letters = ["A", "B", "C", "D"];
 
@@ -946,8 +1211,8 @@ export function drawOverlayOnCanvas(
     fillStyle?: string,
     dashed = false
   ) => {
-    const { x, y } = uvToCanvas(u, v);
-    const r = rU * QM_WARP_W * 1.15;
+    const { x, y } = uvToCanvas(u, v, tpl);
+    const r = rU * tpl.warpW * 1.15;
     ctx.save();
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -955,7 +1220,7 @@ export function drawOverlayOnCanvas(
       ctx.fillStyle = fillStyle;
       ctx.fill();
     }
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.4;
     ctx.strokeStyle = strokeStyle;
     if (dashed) ctx.setLineDash([4, 3]);
     ctx.stroke();
@@ -963,21 +1228,21 @@ export function drawOverlayOnCanvas(
   };
 
   // SBD (blue)
-  for (let col = 0; col < SBD_U.length; col++) {
+  for (let col = 0; col < tpl.sbdU.length; col++) {
     const d = Number(detected.sbd[col]);
     if (!Number.isNaN(d) && d >= 0 && d <= 9) {
-      drawCircle(SBD_U[col], SBD_MD_V[d], SBD_MD_R_U, "#2563eb", "rgba(37, 99, 235, 0.22)");
+      drawCircle(tpl.sbdU[col], tpl.sbdMdV[d], tpl.sbdMdRU, "#2563eb", "rgba(37, 99, 235, 0.22)");
     }
   }
 
   // Mã đề (indigo)
-  for (let col = 0; col < MD_U.length; col++) {
+  for (let col = 0; col < tpl.mdU.length; col++) {
     const d = Number(detected.examCode[col]);
     if (!Number.isNaN(d) && d >= 0 && d <= 9) {
       drawCircle(
-        MD_U[col],
-        SBD_MD_V[d],
-        SBD_MD_R_U,
+        tpl.mdU[col],
+        tpl.sbdMdV[d],
+        tpl.sbdMdRU,
         key ? "#4f46e5" : "#d97706",
         key ? "rgba(79, 70, 229, 0.22)" : "rgba(217, 119, 6, 0.25)"
       );
@@ -985,9 +1250,10 @@ export function drawOverlayOnCanvas(
   }
 
   // Part I
-  for (let block = 0; block < 4; block++) {
-    for (let row = 0; row < 10; row++) {
-      const idx = block * 10 + row;
+  let p1Idx = 0;
+  for (const block of tpl.part1Blocks) {
+    for (let row = 0; row < block.v.length; row++) {
+      const idx = p1Idx++;
       const expected = key?.part1[idx] || "";
       const got = detected.part1[idx] || "";
       if (!expected && !got) continue;
@@ -996,26 +1262,27 @@ export function drawOverlayOnCanvas(
       const expIdx = letters.indexOf(expected);
 
       if (expected && got === expected && gotIdx >= 0) {
-        drawCircle(P1_BLOCKS_U[block][gotIdx], P1_V[row], MAIN_R_U, "#16a34a", "rgba(22, 163, 74, 0.28)");
+        drawCircle(block.u[gotIdx], block.v[row], tpl.mainRU, "#16a34a", "rgba(22, 163, 74, 0.28)");
       } else {
         if (gotIdx >= 0) {
           drawCircle(
-            P1_BLOCKS_U[block][gotIdx],
-            P1_V[row],
-            MAIN_R_U,
+            block.u[gotIdx],
+            block.v[row],
+            tpl.mainRU,
             expected ? "#dc2626" : "#d97706",
             expected ? "rgba(220, 38, 38, 0.28)" : "rgba(217, 119, 6, 0.25)"
           );
         }
         if (expIdx >= 0) {
-          drawCircle(P1_BLOCKS_U[block][expIdx], P1_V[row], MAIN_R_U, "#16a34a", undefined, true);
+          drawCircle(block.u[expIdx], block.v[row], tpl.mainRU, "#16a34a", undefined, true);
         }
       }
     }
   }
 
   // Part II
-  for (let q = 0; q < 8; q++) {
+  for (let q = 0; q < tpl.part2Questions.length; q++) {
+    const qSpec = tpl.part2Questions[q];
     for (let sub = 0; sub < 4; sub++) {
       const expected = key?.part2[q]?.[sub] || "";
       const got = detected.part2[q]?.[sub] || "";
@@ -1025,43 +1292,47 @@ export function drawOverlayOnCanvas(
       const expCol: 0 | 1 | null = expected === "D" ? 0 : expected === "S" ? 1 : null;
 
       if (expected && got === expected && gotCol !== null) {
-        drawCircle(P2_QUESTIONS_U[q][gotCol], P2_V[sub], MAIN_R_U, "#16a34a", "rgba(22, 163, 74, 0.28)");
+        drawCircle(qSpec.u[gotCol], qSpec.v[sub], tpl.mainRU, "#16a34a", "rgba(22, 163, 74, 0.28)");
       } else {
         if (gotCol !== null) {
           drawCircle(
-            P2_QUESTIONS_U[q][gotCol],
-            P2_V[sub],
-            MAIN_R_U,
+            qSpec.u[gotCol],
+            qSpec.v[sub],
+            tpl.mainRU,
             expected ? "#dc2626" : "#d97706",
             expected ? "rgba(220, 38, 38, 0.28)" : "rgba(217, 119, 6, 0.25)"
           );
         }
         if (expCol !== null) {
-          drawCircle(P2_QUESTIONS_U[q][expCol], P2_V[sub], MAIN_R_U, "#16a34a", undefined, true);
+          drawCircle(qSpec.u[expCol], qSpec.v[sub], tpl.mainRU, "#16a34a", undefined, true);
         }
       }
     }
   }
 
   // Part III (draw status badge above each active question box)
-  for (let q = 0; q < 6; q++) {
+  const isCompactP3 = tpl.part3QuestionsU.length > 6;
+  for (let q = 0; q < tpl.part3QuestionsU.length; q++) {
     const expected = key?.part3[q] || "";
     const got = detected.part3[q] || "";
     if (!expected && !got) continue;
 
     const isRight =
       Boolean(expected) && normalizeShortAnswerValue(got) === normalizeShortAnswerValue(expected);
-    const { x, y } = uvToCanvas(P3_QUESTIONS_U[q][1], P3_V[0] - 0.045);
+    const centerU = (tpl.part3QuestionsU[q][1] + tpl.part3QuestionsU[q][2]) / 2;
+    const { x, y } = uvToCanvas(centerU, tpl.part3V[0] - (isCompactP3 ? 0.055 : 0.045), tpl);
 
     ctx.save();
-    ctx.font = "bold 18px sans-serif";
+    ctx.font = isCompactP3 ? "bold 13px sans-serif" : "bold 18px sans-serif";
     ctx.textAlign = "center";
     const label = expected ? (isRight ? `✓ ${got}` : `✗ ${got || "—"} (${expected})`) : got;
     const textW = ctx.measureText(label).width;
+    const padX = isCompactP3 ? 5 : 8;
+    const boxH = isCompactP3 ? 19 : 24;
     ctx.fillStyle = isRight ? "rgba(22, 163, 74, 0.9)" : "rgba(220, 38, 38, 0.9)";
-    ctx.fillRect(x - textW / 2 - 8, y - 16, textW + 16, 24);
+    ctx.fillRect(x - textW / 2 - padX, y - boxH + 7, textW + padX * 2, boxH);
     ctx.fillStyle = "#ffffff";
-    ctx.fillText(label, x, y + 2);
+    ctx.fillText(label, x, y + 1);
     ctx.restore();
   }
 }
@@ -1069,13 +1340,17 @@ export function drawOverlayOnCanvas(
 export async function gradeSheetImageFile(
   file: File,
   keyBook: ParsedAnswerKeyBook,
-  config: ScoringConfig
+  config: ScoringConfig,
+  templateId: OmrTemplateId = "qm_2025"
 ): Promise<GradedSheetResult> {
+  const tpl = getOmrTemplate(templateId);
+  const canvasW = tpl.warpW + tpl.pad * 2;
+  const canvasH = tpl.warpH + tpl.pad * 2;
   const imgUrl = URL.createObjectURL(file);
   try {
     const img = await loadImageElement(imgUrl);
 
-    // Resize very large phone photos to ~1500px max side for fast, accurate processing
+    // Resize very large phone photos to ~1600px max side for fast, accurate processing
     const maxDim = 1600;
     const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
     const sw = Math.round(img.naturalWidth * scale);
@@ -1092,34 +1367,45 @@ export async function gradeSheetImageFile(
 
     const srcImgData = srcCtx.getImageData(0, 0, sw, sh);
     const gray = rgbaToGrayscale(srcImgData.data, sw, sh);
-    const corners = detectCornerMarkers(gray, sw, sh);
+    const corners = detectCornerMarkers(gray, sw, sh, tpl.cornerSearchMode);
 
     let warpedRgba: Uint8ClampedArray;
     let cornersFound = true;
     const extraWarnings: string[] = [];
 
     if (corners) {
-      warpedRgba = warpRgbaImage(srcImgData.data, sw, sh, corners);
+      warpedRgba = warpRgbaImage(srcImgData.data, sw, sh, corners, templateId);
     } else {
       cornersFound = false;
       extraWarnings.push(
-        "Không tìm thấy đủ 4 ô vuông đen định vị ở 4 góc — kết quả có thể lệch. Hãy chụp rõ toàn bộ phiếu."
+        "Không tìm thấy đủ 4 ô vuông đen định vị ở 4 góc — kết quả có thể lệch. Hãy chụp rõ toàn bộ phiếu và chọn đúng mẫu phiếu."
       );
-      // Fallback: map full image bounds
-      warpedRgba = warpRgbaImage(srcImgData.data, sw, sh, [
-        { x: sw * 0.057, y: sh * 0.059 },
-        { x: sw * 0.942, y: sh * 0.059 },
-        { x: sw * 0.057, y: sh * 0.941 },
-        { x: sw * 0.942, y: sh * 0.941 },
-      ]);
+      const botY = tpl.cornerSearchMode === "top_half" && sh / Math.max(1, sw) > 1.05 ? 0.48 : 0.941;
+      warpedRgba = warpRgbaImage(
+        srcImgData.data,
+        sw,
+        sh,
+        [
+          { x: sw * 0.057, y: sh * 0.059 },
+          { x: sw * 0.942, y: sh * 0.059 },
+          { x: sw * 0.057, y: sh * botY },
+          { x: sw * 0.942, y: sh * botY },
+        ],
+        templateId
+      );
     }
 
-    const warpedGray = rgbaToGrayscale(warpedRgba, QM_CANVAS_W, QM_CANVAS_H);
-    const detected = readOmrBubblesFromWarpedGray(warpedGray, config.fillThreshold, {
-      part1Count: keyBook.part1Count,
-      part2Count: keyBook.part2Count,
-      part3Count: keyBook.part3Count,
-    });
+    const warpedGray = rgbaToGrayscale(warpedRgba, canvasW, canvasH);
+    const detected = readOmrBubblesFromWarpedGray(
+      warpedGray,
+      config.fillThreshold,
+      {
+        part1Count: keyBook.part1Count,
+        part2Count: keyBook.part2Count,
+        part3Count: keyBook.part3Count,
+      },
+      templateId
+    );
 
     if (!keyBook.entries[detected.examCode]) {
       extraWarnings.push(
@@ -1132,25 +1418,22 @@ export async function gradeSheetImageFile(
 
     // Render clean warped canvas + overlay canvas
     const outCanvas = document.createElement("canvas");
-    outCanvas.width = QM_CANVAS_W;
-    outCanvas.height = QM_CANVAS_H;
+    outCanvas.width = canvasW;
+    outCanvas.height = canvasH;
     const outCtx = outCanvas.getContext("2d");
     if (!outCtx) throw new Error("Không thể khởi tạo Canvas kết quả.");
 
-    const warpedImageData = new ImageData(
-      new Uint8ClampedArray(warpedRgba),
-      QM_CANVAS_W,
-      QM_CANVAS_H
-    );
+    const warpedImageData = new ImageData(new Uint8ClampedArray(warpedRgba), canvasW, canvasH);
     outCtx.putImageData(warpedImageData, 0, 0);
     const warpedDataUrl = outCanvas.toDataURL("image/jpeg", 0.85);
 
-    drawOverlayOnCanvas(outCtx, detected, keyBook);
+    drawOverlayOnCanvas(outCtx, detected, keyBook, templateId);
     const overlayDataUrl = outCanvas.toDataURL("image/jpeg", 0.85);
 
     return {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       fileName: file.name,
+      templateId,
       cornersFound,
       detected,
       score,
@@ -1165,31 +1448,37 @@ export async function gradeSheetImageFile(
 export async function rerenderOverlayFromWarped(
   warpedDataUrl: string,
   detected: OmrDetectedAnswers,
-  keyBook: ParsedAnswerKeyBook
+  keyBook: ParsedAnswerKeyBook,
+  templateId: OmrTemplateId = "qm_2025"
 ): Promise<string> {
+  const tpl = getOmrTemplate(templateId);
+  const canvasW = tpl.warpW + tpl.pad * 2;
+  const canvasH = tpl.warpH + tpl.pad * 2;
   const img = await loadImageElement(warpedDataUrl);
   const canvas = document.createElement("canvas");
-  canvas.width = QM_CANVAS_W;
-  canvas.height = QM_CANVAS_H;
+  canvas.width = canvasW;
+  canvas.height = canvasH;
   const ctx = canvas.getContext("2d");
   if (!ctx) return warpedDataUrl;
-  ctx.drawImage(img, 0, 0, QM_CANVAS_W, QM_CANVAS_H);
-  drawOverlayOnCanvas(ctx, detected, keyBook);
+  ctx.drawImage(img, 0, 0, canvasW, canvasH);
+  drawOverlayOnCanvas(ctx, detected, keyBook, templateId);
   return canvas.toDataURL("image/jpeg", 0.85);
 }
 
 /**
- * Generates a realistic filled & slightly tilted QM 2025 test sheet image File
- * from /templates/QM_2025_A4_blank.png so teachers can test OMR grading in 1 click!
+ * Generates a realistic filled & slightly tilted test sheet image File
+ * from the selected template's blank PNG so teachers can test OMR grading in 1 click!
  */
 export async function generateDemoFilledSheetFile(
   keyBook: ParsedAnswerKeyBook,
   sbd = "120405",
-  examCode?: string
+  examCode?: string,
+  templateId: OmrTemplateId = "qm_2025"
 ): Promise<File> {
+  const tpl = getOmrTemplate(templateId);
   const chosenCode = examCode || keyBook.examCodes.find((c) => c !== "000") || keyBook.examCodes[0];
   const key = keyBook.entries[chosenCode];
-  const blankImg = await loadImageElement("/templates/QM_2025_A4_blank.png");
+  const blankImg = await loadImageElement(tpl.blankPngUrl);
 
   const w = blankImg.naturalWidth;
   const h = blankImg.naturalHeight;
@@ -1199,12 +1488,14 @@ export async function generateDemoFilledSheetFile(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas không khả dụng.");
 
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h);
   ctx.drawImage(blankImg, 0, 0, w, h);
 
   // Locate the exact 4 corner squares on the blank PNG so our synthetic marks align perfectly
   const imgData = ctx.getImageData(0, 0, w, h);
   const gray = rgbaToGrayscale(imgData.data, w, h);
-  const corners = detectCornerMarkers(gray, w, h);
+  const corners = detectCornerMarkers(gray, w, h, tpl.cornerSearchMode);
   if (!corners) throw new Error("Không tìm thấy mốc định vị trên phiếu mẫu.");
 
   const x0 = corners[0].x;
@@ -1224,56 +1515,59 @@ export async function generateDemoFilledSheetFile(
 
   // Fill SBD
   const paddedSbd = sbd.padStart(6, "0").slice(0, 6);
-  for (let c = 0; c < 6; c++) {
+  for (let c = 0; c < tpl.sbdU.length; c++) {
     const d = Number(paddedSbd[c]);
-    if (!Number.isNaN(d)) fillBubble(SBD_U[c], SBD_MD_V[d], SBD_MD_R_U);
+    if (!Number.isNaN(d)) fillBubble(tpl.sbdU[c], tpl.sbdMdV[d], tpl.sbdMdRU);
   }
 
   // Fill Mã đề
   const paddedCode = chosenCode.padStart(3, "0").slice(-3);
-  for (let c = 0; c < 3; c++) {
+  for (let c = 0; c < tpl.mdU.length; c++) {
     const d = Number(paddedCode[c]);
-    if (!Number.isNaN(d)) fillBubble(MD_U[c], SBD_MD_V[d], SBD_MD_R_U);
+    if (!Number.isNaN(d)) fillBubble(tpl.mdU[c], tpl.sbdMdV[d], tpl.sbdMdRU);
   }
 
   // Fill Part I (mostly correct, intentionally make 2 mistakes for realistic demo!)
   const letters = ["A", "B", "C", "D"];
   if (key) {
-    for (let i = 0; i < 40; i++) {
-      const exp = key.part1[i];
-      if (!exp) continue;
-      let pick = exp;
-      if (i === 2 || i === 7) {
-        pick = letters[(letters.indexOf(exp) + 1) % 4];
+    let p1Idx = 0;
+    for (const block of tpl.part1Blocks) {
+      for (let row = 0; row < block.v.length; row++) {
+        const i = p1Idx++;
+        const exp = key.part1[i];
+        if (!exp) continue;
+        let pick = exp;
+        if (i === 2 || i === 7) {
+          pick = letters[(letters.indexOf(exp) + 1) % 4];
+        }
+        const optIdx = letters.indexOf(pick);
+        if (optIdx >= 0) fillBubble(block.u[optIdx], block.v[row], tpl.mainRU);
       }
-      const block = Math.floor(i / 10);
-      const row = i % 10;
-      const optIdx = letters.indexOf(pick);
-      if (optIdx >= 0) fillBubble(P1_BLOCKS_U[block][optIdx], P1_V[row], MAIN_R_U);
     }
 
     // Fill Part II (1 intentional mistake on Q2 sub d)
-    for (let q = 0; q < 8; q++) {
+    for (let q = 0; q < tpl.part2Questions.length; q++) {
       const tuple = key.part2[q];
       if (!tuple || tuple.every((v) => !v)) continue;
+      const qSpec = tpl.part2Questions[q];
       for (let sub = 0; sub < 4; sub++) {
         let pick = tuple[sub];
         if (!pick) continue;
         if (q === 1 && sub === 3) pick = pick === "D" ? "S" : "D";
         const col = pick === "D" ? 0 : 1;
-        fillBubble(P2_QUESTIONS_U[q][col], P2_V[sub], MAIN_R_U);
+        fillBubble(qSpec.u[col], qSpec.v[sub], tpl.mainRU);
       }
     }
 
     // Fill Part III
-    for (let q = 0; q < 6; q++) {
+    for (let q = 0; q < tpl.part3QuestionsU.length; q++) {
       const exp = (key.part3[q] || "").trim().replace(".", ",");
       if (!exp) continue;
       const chars = exp.slice(0, 4).split("");
       for (let col = 0; col < chars.length; col++) {
         const symIdx = P3_ROW_SYMBOLS.indexOf(chars[col] as (typeof P3_ROW_SYMBOLS)[number]);
-        if (symIdx >= 0) {
-          fillBubble(P3_QUESTIONS_U[q][col], P3_V[symIdx], MAIN_R_U);
+        if (symIdx >= 0 && symIdx < tpl.part3V.length) {
+          fillBubble(tpl.part3QuestionsU[q][col], tpl.part3V[symIdx], tpl.mainRU);
         }
       }
     }

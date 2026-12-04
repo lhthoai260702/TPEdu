@@ -19,14 +19,17 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_SCORING_CONFIG,
+  OMR_TEMPLATES,
   exportGradesToExcel,
   generateDemoFilledSheetFile,
+  getOmrTemplate,
   gradeSheetImageFile,
   parseQm2025AnswerKeyExcel,
   rerenderOverlayFromWarped,
   scoreOmrAnswers,
   type GradedSheetResult,
   type OmrDetectedAnswers,
+  type OmrTemplateId,
   type ParsedAnswerKeyBook,
   type ScoringConfig,
 } from "@/lib/omr-qm2025";
@@ -34,6 +37,13 @@ import {
 export default function OmrGraderPanel() {
   const excelInputRef = useRef<HTMLInputElement | null>(null);
   const imagesInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Selected answer sheet template
+  const [selectedTemplateId, setSelectedTemplateId] = useState<OmrTemplateId>("qm_2025");
+  const selectedTemplate = useMemo(
+    () => getOmrTemplate(selectedTemplateId),
+    [selectedTemplateId]
+  );
 
   // Answer key & config
   const [excelName, setExcelName] = useState<string | null>(null);
@@ -109,7 +119,8 @@ export default function OmrGraderPanel() {
             const nextOverlay = await rerenderOverlayFromWarped(
               item.warpedDataUrl,
               item.detected,
-              parsed
+              parsed,
+              item.templateId
             );
             return { ...item, score: nextScore, overlayDataUrl: nextOverlay };
           })
@@ -138,7 +149,12 @@ export default function OmrGraderPanel() {
     const newlyGraded: GradedSheetResult[] = [];
     for (let i = 0; i < validFiles.length; i++) {
       try {
-        const graded = await gradeSheetImageFile(validFiles[i], keyBook, config);
+        const graded = await gradeSheetImageFile(
+          validFiles[i],
+          keyBook,
+          config,
+          selectedTemplateId
+        );
         newlyGraded.push(graded);
       } catch (err) {
         console.error("Grade image error:", err);
@@ -166,8 +182,13 @@ export default function OmrGraderPanel() {
         nonZeroCodes.length > 0
           ? nonZeroCodes[Math.floor(Math.random() * nonZeroCodes.length)]
           : keyBook.examCodes[0];
-      const demoFile = await generateDemoFilledSheetFile(keyBook, randomSbd, pickCode);
-      const graded = await gradeSheetImageFile(demoFile, keyBook, config);
+      const demoFile = await generateDemoFilledSheetFile(
+        keyBook,
+        randomSbd,
+        pickCode,
+        selectedTemplateId
+      );
+      const graded = await gradeSheetImageFile(demoFile, keyBook, config, selectedTemplateId);
       setResults((prev) => [graded, ...prev]);
       setReviewId(graded.id);
     } catch (err) {
@@ -199,7 +220,8 @@ export default function OmrGraderPanel() {
     const nextOverlay = await rerenderOverlayFromWarped(
       reviewingResult.warpedDataUrl,
       nextDetected,
-      keyBook
+      keyBook,
+      reviewingResult.templateId
     );
 
     setResults((prev) =>
@@ -227,15 +249,101 @@ export default function OmrGraderPanel() {
               </div>
               <div>
                 <h2 className="text-xl font-bold tracking-tight">
-                  Chấm phiếu trắc nghiệm tự động (QM 2025 - A4)
+                  Chấm phiếu trắc nghiệm tự động OMR (4 mẫu phiếu)
                 </h2>
                 <p className="text-sm text-blue-100/90 mt-1 max-w-2xl">
                   Xử lý ảnh trực tiếp trên trình duyệt (miễn phí 100%, không tốn tài nguyên máy chủ).
-                  Tự động căn thẳng phiếu theo 4 mốc đen ở 4 góc, đọc Số báo danh, Mã đề, Phần I, II,
-                  III và xuất bảng điểm Excel.
+                  Hỗ trợ 4 mẫu phiếu chuẩn: QM 2025, Phiếu 40 câu TN, Phiếu 12-2-8 có Tự luận và
+                  Phiếu ngang 2025 có Tự luận.
                 </p>
               </div>
             </div>
+            <a
+              href="/templates/Bo_4_phieu_tra_loi_TPEdu.zip"
+              download="Bo_4_phieu_tra_loi_TPEdu.zip"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 text-xs font-bold shadow-md transition shrink-0"
+              title="Tải bộ ZIP gồm đầy đủ 4 mẫu phiếu trả lời PDF để in cho học sinh"
+            >
+              <Download className="w-4 h-4" />
+              <span>Tải bộ 4 phiếu trả lời (.zip)</span>
+            </a>
+          </div>
+        </div>
+
+        {/* Template Selector */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-800">
+                Chọn mẫu phiếu trả lời đang chấm
+              </h3>
+              <p className="text-xs text-slate-500">
+                Hãy chọn đúng loại phiếu học sinh đã tô để hệ thống căn tọa độ ô tô chính xác nhất.
+              </p>
+            </div>
+            <a
+              href={selectedTemplate.pdfUrl}
+              download={selectedTemplate.pdfFileName}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Tải mẫu đang chọn (PDF)</span>
+            </a>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {OMR_TEMPLATES.map((tpl) => {
+              const active = tpl.id === selectedTemplateId;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => setSelectedTemplateId(tpl.id)}
+                  className={`text-left p-3.5 rounded-xl border-2 transition cursor-pointer ${
+                    active
+                      ? "border-blue-600 bg-blue-50/70 shadow-xs"
+                      : "border-slate-200 hover:border-blue-300 hover:bg-slate-50/60"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-xs font-bold ${
+                        active ? "text-blue-900" : "text-slate-800"
+                      }`}
+                    >
+                      {tpl.name}
+                    </span>
+                    {active && (
+                      <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                    {tpl.description}
+                  </p>
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {tpl.part1Max > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-blue-100/80 text-blue-800 text-[10px] font-semibold">
+                        {tpl.part1Max} TN
+                      </span>
+                    )}
+                    {tpl.part2Max > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-purple-100/80 text-purple-800 text-[10px] font-semibold">
+                        {tpl.part2Max} Đ/S
+                      </span>
+                    )}
+                    {tpl.part3Max > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-800 text-[10px] font-semibold">
+                        {tpl.part3Max} TLN
+                      </span>
+                    )}
+                    {tpl.cornerSearchMode === "top_half" && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100/80 text-amber-800 text-[10px] font-semibold">
+                        + Tự luận
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -449,10 +557,10 @@ export default function OmrGraderPanel() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <a
-                  href="/templates/QM_2025_A4_Ky-kiem-tra.pdf"
-                  download="Phieu_tra_loi_QM_2025_A4.pdf"
+                  href={selectedTemplate.pdfUrl}
+                  download={selectedTemplate.pdfFileName}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
-                  title="Tải phiếu trả lời trắc nghiệm QM 2025 khổ A4 để in cho học sinh"
+                  title={`Tải ${selectedTemplate.name} khổ A4 để in cho học sinh`}
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Phiếu mẫu (PDF)</span>
@@ -525,7 +633,8 @@ export default function OmrGraderPanel() {
                       : "Hãy tải lên tệp Excel đáp án ở Bước 1 trước"}
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
-                    Chụp thẳng, đủ sáng và thấy rõ đủ 4 ô vuông đen ở 4 góc phiếu QM 2025 - A4
+                    Chụp thẳng, đủ sáng và thấy rõ đủ 4 ô vuông đen định vị của{" "}
+                    <strong>{selectedTemplate.name}</strong>
                   </p>
                   {keyBook && (
                     <div className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold shadow-sm hover:bg-blue-700 transition">
@@ -653,8 +762,11 @@ export default function OmrGraderPanel() {
                         <td className="px-4 py-3 text-slate-500 text-xs">{idx + 1}</td>
                         <td className="px-4 py-3">
                           <div className="font-bold text-slate-800">{r.detected.sbd}</div>
-                          <div className="text-[11px] text-slate-400 truncate max-w-[160px]">
+                          <div className="text-[11px] text-slate-400 truncate max-w-[180px]">
                             {r.fileName}
+                          </div>
+                          <div className="text-[10px] font-medium text-blue-600">
+                            {getOmrTemplate(r.templateId).shortLabel}
                           </div>
                         </td>
                         <td className="px-4 py-3">

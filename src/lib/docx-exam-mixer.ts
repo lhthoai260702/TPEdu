@@ -2412,14 +2412,6 @@ export async function generateMixedExamZip(
   bundleZip.file(excelFileName, excelBuf);
   fileNames.push(excelFileName);
 
-  // Add QM 2025 A4 multiple-choice answer sheet PDF
-  const pdfPath = path.join(process.cwd(), "public", "templates", "QM_2025_A4_Ky-kiem-tra.pdf");
-  if (fs.existsSync(pdfPath)) {
-    const pdfBuf = fs.readFileSync(pdfPath);
-    bundleZip.file("QM_2025_A4_Ky-kiem-tra.pdf", pdfBuf);
-    fileNames.push("QM_2025_A4_Ky-kiem-tra.pdf");
-  }
-
   const zipBuffer = await bundleZip.generateAsync({
     type: "nodebuffer",
     compression: "DEFLATE",

@@ -297,7 +297,7 @@ export default function ExamMixerPanel() {
           ? "file Excel đáp án Hóa 10-11 (kèm Phần IV Tự luận)"
           : "file Excel đáp án QM 2025";
       setExportSuccess(
-        `Đã xuất thành công ${downloadName} gồm đề gốc, ${activeExamCodes.length} mã đề trộn, ${excelLabel} và phiếu trả lời trắc nghiệm A4.`
+        `Đã xuất thành công ${downloadName} gồm đề gốc, ${activeExamCodes.length} mã đề trộn và ${excelLabel}.`
       );
     } catch (err) {
       setExportError(err instanceof Error ? err.message : "Có lỗi xảy ra khi xuất file ZIP.");
@@ -325,11 +325,20 @@ export default function ExamMixerPanel() {
                 <h2 className="text-xl font-bold tracking-tight">Trộn đề thi in giấy</h2>
                 <p className="text-sm text-blue-100/90 mt-1 max-w-2xl">
                   Tải lên 1 tệp đề gốc (.docx) để tự động trộn thành nhiều mã đề giữ nguyên công thức
-                  toán/hóa, hình ảnh, bảng biểu và xuất trọn bộ ZIP gồm đề gốc, các mã đề trộn, file
-                  Excel đáp án QM 2025 và phiếu trả lời trắc nghiệm A4.
+                  toán/hóa, hình ảnh, bảng biểu và xuất trọn bộ ZIP gồm đề gốc, các mã đề trộn và file
+                  Excel đáp án.
                 </p>
               </div>
             </div>
+            <a
+              href="/templates/Bo_4_phieu_tra_loi_TPEdu.zip"
+              download="Bo_4_phieu_tra_loi_TPEdu.zip"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-bold shadow-md shadow-amber-500/20 transition shrink-0"
+              title="Tải file ZIP gồm 4 mẫu phiếu trả lời trắc nghiệm & tự luận chuẩn chấm OMR"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>Tải phiếu trả lời (4 mẫu .zip)</span>
+            </a>
           </div>
         </div>
 
@@ -1043,13 +1052,6 @@ export default function ExamMixerPanel() {
                             (Bảng đáp án chuẩn chấm QM 2025)
                           </>
                         )}
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <FileCheck2 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                      <span>
-                        <code className="font-semibold">QM_2025_A4_Ky-kiem-tra.pdf</code> (Phiếu trả
-                        lời trắc nghiệm A4)
                       </span>
                     </li>
                   </ul>
