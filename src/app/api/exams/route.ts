@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { generateCode, getCurrentUser } from "@/lib/auth";
+import { normalizeExamResultMode } from "@/lib/utils";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -110,7 +111,7 @@ export async function POST(request: Request) {
     : [];
   const classroomId = rawClassroomIds.length > 0 ? rawClassroomIds[0] : null;
   const durationMinutes = Math.max(1, Number(body.duration_minutes || 15));
-  const showAnswers = body.show_answers === true ? 1 : 0;
+  const showAnswers = normalizeExamResultMode(body.show_answers);
   const shuffleQuestions = body.shuffle_questions === true ? 1 : 0;
   const rawMaxAttempts =
     body.max_attempts !== undefined && body.max_attempts !== null

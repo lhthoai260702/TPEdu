@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import { parseAzotaMarkup, ParsedQuestion } from "@/lib/azota-markup";
+import { type ExamResultMode } from "@/lib/utils";
 import {
+  Award,
   Upload,
   Download,
   FileText,
@@ -47,7 +49,7 @@ export default function DocxSplitEditor({
   const [title, setTitle] = useState("Đề thi mới từ file Word");
   const [classroomIds, setClassroomIds] = useState<number[]>([]);
   const [durationMinutes, setDurationMinutes] = useState(50);
-  const [showAnswers, setShowAnswers] = useState(false);
+  const [showAnswers, setShowAnswers] = useState<ExamResultMode>(0);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [maxAttempts, setMaxAttempts] = useState(1);
   const [dueDate, setDueDate] = useState("");
@@ -1083,12 +1085,12 @@ export default function DocxSplitEditor({
                     <label className="block text-sm font-semibold text-slate-700 mb-2">
                       Hiển thị kết quả cho học sinh
                     </label>
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <button
                         type="button"
-                        onClick={() => setShowAnswers(true)}
+                        onClick={() => setShowAnswers(1)}
                         className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
-                          showAnswers
+                          showAnswers === 1
                             ? "border-emerald-500 bg-emerald-50/80 text-emerald-900 ring-1 ring-emerald-500"
                             : "border-slate-200 hover:border-slate-300 text-slate-600"
                         }`}
@@ -1104,9 +1106,27 @@ export default function DocxSplitEditor({
 
                       <button
                         type="button"
-                        onClick={() => setShowAnswers(false)}
+                        onClick={() => setShowAnswers(2)}
                         className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
-                          !showAnswers
+                          showAnswers === 2
+                            ? "border-blue-500 bg-blue-50/80 text-blue-950 ring-1 ring-blue-500"
+                            : "border-slate-200 hover:border-slate-300 text-slate-600"
+                        }`}
+                      >
+                        <Award className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
+                        <div>
+                          <div className="text-xs font-bold">Bật điểm</div>
+                          <div className="text-[11px] opacity-80 mt-0.5">
+                            HS chỉ thấy điểm khi nộp, ẩn đáp án
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowAnswers(0)}
+                        className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                          showAnswers === 0
                             ? "border-amber-500 bg-amber-50/80 text-amber-950 ring-1 ring-amber-500"
                             : "border-slate-200 hover:border-slate-300 text-slate-600"
                         }`}

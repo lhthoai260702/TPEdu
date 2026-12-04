@@ -61,3 +61,26 @@ export function formatDuration(seconds: number): string {
   if (mins === 0) return `${secs} giây`;
   return `${mins} phút ${secs.toString().padStart(2, "0")} giây`;
 }
+
+/**
+ * Exam result visibility modes stored in `exams.show_answers`:
+ * - 0: Tắt kết quả (ẩn điểm & đáp án)
+ * - 1: Bật kết quả (hiện điểm & đáp án)
+ * - 2: Bật điểm (chỉ hiện điểm số, ẩn đáp án)
+ */
+export type ExamResultMode = 0 | 1 | 2;
+
+export function normalizeExamResultMode(val: unknown): ExamResultMode {
+  if (val === 2 || val === "2" || val === "score_only") return 2;
+  if (val === 1 || val === "1" || val === true || val === "all") return 1;
+  return 0;
+}
+
+export function canShowExamScore(mode: unknown): boolean {
+  const m = normalizeExamResultMode(mode);
+  return m === 1 || m === 2;
+}
+
+export function canShowExamAnswers(mode: unknown): boolean {
+  return normalizeExamResultMode(mode) === 1;
+}

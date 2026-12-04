@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import DocxSplitEditor from "@/components/DocxSplitEditor";
-import { ArrowLeft, Plus, Trash2, Save, CheckCircle2, Upload } from "lucide-react";
+import { ArrowLeft, Award, Eye, EyeOff, Plus, Trash2, Save, CheckCircle2, Upload } from "lucide-react";
+import { type ExamResultMode } from "@/lib/utils";
 
 interface ClassroomOption {
   id: number;
@@ -40,7 +41,7 @@ export default function NewExamPage() {
   const [description, setDescription] = useState("");
   const [classroomIds, setClassroomIds] = useState<number[]>([]);
   const [durationMinutes, setDurationMinutes] = useState(15);
-  const [showAnswers, setShowAnswers] = useState(false);
+  const [showAnswers, setShowAnswers] = useState<ExamResultMode>(0);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [maxAttempts, setMaxAttempts] = useState(1);
   const [dueDate, setDueDate] = useState("");
@@ -248,16 +249,67 @@ export default function NewExamPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-6 pt-1">
-            <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={showAnswers}
-                onChange={(e) => setShowAnswers(e.target.checked)}
-                className="w-4 h-4 accent-blue-600 rounded"
-              />
-              <span>Bật kết quả (HS thấy điểm &amp; đáp án)</span>
-            </label>
+          <div className="space-y-3 pt-1">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-2">
+                Hiển thị kết quả cho học sinh
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAnswers(1)}
+                  className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                    showAnswers === 1
+                      ? "border-emerald-500 bg-emerald-50/80 text-emerald-900 ring-1 ring-emerald-500"
+                      : "border-slate-200 hover:border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <Eye className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                  <div>
+                    <div className="text-xs font-bold">Bật kết quả</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">
+                      HS thấy điểm &amp; đáp án ngay khi nộp
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAnswers(2)}
+                  className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                    showAnswers === 2
+                      ? "border-blue-500 bg-blue-50/80 text-blue-950 ring-1 ring-blue-500"
+                      : "border-slate-200 hover:border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <Award className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
+                  <div>
+                    <div className="text-xs font-bold">Bật điểm</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">
+                      HS chỉ thấy điểm khi nộp, ẩn đáp án
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAnswers(0)}
+                  className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                    showAnswers === 0
+                      ? "border-amber-500 bg-amber-50/80 text-amber-950 ring-1 ring-amber-500"
+                      : "border-slate-200 hover:border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <EyeOff className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                  <div>
+                    <div className="text-xs font-bold">Tắt kết quả</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">
+                      Ẩn điểm &amp; đáp án đến khi GV mở
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
             <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
               <input
                 type="checkbox"

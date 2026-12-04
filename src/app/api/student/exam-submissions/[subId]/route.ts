@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { canShowExamAnswers, normalizeExamResultMode } from "@/lib/utils";
 
 function normalizeShortAnswer(val: string): string {
   return val.trim().toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
@@ -44,9 +45,15 @@ export async function GET(
     return NextResponse.json({ error: "Không tìm thấy bài làm." }, { status: 404 });
   }
 
-  if (!sub.show_answers) {
+  if (!canShowExamAnswers(sub.show_answers)) {
+    const mode = normalizeExamResultMode(sub.show_answers);
     return NextResponse.json(
-      { error: "Giáo viên chưa mở công bố điểm và đáp án cho đề thi này." },
+      {
+        error:
+          mode === 2
+            ? "Giáo viên chỉ mở xem điểm, chưa mở công bố đáp án cho đề thi này."
+            : "Giáo viên chưa mở công bố điểm và đáp án cho đề thi này.",
+      },
       { status: 403 }
     );
   }

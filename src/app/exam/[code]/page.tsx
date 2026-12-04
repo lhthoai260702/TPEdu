@@ -75,6 +75,7 @@ interface GradedResult {
     score: number | null;
     duration_seconds: number;
   };
+  show_score?: boolean;
   show_answers: boolean;
   attempt_info?: AttemptInfo;
   breakdown: Array<{
@@ -458,27 +459,35 @@ export default function TakeExamPage() {
               {exam.title} · Thí sinh: <strong>{result.submission.student_name}</strong>
             </p>
 
-            {result.show_answers ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4 mt-5 sm:mt-6 max-w-lg mx-auto">
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-blue-50 border border-blue-100">
-                  <div className="text-xs text-blue-700 font-medium">Điểm số</div>
-                  <div className="text-2xl sm:text-3xl font-extrabold text-blue-700 mt-1">
-                    {result.submission.score}
+            {result.show_score ?? result.show_answers ? (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4 mt-5 sm:mt-6 max-w-lg mx-auto">
+                  <div className="p-3.5 sm:p-4 rounded-2xl bg-blue-50 border border-blue-100">
+                    <div className="text-xs text-blue-700 font-medium">Điểm số</div>
+                    <div className="text-2xl sm:text-3xl font-extrabold text-blue-700 mt-1">
+                      {result.submission.score}
+                    </div>
+                  </div>
+                  <div className="p-3.5 sm:p-4 rounded-2xl bg-emerald-50 border border-emerald-100">
+                    <div className="text-xs text-emerald-700 font-medium">Đúng trọn vẹn</div>
+                    <div className="text-xl sm:text-2xl font-bold text-emerald-700 mt-1">
+                      {result.submission.correct_count}/{result.submission.total_questions}
+                    </div>
+                  </div>
+                  <div className="col-span-2 sm:col-span-1 p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                    <div className="text-xs text-slate-600 font-medium">Thời gian làm</div>
+                    <div className="text-sm sm:text-base font-bold text-slate-800 mt-1 sm:mt-2">
+                      {formatDuration(result.submission.duration_seconds)}
+                    </div>
                   </div>
                 </div>
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-emerald-50 border border-emerald-100">
-                  <div className="text-xs text-emerald-700 font-medium">Đúng trọn vẹn</div>
-                  <div className="text-xl sm:text-2xl font-bold text-emerald-700 mt-1">
-                    {result.submission.correct_count}/{result.submission.total_questions}
+                {!result.show_answers && (
+                  <div className="mt-4 max-w-lg mx-auto px-4 py-3 rounded-xl bg-blue-50/70 border border-blue-200/80 text-blue-900 text-xs flex items-center justify-center gap-2">
+                    <EyeOff className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>Giáo viên chỉ công bố điểm số và đang ẩn đáp án chi tiết cho đề thi này.</span>
                   </div>
-                </div>
-                <div className="col-span-2 sm:col-span-1 p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                  <div className="text-xs text-slate-600 font-medium">Thời gian làm</div>
-                  <div className="text-sm sm:text-base font-bold text-slate-800 mt-1 sm:mt-2">
-                    {formatDuration(result.submission.duration_seconds)}
-                  </div>
-                </div>
-              </div>
+                )}
+              </>
             ) : (
               <div className="mt-5 sm:mt-6 max-w-lg mx-auto p-4 sm:p-5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
                 <div className="inline-flex items-center gap-2 font-bold text-sm">

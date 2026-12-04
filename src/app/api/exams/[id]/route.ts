@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { normalizeExamResultMode } from "@/lib/utils";
 
 export async function GET(
   _request: Request,
@@ -105,7 +106,9 @@ export async function PATCH(
   }
 
   const showAnswers =
-    body.show_answers !== undefined ? (body.show_answers ? 1 : 0) : existing.show_answers;
+    body.show_answers !== undefined
+      ? normalizeExamResultMode(body.show_answers)
+      : normalizeExamResultMode(existing.show_answers);
   const shuffleQuestions =
     body.shuffle_questions !== undefined
       ? body.shuffle_questions

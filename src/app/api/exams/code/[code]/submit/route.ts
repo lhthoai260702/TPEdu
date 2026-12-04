@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { checkExamClassroomAccess } from "@/lib/access-control";
-import { parseDueDateMs } from "@/lib/utils";
+import { canShowExamAnswers, canShowExamScore, normalizeExamResultMode, parseDueDateMs } from "@/lib/utils";
 
 const SUBMIT_GRACE_MS = 15_000;
 
@@ -133,8 +133,8 @@ export async function POST(
       question_type: qType,
       content: q.content,
       selected: selectedRaw || null,
-      correct_option: exam.show_answers ? q.correct_option : undefined,
-      explanation: exam.show_answers ? q.explanation : undefined,
+      correct_option: canShowExamAnswers(exam.show_answers) ? q.correct_option : undefined,
+      explanation: canShowExamAnswers(exam.show_answers) ? q.explanation : undefined,
       is_correct: isCorrect,
       earned_points: Math.round(earnedForQ * 100) / 100,
       max_points: q.points,
@@ -237,7 +237,9 @@ export async function POST(
     return NextResponse.json({ error: txResult.error }, { status: txResult.status });
   }
 
-  const canShowResults = Boolean(exam.show_answers);
+  const resultMode = normalizeExamResultMode(exam.show_answers);
+  const canShowScore = canShowExamScore(resultMode);
+  const canShowAnswers = canShowExamAnswers(resultMode);
   const isNowLocked = maxAttempts > 0 && txResult.newAttemptsUsed >= maxAttempts;
   const remainingAttempts =
     maxAttempts > 0 ? Math.max(0, maxAttempts - txResult.newAttemptsUsed) : null;
@@ -250,8 +252,8 @@ export async function POST(
         student_class: studentClass,
         total_questions: questions.length,
         duration_seconds: txResult.durationSeconds,
-        correct_count: canShowResults ? correctCount : null,
-        score: canShowResults ? score : null,
+        correct_count: canShowScore ? correctCount : null,
+        score: canShowScore ? score : null,
       },
       attempt_info: {
         max_attempts: maxAttempts,
@@ -259,8 +261,10 @@ export async function POST(
         remaining_attempts: remainingAttempts,
         is_locked: isNowLocked,
       },
-      show_answers: canShowResults,
-      breakdown: canShowResults ? breakdown : [],
+      show_score: canShowScore,
+      show_answers: canShowAnswers,
+      result_mode: resultMode,
+      breakdown: canShowAnswers ? breakdown : [],
     },
     { status: 201 }
   );

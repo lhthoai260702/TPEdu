@@ -5,9 +5,10 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
-import { formatDateTime, formatDuration } from "@/lib/utils";
+import { formatDateTime, formatDuration, normalizeExamResultMode, type ExamResultMode } from "@/lib/utils";
 import {
   ArrowLeft,
+  Award,
   Check,
   ExternalLink,
   CheckCircle2,
@@ -154,14 +155,13 @@ export default function AdminExamDetailPage() {
     }
   }
 
-  async function toggleResults() {
-    if (!exam || toggling) return;
+  async function updateResultMode(nextVal: ExamResultMode) {
+    if (!exam || toggling || normalizeExamResultMode(exam.show_answers) === nextVal) return;
     setToggling(true);
-    const nextVal = exam.show_answers ? 0 : 1;
     const res = await fetch(`/api/exams/${exam.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ show_answers: Boolean(nextVal) }),
+      body: JSON.stringify({ show_answers: nextVal }),
     });
     if (res.ok) {
       setExam((prev) => (prev ? { ...prev, show_answers: nextVal } : prev));
@@ -569,38 +569,37 @@ export default function AdminExamDetailPage() {
                   )}
                 </div>
 
-                {/* Publish Results Toggle Switch */}
-                <button
-                  type="button"
-                  onClick={toggleResults}
-                  disabled={toggling}
-                  className="w-full min-w-0 bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:opacity-60"
-                >
-                  <div>
-                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
-                      {exam.show_answers ? (
-                        <Eye className="w-3 h-3 text-emerald-600" />
-                      ) : (
-                        <EyeOff className="w-3 h-3 text-amber-600" />
-                      )}
-                      <span>Kết quả HS</span>
-                    </div>
-                    <div
-                      className={`text-sm font-semibold ${
-                        exam.show_answers ? "text-emerald-700" : "text-amber-700"
-                      }`}
-                    >
-                      {exam.show_answers ? "Đang hiện điểm" : "Đang ẩn điểm"}
-                    </div>
+                {/* Publish Results Mode Selector */}
+                <div className="w-full min-w-0 bg-slate-50/80 border border-slate-200/80 rounded-xl px-3.5 py-2 flex flex-col justify-center">
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
+                    {normalizeExamResultMode(exam.show_answers) === 1 ? (
+                      <Eye className="w-3 h-3 text-emerald-600" />
+                    ) : normalizeExamResultMode(exam.show_answers) === 2 ? (
+                      <Award className="w-3 h-3 text-blue-600" />
+                    ) : (
+                      <EyeOff className="w-3 h-3 text-amber-600" />
+                    )}
+                    <span>Kết quả HS</span>
                   </div>
-                  <span
-                    className={`w-10 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
-                      exam.show_answers ? "bg-emerald-500 justify-end" : "bg-slate-300 justify-start"
+                  <select
+                    value={normalizeExamResultMode(exam.show_answers)}
+                    disabled={toggling}
+                    onChange={(e) =>
+                      updateResultMode(normalizeExamResultMode(Number(e.target.value)))
+                    }
+                    className={`w-full bg-transparent text-sm font-semibold focus:outline-none cursor-pointer disabled:opacity-60 ${
+                      normalizeExamResultMode(exam.show_answers) === 1
+                        ? "text-emerald-700"
+                        : normalizeExamResultMode(exam.show_answers) === 2
+                        ? "text-blue-700"
+                        : "text-amber-700"
                     }`}
                   >
-                    <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
-                  </span>
-                </button>
+                    <option value={1}>Bật kết quả (điểm &amp; đáp án)</option>
+                    <option value={2}>Bật điểm (ẩn đáp án)</option>
+                    <option value={0}>Tắt kết quả (ẩn hết)</option>
+                  </select>
+                </div>
 
                 {/* Shuffle Questions Toggle Switch */}
                 <button

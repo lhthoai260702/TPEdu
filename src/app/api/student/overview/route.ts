@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { parseDueDateMs } from "@/lib/utils";
+import { canShowExamAnswers, canShowExamScore, parseDueDateMs } from "@/lib/utils";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -64,15 +64,17 @@ export async function GET() {
 
   const submissionByExamId = new Map<
     number,
-    { id: number; show_answers: boolean; score: number | null; count: number }
+    { id: number; show_score: boolean; show_answers: boolean; score: number | null; count: number }
   >();
   for (const row of examHistoryRows) {
     const existing = submissionByExamId.get(row.exam_id);
     if (!existing) {
+      const showScore = canShowExamScore(row.show_answers);
       submissionByExamId.set(row.exam_id, {
         id: row.id,
-        show_answers: Boolean(row.show_answers),
-        score: row.show_answers ? row.score : null,
+        show_score: showScore,
+        show_answers: canShowExamAnswers(row.show_answers),
+        score: showScore ? row.score : null,
         count: 1,
       });
     } else {
@@ -201,7 +203,8 @@ export async function GET() {
         ...e,
         due_date: e.due_date || "",
         is_expired: isExpired,
-        show_answers: Boolean(e.show_answers),
+        show_score: canShowExamScore(e.show_answers),
+        show_answers: canShowExamAnswers(e.show_answers),
         max_attempts: maxAttempts,
         attempts_used: attemptsUsed,
         remaining_attempts: remainingAttempts,
@@ -228,17 +231,21 @@ export async function GET() {
     }));
   }
 
-  const examHistory = examHistoryRows.map((row) => ({
-    id: row.id,
-    exam_id: row.exam_id,
-    exam_title: row.exam_title,
-    share_code: row.share_code,
-    total_questions: row.total_questions,
-    submitted_at: row.submitted_at,
-    show_answers: Boolean(row.show_answers),
-    score: row.show_answers ? row.score : null,
-    correct_count: row.show_answers ? row.correct_count : null,
-  }));
+  const examHistory = examHistoryRows.map((row) => {
+    const showScore = canShowExamScore(row.show_answers);
+    return {
+      id: row.id,
+      exam_id: row.exam_id,
+      exam_title: row.exam_title,
+      share_code: row.share_code,
+      total_questions: row.total_questions,
+      submitted_at: row.submitted_at,
+      show_score: showScore,
+      show_answers: canShowExamAnswers(row.show_answers),
+      score: showScore ? row.score : null,
+      correct_count: showScore ? row.correct_count : null,
+    };
+  });
 
   return NextResponse.json({
     classrooms,
