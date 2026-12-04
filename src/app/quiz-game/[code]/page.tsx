@@ -17,6 +17,7 @@ import {
   Send,
   Medal,
   Snowflake,
+  Users,
 } from "lucide-react";
 
 interface QuizQuestion {
@@ -204,11 +205,14 @@ export default function StudentQuizGamePage() {
     return () => window.clearInterval(iv);
   }, [game, loadGame]);
 
-  // Poll live leaderboard on finish screen OR poll teacher question transitions in teacher-paced mode
+  // Poll while in waiting lobby, on finish screen, or in teacher-paced mode
   useEffect(() => {
-    if (!game || game.status !== "active") return;
-    if (!finished && game.control_mode !== "teacher") return;
-    const intervalMs = game.control_mode === "teacher" ? 1800 : 3000;
+    if (!game) return;
+    const shouldPoll =
+      game.status === "waiting" ||
+      (game.status === "active" && (finished || game.control_mode === "teacher"));
+    if (!shouldPoll) return;
+    const intervalMs = game.status === "waiting" || game.control_mode === "teacher" ? 1800 : 3000;
     const iv = window.setInterval(() => loadGame(false), intervalMs);
     return () => window.clearInterval(iv);
   }, [finished, game, loadGame]);
@@ -427,7 +431,52 @@ export default function StudentQuizGamePage() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-6 flex flex-col justify-center">
-        {finished || !currentQuestion ? (
+        {game.status === "waiting" ? (
+          /* LIVE WAITING LOBBY SCREEN */
+          <div className="max-w-xl mx-auto w-full rounded-3xl bg-white/10 backdrop-blur border border-indigo-400/35 p-6 sm:p-8 text-center space-y-5 shadow-2xl">
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-400 to-indigo-500 text-slate-950 flex items-center justify-center mx-auto shadow-lg shadow-cyan-500/25">
+              <Users className="w-8 h-8" />
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-200">
+                <span className="w-2 h-2 rounded-full bg-cyan-300 animate-pulse" />
+                Phòng chờ Đấu trường · {game.code}
+              </span>
+              <h1 className="text-xl sm:text-2xl font-black text-white">{game.title}</h1>
+              <p className="text-xs sm:text-sm text-indigo-200">
+                {game.total_questions} câu hỏi ·{" "}
+                {game.control_mode === "teacher"
+                  ? "Giáo viên điều khiển chuyển câu"
+                  : `Thời gian ${game.duration_minutes} phút`}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-950/60 border border-white/10 space-y-3">
+              <div className="flex items-center justify-between text-xs font-bold text-indigo-200">
+                <span>Các bạn đã vào phòng</span>
+                <span className="text-amber-300 font-black">{leaderboard.length} bạn</span>
+              </div>
+              {leaderboard.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-1.5 max-h-36 overflow-y-auto">
+                  {leaderboard.map((p) => (
+                    <span
+                      key={p.id}
+                      className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/10 text-xs font-semibold text-white"
+                    >
+                      {p.student_name}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-400/15 border border-amber-400/40 text-amber-200 text-xs sm:text-sm font-bold">
+              <Loader2 className="w-4 h-4 animate-spin text-amber-300 shrink-0" />
+              <span>Bạn đã sẵn sàng! Đang chờ giáo viên bấm Bắt đầu...</span>
+            </div>
+          </div>
+        ) : finished || !currentQuestion ? (
           /* FINISH & LIVE LEADERBOARD SCREEN */
           <div className="space-y-6">
             <div className="rounded-3xl bg-white/10 border border-amber-400/40 p-6 sm:p-8 text-center space-y-5 shadow-2xl">

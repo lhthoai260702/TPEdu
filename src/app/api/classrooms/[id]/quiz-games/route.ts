@@ -109,7 +109,10 @@ export async function POST(
     const showAnswers = body.show_answers ? 1 : 0;
     const startImmediately =
       body.start_immediately === undefined ? true : Boolean(body.start_immediately);
-    const initialStatus: "waiting" | "active" = startImmediately ? "active" : "waiting";
+    // Always start in 'waiting' (Lobby) so students can join first before teacher clicks Start.
+    // startImmediately = true => Lobby is open & visible to students; false => hidden draft prepared at home.
+    const isPublished = startImmediately ? 1 : 0;
+    const initialStatus: "waiting" | "active" = "waiting";
     const selectedParts: string[] = Array.isArray(body.selected_parts)
       ? body.selected_parts.map(String)
       : ["I", "II", "III"];
@@ -136,13 +139,14 @@ export async function POST(
     const gameId = await db.transaction(async (tx) => {
       const res = await tx.run(
         `INSERT INTO quiz_games
-         (classroom_id, teacher_id, title, code, status, duration_minutes, shuffle_questions, show_answers, control_mode, current_question_index, freeze_last_n, leaderboard_unfrozen, selected_parts_json, assets_json, started_at, ends_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?)`,
+         (classroom_id, teacher_id, title, code, status, is_published, duration_minutes, shuffle_questions, show_answers, control_mode, current_question_index, freeze_last_n, leaderboard_unfrozen, selected_parts_json, assets_json, started_at, ends_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?)`,
         classroomId,
         user.id,
         title,
         code,
         initialStatus,
+        isPublished,
         durationMinutes,
         shuffleQuestions,
         showAnswers,

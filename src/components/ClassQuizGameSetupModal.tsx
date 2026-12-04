@@ -636,9 +636,9 @@ export default function ClassQuizGameSetupModal({
                       : "border-slate-200 hover:border-slate-300 text-slate-600"
                   }`}
                 >
-                  <div className="text-xs font-bold">Bật ngay khi tạo</div>
+                  <div className="text-xs font-bold">Mở phòng chờ ngay</div>
                   <div className="text-[11px] opacity-80 mt-0.5">
-                    HS thấy ngay và bắt đầu thi đấu liền
+                    HS vào phòng chờ tập trung, đủ người GV bấm Bắt đầu
                   </div>
                 </button>
                 <button
@@ -802,8 +802,8 @@ export default function ClassQuizGameSetupModal({
             <FileText className="w-3.5 h-3.5" />
             <span>
               {startImmediately
-                ? "Học sinh vào Cổng HS sẽ thấy ngay vòng đấu này"
-                : "Đề sẽ lưu ở trạng thái Chờ — HS chưa nhìn thấy cho tới khi GV bấm Bật"}
+                ? "HS sẽ vào phòng chờ trước — đủ người GV bấm Bắt đầu để chạy đồng loạt"
+                : "Đề sẽ lưu ẩn hoàn toàn — HS chưa thấy cho tới khi GV bấm Mở phòng chờ"}
             </span>
           </div>
           <div className="flex items-center gap-2 ml-auto">
@@ -830,9 +830,7 @@ export default function ClassQuizGameSetupModal({
                 {creating
                   ? "Đang khởi tạo..."
                   : startImmediately
-                    ? controlMode === "teacher"
-                      ? `Bắt đầu (${effectiveQuestions.length} câu · GV chuyển câu)`
-                      : `Bắt đầu (${effectiveQuestions.length} câu · ${durationMinutes}p)`
+                    ? `Mở phòng chờ (${effectiveQuestions.length} câu)`
                     : `Lưu chuẩn bị trước (${effectiveQuestions.length} câu)`}
               </span>
             </button>

@@ -310,12 +310,12 @@ export default function StudentPortalPage() {
   }, [data]);
 
   const activeQuizGames = useMemo(
-    () => (data?.quizGames ?? []).filter((g) => g.status === "active"),
+    () => (data?.quizGames ?? []).filter((g) => g.status === "active" || g.status === "waiting"),
     [data]
   );
 
   const finishedQuizGames = useMemo(
-    () => (data?.quizGames ?? []).filter((g) => g.status !== "active"),
+    () => (data?.quizGames ?? []).filter((g) => g.status === "finished"),
     [data]
   );
 
@@ -889,9 +889,19 @@ export default function StudentPortalPage() {
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          Đang diễn ra
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
+                            g.status === "waiting"
+                              ? "bg-cyan-500/20 text-cyan-200 border-cyan-400/40"
+                              : "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                              g.status === "waiting" ? "bg-cyan-300" : "bg-emerald-400"
+                            }`}
+                          />
+                          {g.status === "waiting" ? "Phòng chờ đang mở" : "Đang diễn ra"}
                         </span>
                         <span className="text-xs font-semibold text-indigo-200">
                           {g.classroom_name}
@@ -914,7 +924,13 @@ export default function StudentPortalPage() {
                           : "bg-white/15 hover:bg-white/25 text-white"
                       }`}
                     >
-                      <span>{!done ? "Vào thi đấu" : "Xem BXH"}</span>
+                      <span>
+                        {g.status === "waiting"
+                          ? "Vào phòng chờ"
+                          : !done
+                            ? "Vào thi đấu"
+                            : "Xem BXH"}
+                      </span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   </div>

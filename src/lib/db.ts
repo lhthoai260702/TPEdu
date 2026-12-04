@@ -7,7 +7,7 @@ import { encryptPasswordForVault } from "./password-vault";
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 export interface RunResult {
   changes: number;
@@ -247,7 +247,8 @@ async function initSchema(db: DbClient) {
       teacher_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       title TEXT NOT NULL,
       code TEXT UNIQUE NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('waiting', 'active', 'finished')),
+      status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting', 'active', 'finished')),
+      is_published INTEGER NOT NULL DEFAULT 1,
       duration_minutes INTEGER NOT NULL DEFAULT 15,
       shuffle_questions INTEGER NOT NULL DEFAULT 1,
       show_answers INTEGER NOT NULL DEFAULT 0,
@@ -323,6 +324,9 @@ async function initSchema(db: DbClient) {
     await db.exec(
       "ALTER TABLE quiz_games ADD COLUMN leaderboard_unfrozen INTEGER NOT NULL DEFAULT 0"
     );
+  }
+  if (!quizGameCols.some((c) => c.name === "is_published")) {
+    await db.exec("ALTER TABLE quiz_games ADD COLUMN is_published INTEGER NOT NULL DEFAULT 1");
   }
 
   const examCols = await db.all<{ name: string }>("PRAGMA table_info(exams)");

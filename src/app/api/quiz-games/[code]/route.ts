@@ -24,6 +24,7 @@ interface QuizGameRow {
   title: string;
   code: string;
   status: "waiting" | "active" | "finished";
+  is_published?: number;
   duration_minutes: number;
   shuffle_questions: number;
   show_answers: number;
@@ -89,20 +90,21 @@ export async function GET(
       );
     }
 
-    if (game.status === "waiting") {
+    const isPublished = game.is_published === undefined ? true : Boolean(game.is_published);
+    if (!isPublished) {
       return NextResponse.json(
-        { error: "Đấu trường này đang được giáo viên chuẩn bị, chưa mở cho học sinh tham gia." },
+        { error: "Đấu trường này đang được giáo viên chuẩn bị, chưa mở phòng chờ." },
         { status: 403 }
       );
     }
 
-    // Auto-register participant on first open while game is active
+    // Auto-register participant on first open while game is waiting (lobby) or active
     const existingP = await db.get(
       "SELECT id FROM quiz_game_participants WHERE game_id = ? AND student_user_id = ?",
       game.id,
       user.id
     );
-    if (!existingP && game.status === "active") {
+    if (!existingP && (game.status === "waiting" || game.status === "active")) {
       await db.run(
         `INSERT OR IGNORE INTO quiz_game_participants
          (game_id, student_user_id, student_name, student_class, joined_at)
@@ -253,6 +255,7 @@ export async function GET(
       title: game.title,
       code: game.code,
       status: game.status,
+      is_published: game.is_published === undefined ? true : Boolean(game.is_published),
       duration_minutes: game.duration_minutes,
       shuffle_questions: controlMode !== "teacher" && Boolean(game.shuffle_questions),
       show_answers: Boolean(game.show_answers),
@@ -273,7 +276,7 @@ export async function GET(
       roster_count: rosterCountRow?.c ?? 0,
     },
     assets,
-    questions,
+    questions: !isTeacherOwner && game.status === "waiting" ? [] : questions,
     leaderboard: lbState.leaderboard,
     replay_frames: lbState.replay_frames,
     myProgress,
@@ -311,16 +314,26 @@ export async function PATCH(
   const body = await request.json().catch(() => ({}));
   const now = Date.now();
 
-  if (body.action === "start") {
+  if (body.action === "open_lobby") {
+    await db.run(
+      "UPDATE quiz_games SET is_published = 1, status = 'waiting' WHERE id = ?",
+      game.id
+    );
+  } else if (body.action === "hide") {
+    await db.run(
+      "UPDATE quiz_games SET is_published = 0, status = 'waiting' WHERE id = ?",
+      game.id
+    );
+  } else if (body.action === "start") {
     const endsAt = now + Math.max(1, Number(game.duration_minutes || 15)) * 60 * 1000;
     await db.run(
-      "UPDATE quiz_games SET status = 'active', started_at = ?, ends_at = ?, current_question_index = 0 WHERE id = ?",
+      "UPDATE quiz_games SET is_published = 1, status = 'active', started_at = ?, ends_at = ?, current_question_index = 0 WHERE id = ?",
       now,
       endsAt,
       game.id
     );
   } else if (body.action === "pause") {
-    await db.run("UPDATE quiz_games SET status = 'waiting' WHERE id = ?", game.id);
+    await db.run("UPDATE quiz_games SET is_published = 0, status = 'waiting' WHERE id = ?", game.id);
   } else if (body.action === "next_question") {
     const qCountRow = await db.get<{ c: number }>(
       "SELECT COUNT(*) as c FROM quiz_game_questions WHERE game_id = ?",
