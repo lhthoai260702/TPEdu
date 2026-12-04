@@ -55,8 +55,9 @@ export async function POST(
   }
 
   const now = Date.now();
-  if (game.status !== "active" || now >= game.ends_at) {
-    if (game.status === "active") {
+  const isTimedExpired = game.control_mode !== "teacher" && now >= game.ends_at;
+  if (game.status !== "active" || isTimedExpired) {
+    if (game.status === "active" && isTimedExpired) {
       await db.run("UPDATE quiz_games SET status = 'finished' WHERE id = ?", game.id);
     }
     return NextResponse.json(

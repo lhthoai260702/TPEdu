@@ -188,9 +188,9 @@ export default function StudentQuizGamePage() {
     };
   }, [loadGame]);
 
-  // Countdown timer
+  // Countdown timer (only in auto mode)
   useEffect(() => {
-    if (!game || game.status !== "active") return;
+    if (!game || game.status !== "active" || game.control_mode === "teacher") return;
     const iv = window.setInterval(() => {
       setRemainingMs((prev) => {
         const next = Math.max(0, prev - 1000);
@@ -396,16 +396,23 @@ export default function StudentQuizGamePage() {
               </div>
             ) : null}
 
-            <div
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-mono text-xs font-black border ${
-                remainingMs <= 60_000 && game.status === "active"
-                  ? "bg-rose-500/25 border-rose-400/50 text-rose-300 animate-pulse"
-                  : "bg-white/10 border-white/15 text-white"
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 text-amber-300" />
-              <span>{game.status === "finished" ? "00:00" : formatTimer(remainingMs)}</span>
-            </div>
+            {game.control_mode === "teacher" ? (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold border bg-violet-500/20 border-violet-400/40 text-violet-200">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>GV chuyển câu</span>
+              </div>
+            ) : (
+              <div
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-mono text-xs font-black border ${
+                  remainingMs <= 60_000 && game.status === "active"
+                    ? "bg-rose-500/25 border-rose-400/50 text-rose-300 animate-pulse"
+                    : "bg-white/10 border-white/15 text-white"
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 text-amber-300" />
+                <span>{game.status === "finished" ? "00:00" : formatTimer(remainingMs)}</span>
+              </div>
+            )}
           </div>
         </div>
 

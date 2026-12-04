@@ -192,9 +192,9 @@ export default function TeacherQuizGameArenaPage() {
     return () => window.clearInterval(iv);
   }, [game, isReplaying, loadState]);
 
-  // Smooth 1-second local countdown
+  // Smooth 1-second local countdown (only in auto mode)
   useEffect(() => {
-    if (!game || game.status !== "active") return;
+    if (!game || game.status !== "active" || game.control_mode === "teacher") return;
     const iv = window.setInterval(() => {
       setRemainingMs((prev) => {
         const next = Math.max(0, prev - 1000);
@@ -459,20 +459,33 @@ export default function TeacherQuizGameArenaPage() {
                   </button>
                 ) : (
                   <div className="grid grid-cols-3 gap-3 shrink-0">
-                    <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
-                      <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
-                        <Clock className="w-3.5 h-3.5" /> Còn lại
+                    {game.control_mode === "teacher" ? (
+                      <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
+                        <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
+                          <Sparkles className="w-3.5 h-3.5" /> Câu hiện tại
+                        </div>
+                        <div className="font-mono font-black text-xl sm:text-2xl mt-1 text-amber-300">
+                          {game.status === "finished"
+                            ? `${game.total_questions}/${game.total_questions}`
+                            : `${game.current_question_index + 1}/${game.total_questions}`}
+                        </div>
                       </div>
-                      <div
-                        className={`font-mono font-black text-xl sm:text-2xl mt-1 ${
-                          game.status === "active" && remainingMs <= 60_000
-                            ? "text-rose-300 animate-pulse"
-                            : "text-amber-300"
-                        }`}
-                      >
-                        {game.status === "finished" ? "00:00" : formatTimer(remainingMs)}
+                    ) : (
+                      <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
+                        <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
+                          <Clock className="w-3.5 h-3.5" /> Còn lại
+                        </div>
+                        <div
+                          className={`font-mono font-black text-xl sm:text-2xl mt-1 ${
+                            game.status === "active" && remainingMs <= 60_000
+                              ? "text-rose-300 animate-pulse"
+                              : "text-amber-300"
+                          }`}
+                        >
+                          {game.status === "finished" ? "00:00" : formatTimer(remainingMs)}
+                        </div>
                       </div>
-                    </div>
+                    )}
                     <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
                       <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
                         <Users className="w-3.5 h-3.5" /> Tham gia

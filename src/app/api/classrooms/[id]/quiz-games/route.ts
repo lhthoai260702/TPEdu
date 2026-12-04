@@ -30,10 +30,10 @@ export async function GET(
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
   }
 
-  // Auto-mark expired active games as finished
+  // Auto-mark expired active games as finished (only for auto-paced games)
   const now = Date.now();
   await db.run(
-    "UPDATE quiz_games SET status = 'finished' WHERE classroom_id = ? AND status = 'active' AND ends_at <= ?",
+    "UPDATE quiz_games SET status = 'finished' WHERE classroom_id = ? AND status = 'active' AND COALESCE(control_mode, 'auto') != 'teacher' AND ends_at <= ?",
     classroomId,
     now
   );

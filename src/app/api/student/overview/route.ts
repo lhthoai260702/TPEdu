@@ -156,7 +156,7 @@ export async function GET() {
       (async () => {
         await db.run(
           `UPDATE quiz_games SET status = 'finished'
-           WHERE classroom_id IN (${placeholders}) AND status = 'active' AND ends_at <= ?`,
+           WHERE classroom_id IN (${placeholders}) AND status = 'active' AND COALESCE(control_mode, 'auto') != 'teacher' AND ends_at <= ?`,
           ...classIds,
           nowMs
         );

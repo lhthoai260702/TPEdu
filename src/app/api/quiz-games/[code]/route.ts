@@ -64,7 +64,7 @@ export async function GET(
   }
 
   const now = Date.now();
-  if (game.status === "active" && now >= game.ends_at) {
+  if (game.status === "active" && game.control_mode !== "teacher" && now >= game.ends_at) {
     await db.run("UPDATE quiz_games SET status = 'finished' WHERE id = ?", game.id);
     game.status = "finished";
   }
