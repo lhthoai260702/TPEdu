@@ -18,9 +18,11 @@ import {
   History,
   Flag,
   CircleDot,
+  KeyRound,
 } from "lucide-react";
 import DuckRaceStage from "@/components/games/DuckRaceStage";
 import MarbleRaceStage from "@/components/games/MarbleRaceStage";
+import MysteryNumberStage from "@/components/games/MysteryNumberStage";
 
 export interface GameStudent {
   id: number;
@@ -34,7 +36,7 @@ interface StudentRandomGameModalProps {
   onClose: () => void;
 }
 
-type GameMode = "duck_race" | "marble_race";
+type GameMode = "duck_race" | "marble_race" | "mystery_number";
 
 // Lightweight Web Audio API sound effects (no external files needed)
 function createSoundEngine() {
@@ -315,6 +317,12 @@ export default function StudentRandomGameModal({
     return calledIds.map((id) => map.get(id)).filter((s): s is GameStudent => Boolean(s));
   }, [students, calledIds]);
 
+  const studentRollById = useMemo(() => {
+    const map = new Map<number, number>();
+    students.forEach((s, idx) => map.set(s.id, idx + 1));
+    return map;
+  }, [students]);
+
   return (
     <div
       ref={containerRef}
@@ -387,6 +395,22 @@ export default function StudentRandomGameModal({
               >
                 <CircleDot className="w-3.5 h-3.5" />
                 <span>Đua bi</span>
+              </button>
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => {
+                  setMode("mystery_number");
+                  setShowSummaryModal(false);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
+                  mode === "mystery_number"
+                    ? "bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Giải mã số</span>
               </button>
             </div>
 
@@ -465,10 +489,22 @@ export default function StudentRandomGameModal({
                 onLockSound={handleLockSound}
                 onFinish={handleRaceFinish}
               />
-            ) : (
+            ) : mode === "marble_race" ? (
               <MarbleRaceStage
                 students={eligibleStudents}
                 pickCount={effectivePickCount}
+                isRunning={isRunning}
+                runSignal={raceRunSignal}
+                soundOn={soundOn}
+                onRequestStart={handleStartGame}
+                onTickSound={handleTickSound}
+                onLockSound={handleLockSound}
+                onFinish={handleRaceFinish}
+              />
+            ) : (
+              <MysteryNumberStage
+                allStudents={students}
+                eligibleStudents={eligibleStudents}
                 isRunning={isRunning}
                 runSignal={raceRunSignal}
                 soundOn={soundOn}
@@ -504,17 +540,20 @@ export default function StudentRandomGameModal({
                         className="flex items-center gap-3 px-4 py-3 rounded-2xl bg-white/10 border border-amber-400/40 text-left"
                       >
                         <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center shrink-0">
-                          {idx + 1}
+                          {mode === "mystery_number"
+                            ? `#${studentRollById.get(w.id) ?? idx + 1}`
+                            : idx + 1}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="font-extrabold text-base sm:text-lg text-white truncate">
                             {w.full_name}
                           </div>
-                          {w.student_code && (
-                            <div className="text-xs text-amber-200/80 font-mono">
-                              Mã HS: {w.student_code}
-                            </div>
-                          )}
+                          <div className="text-xs text-amber-200/80 font-mono">
+                            {mode === "mystery_number" && (
+                              <span className="mr-2">STT #{studentRollById.get(w.id) ?? "?"}</span>
+                            )}
+                            {w.student_code && <span>Mã HS: {w.student_code}</span>}
+                          </div>
                         </div>
                         <Sparkles className="w-5 h-5 text-amber-300 shrink-0" />
                       </div>
@@ -549,69 +588,85 @@ export default function StudentRandomGameModal({
           <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-white/10 bg-slate-950/50 p-5 flex flex-col gap-5 overflow-y-auto">
             {/* Pick Count Selector */}
             <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold uppercase tracking-wider text-indigo-200">
-                  Số học sinh được chọn
-                </label>
-                <span className="text-xs text-slate-400">Tối đa {maxPick}</span>
-              </div>
+              {mode === "mystery_number" ? (
+                <div className="space-y-1">
+                  <div className="text-xs font-bold uppercase tracking-wider text-cyan-200 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Chế độ Giải mã STT</span>
+                  </div>
+                  <p className="text-xs text-slate-300/85 leading-relaxed">
+                    Mỗi lượt sẽ mở lần lượt <strong className="text-amber-300">5 manh mối</strong>{" "}
+                    và chốt hạ đúng <strong className="text-white">1 số thứ tự</strong> trong lớp
+                    (1 → {students.length}).
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold uppercase tracking-wider text-indigo-200">
+                      Số học sinh được chọn
+                    </label>
+                    <span className="text-xs text-slate-400">Tối đa {maxPick}</span>
+                  </div>
 
-              {/* Quick preset pills */}
-              <div className="grid grid-cols-5 gap-1.5">
-                {[1, 2, 3, 4, 5].map((num) => {
-                  const disabled = isRunning || num > eligibleStudents.length;
-                  const active = effectivePickCount === num;
-                  return (
+                  {/* Quick preset pills */}
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[1, 2, 3, 4, 5].map((num) => {
+                      const disabled = isRunning || num > eligibleStudents.length;
+                      const active = effectivePickCount === num;
+                      return (
+                        <button
+                          key={num}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => setPickCount(num)}
+                          className={`py-2 rounded-xl text-sm font-extrabold transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+                            active
+                              ? "bg-amber-400 text-slate-950 shadow"
+                              : "bg-white/10 text-white hover:bg-white/20"
+                          }`}
+                        >
+                          {num}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Fine-tune stepper */}
+                  <div className="flex items-center gap-2">
                     <button
-                      key={num}
                       type="button"
-                      disabled={disabled}
-                      onClick={() => setPickCount(num)}
-                      className={`py-2 rounded-xl text-sm font-extrabold transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
-                        active
-                          ? "bg-amber-400 text-slate-950 shadow"
-                          : "bg-white/10 text-white hover:bg-white/20"
-                      }`}
+                      disabled={isRunning || effectivePickCount <= 1}
+                      onClick={() => setPickCount((c) => Math.max(1, c - 1))}
+                      className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center transition cursor-pointer"
                     >
-                      {num}
+                      <Minus className="w-4 h-4" />
                     </button>
-                  );
-                })}
-              </div>
-
-              {/* Fine-tune stepper */}
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={isRunning || effectivePickCount <= 1}
-                  onClick={() => setPickCount((c) => Math.max(1, c - 1))}
-                  className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center transition cursor-pointer"
-                >
-                  <Minus className="w-4 h-4" />
-                </button>
-                <input
-                  type="number"
-                  min={1}
-                  max={maxPick}
-                  disabled={isRunning}
-                  value={effectivePickCount}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(val)) {
-                      setPickCount(Math.min(maxPick, Math.max(1, val)));
-                    }
-                  }}
-                  className="flex-1 h-10 bg-slate-900 border border-white/15 rounded-xl text-center font-extrabold text-base text-amber-300 outline-none focus:border-amber-400"
-                />
-                <button
-                  type="button"
-                  disabled={isRunning || effectivePickCount >= maxPick}
-                  onClick={() => setPickCount((c) => Math.min(maxPick, c + 1))}
-                  className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center transition cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </div>
+                    <input
+                      type="number"
+                      min={1}
+                      max={maxPick}
+                      disabled={isRunning}
+                      value={effectivePickCount}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10);
+                        if (!Number.isNaN(val)) {
+                          setPickCount(Math.min(maxPick, Math.max(1, val)));
+                        }
+                      }}
+                      className="flex-1 h-10 bg-slate-900 border border-white/15 rounded-xl text-center font-extrabold text-base text-amber-300 outline-none focus:border-amber-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={isRunning || effectivePickCount >= maxPick}
+                      onClick={() => setPickCount((c) => Math.min(maxPick, c + 1))}
+                      className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center transition cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                </>
+              )}
 
               {/* No-repeat toggle */}
               <label className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 cursor-pointer select-none">
