@@ -7,10 +7,11 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "teacher") {
+  if (!user || (user.role !== "teacher" && user.role !== "superadmin")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!user.permissions.classes) {
+  const isSuperAdmin = user.role === "superadmin";
+  if (!isSuperAdmin && !user.permissions.classes) {
     return NextResponse.json(
       { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
       { status: 403 }
@@ -21,25 +22,44 @@ export async function GET(
   const classroomId = Number(id);
   const db = await getDb();
 
-  const classroom = await db.get<{
-    id: number;
-    name: string;
-    grade: string;
-    academic_year: string;
-    join_code: string;
-    student_count: number;
-  }>(
-    `SELECT cl.id, cl.name, cl.grade, cl.academic_year, cl.join_code,
-            (SELECT COUNT(*) FROM students s WHERE s.classroom_id = cl.id) as student_count
-     FROM classrooms cl
-     WHERE cl.id = ? AND cl.teacher_id = ?`,
-    classroomId,
-    user.id
-  );
+  const classroom = isSuperAdmin
+    ? await db.get<{
+        id: number;
+        teacher_id: number;
+        name: string;
+        grade: string;
+        academic_year: string;
+        join_code: string;
+        student_count: number;
+      }>(
+        `SELECT cl.id, cl.teacher_id, cl.name, cl.grade, cl.academic_year, cl.join_code,
+                (SELECT COUNT(*) FROM students s WHERE s.classroom_id = cl.id) as student_count
+         FROM classrooms cl
+         WHERE cl.id = ?`,
+        classroomId
+      )
+    : await db.get<{
+        id: number;
+        teacher_id: number;
+        name: string;
+        grade: string;
+        academic_year: string;
+        join_code: string;
+        student_count: number;
+      }>(
+        `SELECT cl.id, cl.teacher_id, cl.name, cl.grade, cl.academic_year, cl.join_code,
+                (SELECT COUNT(*) FROM students s WHERE s.classroom_id = cl.id) as student_count
+         FROM classrooms cl
+         WHERE cl.id = ? AND cl.teacher_id = ?`,
+        classroomId,
+        user.id
+      );
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
   }
+
+  const ownerTeacherId = classroom.teacher_id;
 
   const rawExams = await db.all<{
     id: number;
@@ -57,7 +77,7 @@ export async function GET(
      WHERE e.teacher_id = ?
        AND (e.classroom_id = ? OR ec.classroom_id = ?)
      ORDER BY e.id DESC`,
-    user.id,
+    ownerTeacherId,
     classroomId,
     classroomId
   );
@@ -118,7 +138,7 @@ export async function GET(
      FROM assignments a
      WHERE a.teacher_id = ? AND a.classroom_id = ?
      ORDER BY a.id DESC`,
-    user.id,
+    ownerTeacherId,
     classroomId
   );
 

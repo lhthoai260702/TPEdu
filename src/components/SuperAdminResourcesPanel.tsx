@@ -1,9 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useDialog } from "@/components/DialogProvider";
+import ClassroomStatisticsPanel from "@/components/ClassroomStatisticsPanel";
+import SuperAdminExamDetailView from "@/components/SuperAdminExamDetailView";
 import { formatDateTime, normalizeExamResultMode } from "@/lib/utils";
 import {
+  ArrowLeft,
+  BarChart3,
+  ExternalLink,
   Search,
   Users,
   FileText,
@@ -78,6 +83,20 @@ interface ClassroomStudentRow {
   account_username: string | null;
 }
 
+interface AssignmentSubmissionRow {
+  id: number;
+  student_name: string;
+  student_class: string;
+  content: string;
+  attachment_name: string;
+  attachment_url: string;
+  status: string;
+  score: number | null;
+  feedback: string;
+  submitted_at: string;
+  graded_at: string | null;
+}
+
 export default function SuperAdminResourcesPanel({
   activeTab,
   classrooms,
@@ -99,6 +118,20 @@ export default function SuperAdminResourcesPanel({
   const [search, setSearch] = useState("");
   const [teacherFilter, setTeacherFilter] = useState<string>("all");
   const [busyKey, setBusyKey] = useState<string>("");
+
+  // Inline drill-down states
+  const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
+  const [selectedClassStats, setSelectedClassStats] = useState<SuperAdminClassroom | null>(null);
+
+  // Assignment submissions modal
+  const [viewingAssignment, setViewingAssignment] = useState<SuperAdminAssignment | null>(null);
+  const [assignmentSubs, setAssignmentSubs] = useState<AssignmentSubmissionRow[]>([]);
+  const [loadingAssignSubs, setLoadingAssignSubs] = useState(false);
+
+  useEffect(() => {
+    setSelectedExamId(null);
+    setSelectedClassStats(null);
+  }, [activeTab]);
 
   // Classroom students modal
   const [viewingClass, setViewingClass] = useState<SuperAdminClassroom | null>(null);
@@ -340,6 +373,21 @@ export default function SuperAdminResourcesPanel({
     }
   }
 
+  async function openAssignmentSubmissions(a: SuperAdminAssignment) {
+    setViewingAssignment(a);
+    setAssignmentSubs([]);
+    setLoadingAssignSubs(true);
+    try {
+      const res = await fetch(`/api/admin/resources?type=assignment_submissions&id=${a.id}`);
+      if (res.ok) {
+        const data = await res.json();
+        setAssignmentSubs(data.submissions || []);
+      }
+    } finally {
+      setLoadingAssignSubs(false);
+    }
+  }
+
   async function handleDeleteAssignment(a: SuperAdminAssignment) {
     const ok = await dialog.confirm({
       title: "Xóa bài tập",
@@ -360,6 +408,44 @@ export default function SuperAdminResourcesPanel({
     } finally {
       setBusyKey("");
     }
+  }
+
+  if (activeTab === "exams" && selectedExamId !== null) {
+    return (
+      <SuperAdminExamDetailView
+        examId={selectedExamId}
+        onBack={() => setSelectedExamId(null)}
+      />
+    );
+  }
+
+  if (activeTab === "classrooms" && selectedClassStats) {
+    return (
+      <div className="space-y-4">
+        <div className="bg-white rounded-2xl border border-slate-200/80 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSelectedClassStats(null)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Quay lại</span>
+            </button>
+            <div className="min-w-0">
+              <h2 className="font-bold text-slate-800 text-base truncate">
+                Thống kê &amp; Tổng hợp điểm · {selectedClassStats.name}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                GV: <strong>{selectedClassStats.teacher_name}</strong> ({selectedClassStats.teacher_email}) · Mã lớp:{" "}
+                <code className="font-bold text-blue-700">{selectedClassStats.join_code}</code>
+              </p>
+            </div>
+          </div>
+        </div>
+        <ClassroomStatisticsPanel classroomId={selectedClassStats.id} />
+      </div>
+    );
   }
 
   return (
@@ -470,6 +556,15 @@ export default function SuperAdminResourcesPanel({
                     <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button"
+                        onClick={() => setSelectedClassStats(c)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition cursor-pointer"
+                        title="Xem thống kê & tổng hợp điểm lớp"
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" />
+                        <span>Thống kê</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openClassStudents(c)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition cursor-pointer"
                         title="Xem danh sách học sinh"
@@ -534,9 +629,14 @@ export default function SuperAdminResourcesPanel({
                 return (
                   <tr key={e.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5 max-w-xs">
-                      <div className="font-semibold text-slate-800 truncate" title={e.title}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedExamId(e.id)}
+                        className="font-semibold text-slate-800 hover:text-blue-600 truncate block max-w-full text-left transition cursor-pointer"
+                        title={`Xem bảng điểm, thống kê & đáp án: ${e.title}`}
+                      >
                         {e.title}
-                      </div>
+                      </button>
                       <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-400">
                         <code className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
                           {e.share_code}
@@ -612,6 +712,15 @@ export default function SuperAdminResourcesPanel({
                     </td>
                     <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedExamId(e.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition cursor-pointer"
+                          title="Xem bảng điểm, thống kê & đáp án"
+                        >
+                          <BarChart3 className="w-3.5 h-3.5" />
+                          <span>Chi tiết</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -710,6 +819,15 @@ export default function SuperAdminResourcesPanel({
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
+                        onClick={() => openAssignmentSubmissions(a)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition cursor-pointer"
+                        title="Xem danh sách bài nộp & điểm"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Bài nộp</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           setEditingAssignment(a);
                           setAssignmentTitleDraft(a.title);
@@ -743,6 +861,104 @@ export default function SuperAdminResourcesPanel({
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Assignment Submissions Modal */}
+      {viewingAssignment && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setViewingAssignment(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-slate-800 text-base">
+                  Bài nộp &amp; Điểm · {viewingAssignment.title}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  GV: {viewingAssignment.teacher_name} · Thang điểm: {viewingAssignment.max_score}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingAssignment(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              {loadingAssignSubs ? (
+                <div className="p-10 flex items-center justify-center gap-2 text-slate-400 text-sm">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Đang tải danh sách bài nộp...</span>
+                </div>
+              ) : assignmentSubs.length === 0 ? (
+                <div className="p-10 text-center text-sm text-slate-400">
+                  Chưa có học sinh nào nộp bài tập này.
+                </div>
+              ) : (
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-slate-50 text-slate-500 text-xs uppercase sticky top-0">
+                    <tr>
+                      <th className="px-5 py-2.5">STT</th>
+                      <th className="px-5 py-2.5">Học sinh</th>
+                      <th className="px-5 py-2.5">Lớp</th>
+                      <th className="px-5 py-2.5">Điểm</th>
+                      <th className="px-5 py-2.5">Nhận xét / Đính kèm</th>
+                      <th className="px-5 py-2.5">Nộp lúc</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {assignmentSubs.map((s, idx) => (
+                      <tr key={s.id} className="hover:bg-slate-50/70">
+                        <td className="px-5 py-2.5 text-xs text-slate-400">{idx + 1}</td>
+                        <td className="px-5 py-2.5 font-semibold text-slate-800">
+                          {s.student_name}
+                        </td>
+                        <td className="px-5 py-2.5 text-xs text-slate-600">
+                          {s.student_class || "—"}
+                        </td>
+                        <td className="px-5 py-2.5">
+                          {s.status === "graded" && s.score !== null ? (
+                            <span className="inline-block text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700">
+                              {s.score} / {viewingAssignment.max_score}
+                            </span>
+                          ) : (
+                            <span className="inline-block text-xs font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-700">
+                              Chưa chấm
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-2.5 text-xs text-slate-600 max-w-xs">
+                          {s.feedback && <div className="truncate">{s.feedback}</div>}
+                          {s.attachment_url && (
+                            <a
+                              href={s.attachment_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-blue-600 hover:underline mt-0.5"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>{s.attachment_name || "Xem file nộp"}</span>
+                            </a>
+                          )}
+                          {!s.feedback && !s.attachment_url && "—"}
+                        </td>
+                        <td className="px-5 py-2.5 text-xs text-slate-500">
+                          {formatDateTime(s.submitted_at)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

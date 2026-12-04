@@ -46,6 +46,104 @@ export async function GET(request: Request) {
     return NextResponse.json({ students });
   }
 
+  if (type === "exam_detail" && id > 0) {
+    const exam = await db.get<{
+      id: number;
+      title: string;
+      description: string;
+      duration_minutes: number;
+      share_code: string;
+      show_answers: number;
+      is_published: number;
+      max_attempts: number;
+      due_date: string;
+      assets_json: string;
+      teacher_name: string;
+      teacher_email: string;
+    }>(
+      `SELECT e.id, e.title, e.description, e.duration_minutes, e.share_code,
+              e.show_answers, e.is_published, e.max_attempts, e.due_date, e.assets_json,
+              u.name as teacher_name, u.email as teacher_email
+       FROM exams e
+       JOIN users u ON u.id = e.teacher_id
+       WHERE e.id = ?`,
+      id
+    );
+    if (!exam) {
+      return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
+    }
+    const [questions, submissions, classrooms] = await Promise.all([
+      db.all<{
+        id: number;
+        order_index: number;
+        part: string;
+        question_type: string;
+        content: string;
+        option_a: string;
+        option_b: string;
+        option_c: string;
+        option_d: string;
+        correct_option: string;
+        explanation: string;
+        points: number;
+      }>("SELECT * FROM exam_questions WHERE exam_id = ? ORDER BY order_index ASC", id),
+      db.all<{
+        id: number;
+        student_user_id: number | null;
+        student_name: string;
+        student_class: string;
+        answers_json: string;
+        correct_count: number;
+        total_questions: number;
+        score: number;
+        duration_seconds: number;
+        submitted_at: string;
+      }>(
+        `SELECT id, student_user_id, student_name, student_class, answers_json,
+                correct_count, total_questions, score, duration_seconds, submitted_at
+         FROM exam_submissions
+         WHERE exam_id = ?
+         ORDER BY id DESC`,
+        id
+      ),
+      db.all<{ id: number; name: string }>(
+        `SELECT DISTINCT c.id, c.name
+         FROM classrooms c
+         LEFT JOIN exam_classrooms ec ON ec.classroom_id = c.id
+         LEFT JOIN exams e ON e.id = ?
+         WHERE ec.exam_id = ? OR e.classroom_id = c.id
+         ORDER BY c.name ASC`,
+        id,
+        id
+      ),
+    ]);
+    return NextResponse.json({ exam, questions, submissions, classrooms });
+  }
+
+  if (type === "assignment_submissions" && id > 0) {
+    const submissions = await db.all<{
+      id: number;
+      student_name: string;
+      student_class: string;
+      content: string;
+      attachment_name: string;
+      attachment_url: string;
+      status: string;
+      score: number | null;
+      feedback: string;
+      submitted_at: string;
+      graded_at: string | null;
+    }>(
+      `SELECT id, student_name, student_class, content, attachment_name, attachment_url,
+              status, score, feedback, submitted_at, graded_at
+       FROM assignment_submissions
+       WHERE assignment_id = ?
+       ORDER BY id DESC`,
+      id
+    );
+    return NextResponse.json({ submissions });
+  }
+
   const [classrooms, exams, examClassroomLinks, assignments] = await Promise.all([
     db.all<{
       id: number;

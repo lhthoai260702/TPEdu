@@ -48,10 +48,11 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "teacher") {
+  if (!user || (user.role !== "teacher" && user.role !== "superadmin")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!user.permissions.classes) {
+  const isSuperAdmin = user.role === "superadmin";
+  if (!isSuperAdmin && !user.permissions.classes) {
     return NextResponse.json(
       { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
       { status: 403 }
@@ -62,11 +63,16 @@ export async function POST(
   const classroomId = Number(id);
   const db = await getDb();
 
-  const classroom = await db.get<{ id: number; name: string }>(
-    "SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?",
-    classroomId,
-    user.id
-  );
+  const classroom = isSuperAdmin
+    ? await db.get<{ id: number; teacher_id: number; name: string }>(
+        "SELECT id, teacher_id, name FROM classrooms WHERE id = ?",
+        classroomId
+      )
+    : await db.get<{ id: number; teacher_id: number; name: string }>(
+        "SELECT id, teacher_id, name FROM classrooms WHERE id = ? AND teacher_id = ?",
+        classroomId,
+        user.id
+      );
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
@@ -94,7 +100,7 @@ export async function POST(
     `SELECT id, title, max_attempts
      FROM exams
      WHERE teacher_id = ? AND id IN (${placeholders})`,
-    user.id,
+    classroom.teacher_id,
     ...rawIds
   );
 

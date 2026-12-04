@@ -11,10 +11,11 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "teacher") {
+  if (!user || (user.role !== "teacher" && user.role !== "superadmin")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!user.permissions.exams && !user.permissions.classes) {
+  const isSuperAdmin = user.role === "superadmin";
+  if (!isSuperAdmin && !user.permissions.exams && !user.permissions.classes) {
     return NextResponse.json(
       { error: "Tài khoản chưa được cấp quyền xem thống kê đề thi." },
       { status: 403 }
@@ -29,19 +30,32 @@ export async function GET(
 
   const db = await getDb();
 
-  const exam = await db.get<{
-    id: number;
-    title: string;
-    share_code: string;
-    duration_minutes: number;
-    assets_json: string;
-  }>(
-    `SELECT id, title, share_code, duration_minutes, assets_json
-     FROM exams
-     WHERE id = ? AND teacher_id = ?`,
-    examId,
-    user.id
-  );
+  const exam = isSuperAdmin
+    ? await db.get<{
+        id: number;
+        title: string;
+        share_code: string;
+        duration_minutes: number;
+        assets_json: string;
+      }>(
+        `SELECT id, title, share_code, duration_minutes, assets_json
+         FROM exams
+         WHERE id = ?`,
+        examId
+      )
+    : await db.get<{
+        id: number;
+        title: string;
+        share_code: string;
+        duration_minutes: number;
+        assets_json: string;
+      }>(
+        `SELECT id, title, share_code, duration_minutes, assets_json
+         FROM exams
+         WHERE id = ? AND teacher_id = ?`,
+        examId,
+        user.id
+      );
 
   if (!exam) {
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
@@ -49,11 +63,16 @@ export async function GET(
 
   let classroom: { id: number; name: string } | null = null;
   if (classroomId) {
-    const cl = await db.get<{ id: number; name: string }>(
-      "SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?",
-      classroomId,
-      user.id
-    );
+    const cl = isSuperAdmin
+      ? await db.get<{ id: number; name: string }>(
+          "SELECT id, name FROM classrooms WHERE id = ?",
+          classroomId
+        )
+      : await db.get<{ id: number; name: string }>(
+          "SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?",
+          classroomId,
+          user.id
+        );
     if (cl) classroom = cl;
   }
 
