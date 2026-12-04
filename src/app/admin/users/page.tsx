@@ -5,6 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/utils";
 import { useDialog } from "@/components/DialogProvider";
+import SuperAdminResourcesPanel, {
+  type SuperAdminClassroom,
+  type SuperAdminExam,
+  type SuperAdminAssignment,
+} from "@/components/SuperAdminResourcesPanel";
 import {
   ALL_TEACHER_PERMISSIONS,
   EMPTY_TEACHER_PERMISSIONS,
@@ -31,6 +36,8 @@ import {
   SlidersHorizontal,
   Check,
   Copy,
+  FileText,
+  ClipboardList,
 } from "lucide-react";
 
 interface UserRecord {
@@ -158,7 +165,12 @@ export default function AdminUsersPage() {
   const dialog = useDialog();
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<UserRecord | null>(null);
+  const [mainTab, setMainTab] = useState<"users" | "classrooms" | "exams" | "assignments">("users");
   const [users, setUsers] = useState<UserRecord[]>([]);
+  const [allClassrooms, setAllClassrooms] = useState<SuperAdminClassroom[]>([]);
+  const [allExams, setAllExams] = useState<SuperAdminExam[]>([]);
+  const [allAssignments, setAllAssignments] = useState<SuperAdminAssignment[]>([]);
+  const [loadingResources, setLoadingResources] = useState(false);
   const [filter, setFilter] = useState<"all" | "teacher" | "student" | "admin" | "superadmin">("all");
 
   const [name, setName] = useState("");
@@ -201,6 +213,21 @@ export default function AdminUsersPage() {
     }
   }, []);
 
+  const loadResources = useCallback(async () => {
+    setLoadingResources(true);
+    try {
+      const res = await fetch("/api/admin/resources");
+      if (res.ok) {
+        const data = await res.json();
+        setAllClassrooms(data.classrooms || []);
+        setAllExams(data.exams || []);
+        setAllAssignments(data.assignments || []);
+      }
+    } finally {
+      setLoadingResources(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetch("/api/auth/me")
       .then((r) => r.json())
@@ -212,9 +239,12 @@ export default function AdminUsersPage() {
         } else {
           setCurrentUser(d.user);
           loadUsers();
+          if (d.user.role === "superadmin") {
+            loadResources();
+          }
         }
       });
-  }, [router, loadUsers]);
+  }, [router, loadUsers, loadResources]);
 
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault();
@@ -380,7 +410,11 @@ export default function AdminUsersPage() {
             </div>
             <div>
               <div className="font-bold text-base leading-none">TPEdu</div>
-              <div className="text-[11px] text-blue-200 mt-0.5">Quản trị hệ thống (Admin)</div>
+              <div className="text-[11px] text-blue-200 mt-0.5">
+                {currentUser?.role === "superadmin"
+                  ? "Quản trị tối cao (Super Admin)"
+                  : "Quản trị hệ thống (Admin)"}
+              </div>
             </div>
           </div>
 
@@ -417,6 +451,68 @@ export default function AdminUsersPage() {
           </div>
         )}
 
+        {/* Superadmin Main Navigation Tabs */}
+        {currentUser?.role === "superadmin" && (
+          <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-2xs">
+            {[
+              { id: "users" as const, label: "Tài khoản", count: users.length, icon: Users },
+              {
+                id: "classrooms" as const,
+                label: "Lớp học",
+                count: allClassrooms.length,
+                icon: BookOpen,
+              },
+              { id: "exams" as const, label: "Đề thi", count: allExams.length, icon: FileText },
+              {
+                id: "assignments" as const,
+                label: "Bài tập",
+                count: allAssignments.length,
+                icon: ClipboardList,
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = mainTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setMainTab(item.id)}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                    active
+                      ? "bg-blue-600 text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                  <span
+                    className={`text-xs px-2 py-0.5 rounded-full font-bold ${
+                      active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {mainTab !== "users" && currentUser?.role === "superadmin" ? (
+          <SuperAdminResourcesPanel
+            activeTab={mainTab}
+            classrooms={allClassrooms}
+            exams={allExams}
+            assignments={allAssignments}
+            loading={loadingResources}
+            onRefresh={loadResources}
+            onToast={(msg) => {
+              setToastMsg(msg);
+              setTimeout(() => setToastMsg(""), 4000);
+            }}
+          />
+        ) : (
+          <>
         {/* Summary Stats */}
         <div className="grid grid-cols-3 gap-4">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center gap-3">
@@ -768,6 +864,8 @@ export default function AdminUsersPage() {
             </table>
           </div>
         </div>
+          </>
+        )}
       </main>
 
       {/* Edit Teacher Permissions Modal */}
