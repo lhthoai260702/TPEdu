@@ -3,23 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Sparkles,
-  Radar,
-  CalendarHeart,
-  FlaskConical,
-  Calculator,
-  Compass,
-  KeyRound,
-  Lock,
-  Unlock,
   Play,
   FastForward,
-  ChevronRight,
-  Timer,
+  Calculator,
+  Trophy,
+  KeyRound,
 } from "lucide-react";
 import {
-  generateMysteryClues,
-  type ClueCategory,
-  type MysteryClue,
+  generateMysteryEquationRound,
+  type MysteryEquationRound,
+  type NumberFactCard,
 } from "@/lib/mystery-number-clues";
 
 interface StageStudent {
@@ -29,6 +22,7 @@ interface StageStudent {
 }
 
 interface MysteryNumberStageProps {
+  classroomName: string;
   allStudents: StageStudent[];
   eligibleStudents: StageStudent[];
   isRunning: boolean;
@@ -40,78 +34,57 @@ interface MysteryNumberStageProps {
   onFinish: (winners: StageStudent[]) => void;
 }
 
-const CATEGORY_STYLES: Record<
-  ClueCategory,
+const SLIDE_DURATION_MS = 3000;
+
+const ACCENT_MAP: Record<
+  NumberFactCard["accent"],
   {
-    border: string;
+    ring: string;
     bg: string;
+    numText: string;
     badge: string;
-    iconColor: string;
-    glow: string;
+    bar: string;
   }
 > = {
-  radar: {
-    border: "border-cyan-400/50",
-    bg: "from-cyan-500/15 via-slate-900/90 to-slate-900/95",
-    badge: "bg-cyan-500/20 text-cyan-200 border-cyan-400/40",
-    iconColor: "text-cyan-300",
-    glow: "shadow-[0_0_24px_rgba(34,211,238,0.18)]",
+  cyan: {
+    ring: "border-cyan-400/50 shadow-[0_0_45px_rgba(34,211,238,0.22)]",
+    bg: "from-cyan-500/15 via-slate-900/95 to-indigo-950/95",
+    numText: "from-cyan-200 via-sky-300 to-blue-400",
+    badge: "bg-cyan-500/20 border-cyan-400/40 text-cyan-200",
+    bar: "from-cyan-400 to-blue-500",
   },
-  math: {
-    border: "border-violet-400/50",
-    bg: "from-violet-500/15 via-slate-900/90 to-slate-900/95",
-    badge: "bg-violet-500/20 text-violet-200 border-violet-400/40",
-    iconColor: "text-violet-300",
-    glow: "shadow-[0_0_24px_rgba(167,139,250,0.18)]",
+  violet: {
+    ring: "border-violet-400/50 shadow-[0_0_45px_rgba(167,139,250,0.22)]",
+    bg: "from-violet-500/15 via-slate-900/95 to-indigo-950/95",
+    numText: "from-violet-200 via-purple-300 to-fuchsia-400",
+    badge: "bg-violet-500/20 border-violet-400/40 text-violet-200",
+    bar: "from-violet-400 to-fuchsia-500",
   },
-  holiday: {
-    border: "border-rose-400/50",
-    bg: "from-rose-500/15 via-slate-900/90 to-slate-900/95",
-    badge: "bg-rose-500/20 text-rose-200 border-rose-400/40",
-    iconColor: "text-rose-300",
-    glow: "shadow-[0_0_24px_rgba(251,113,133,0.18)]",
+  rose: {
+    ring: "border-rose-400/50 shadow-[0_0_45px_rgba(251,113,133,0.22)]",
+    bg: "from-rose-500/15 via-slate-900/95 to-indigo-950/95",
+    numText: "from-rose-200 via-pink-300 to-orange-300",
+    badge: "bg-rose-500/20 border-rose-400/40 text-rose-200",
+    bar: "from-rose-400 to-orange-400",
   },
-  chemistry: {
-    border: "border-emerald-400/50",
-    bg: "from-emerald-500/15 via-slate-900/90 to-slate-900/95",
-    badge: "bg-emerald-500/20 text-emerald-200 border-emerald-400/40",
-    iconColor: "text-emerald-300",
-    glow: "shadow-[0_0_24px_rgba(52,211,153,0.18)]",
+  emerald: {
+    ring: "border-emerald-400/50 shadow-[0_0_45px_rgba(52,211,153,0.22)]",
+    bg: "from-emerald-500/15 via-slate-900/95 to-indigo-950/95",
+    numText: "from-emerald-200 via-teal-300 to-cyan-300",
+    badge: "bg-emerald-500/20 border-emerald-400/40 text-emerald-200",
+    bar: "from-emerald-400 to-teal-400",
   },
-  culture: {
-    border: "border-fuchsia-400/50",
-    bg: "from-fuchsia-500/15 via-slate-900/90 to-slate-900/95",
-    badge: "bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/40",
-    iconColor: "text-fuchsia-300",
-    glow: "shadow-[0_0_24px_rgba(232,121,249,0.18)]",
-  },
-  cipher: {
-    border: "border-amber-400/60",
-    bg: "from-amber-500/20 via-slate-900/90 to-slate-900/95",
-    badge: "bg-amber-500/25 text-amber-200 border-amber-400/50",
-    iconColor: "text-amber-300",
-    glow: "shadow-[0_0_28px_rgba(251,191,36,0.24)]",
+  amber: {
+    ring: "border-amber-400/60 shadow-[0_0_45px_rgba(251,191,36,0.25)]",
+    bg: "from-amber-500/15 via-slate-900/95 to-indigo-950/95",
+    numText: "from-amber-200 via-yellow-300 to-orange-400",
+    badge: "bg-amber-500/20 border-amber-400/40 text-amber-200",
+    bar: "from-amber-400 to-orange-500",
   },
 };
 
-function CategoryIcon({ category, className }: { category: ClueCategory; className?: string }) {
-  switch (category) {
-    case "radar":
-      return <Radar className={className} />;
-    case "holiday":
-      return <CalendarHeart className={className} />;
-    case "chemistry":
-      return <FlaskConical className={className} />;
-    case "math":
-      return <Calculator className={className} />;
-    case "culture":
-      return <Compass className={className} />;
-    case "cipher":
-      return <KeyRound className={className} />;
-  }
-}
-
 export default function MysteryNumberStage({
+  classroomName,
   allStudents,
   eligibleStudents,
   isRunning,
@@ -122,17 +95,15 @@ export default function MysteryNumberStage({
   onLockSound,
   onFinish,
 }: MysteryNumberStageProps) {
-  const [targetStudent, setTargetStudent] = useState<StageStudent | null>(null);
-  const [targetNumber, setTargetNumber] = useState<number | null>(null);
-  const [clues, setClues] = useState<MysteryClue[]>([]);
-  const [revealedStep, setRevealedStep] = useState<number>(0); // 0..5
-  const [isDecryptingFinal, setIsDecryptingFinal] = useState<boolean>(false);
-  const [unlocked, setUnlocked] = useState<boolean>(false);
-  const [rollingDisplay, setRollingDisplay] = useState<string>("??");
-  const [autoPlay, setAutoPlay] = useState<boolean>(false);
+  const [round, setRound] = useState<MysteryEquationRound | null>(null);
+  const [winner, setWinner] = useState<StageStudent | null>(null);
+  // slide: 0 = idle, 1 = number 1, 2 = number 2, 3 = number 3, 4 = formula, 5 = final STT reveal
+  const [slide, setSlide] = useState<number>(0);
+  const [countdownPct, setCountdownPct] = useState<number>(100);
 
   const lastRunSignalRef = useRef<number>(runSignal);
   const timersRef = useRef<number[]>([]);
+  const finishedRef = useRef<boolean>(false);
 
   const clearAllTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -146,372 +117,316 @@ export default function MysteryNumberStage({
     return () => clearAllTimers();
   }, [clearAllTimers]);
 
-  // Map student.id -> 1-based STT in the full classroom roster
   const rollNumberById = useMemo(() => {
     const map = new Map<number, number>();
-    allStudents.forEach((s, idx) => {
-      map.set(s.id, idx + 1);
-    });
+    allStudents.forEach((s, idx) => map.set(s.id, idx + 1));
     return map;
   }, [allStudents]);
 
   const totalCount = Math.max(1, allStudents.length);
 
-  // Start a new mystery round whenever runSignal increments
+  const finishRound = useCallback(
+    (picked: StageStudent) => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      clearAllTimers();
+      setSlide(5);
+      setCountdownPct(0);
+      if (soundOn) onLockSound(5);
+
+      const t = window.setTimeout(() => {
+        onFinish([picked]);
+      }, 950);
+      timersRef.current.push(t);
+    },
+    [clearAllTimers, soundOn, onLockSound, onFinish]
+  );
+
+  // Start automatic 5-slide show when runSignal increments
   useEffect(() => {
     if (runSignal === lastRunSignalRef.current) return;
     lastRunSignalRef.current = runSignal;
     if (!isRunning || eligibleStudents.length === 0) return;
 
     clearAllTimers();
+    finishedRef.current = false;
+
     const picked = eligibleStudents[Math.floor(Math.random() * eligibleStudents.length)];
     const roll = rollNumberById.get(picked.id) ?? 1;
-    const generated = generateMysteryClues(roll, totalCount);
+    const eqRound = generateMysteryEquationRound(roll, classroomName, totalCount);
 
-    setTargetStudent(picked);
-    setTargetNumber(roll);
-    setClues(generated.clues);
-    setRevealedStep(1);
-    setIsDecryptingFinal(false);
-    setUnlocked(false);
-    setRollingDisplay("??");
-
+    setWinner(picked);
+    setRound(eqRound);
+    setSlide(1);
+    setCountdownPct(100);
     if (soundOn) onLockSound(0);
+
+    // Schedule slides 2, 3, 4, 5 automatically every 3 seconds
+    const t2 = window.setTimeout(() => {
+      setSlide(2);
+      if (soundOn) onLockSound(1);
+    }, SLIDE_DURATION_MS);
+
+    const t3 = window.setTimeout(() => {
+      setSlide(3);
+      if (soundOn) onLockSound(2);
+    }, SLIDE_DURATION_MS * 2);
+
+    const t4 = window.setTimeout(() => {
+      setSlide(4);
+      if (soundOn) onTickSound(780);
+    }, SLIDE_DURATION_MS * 3);
+
+    const t5 = window.setTimeout(() => {
+      finishRound(picked);
+    }, SLIDE_DURATION_MS * 4);
+
+    timersRef.current.push(t2, t3, t4, t5);
   }, [
     runSignal,
     isRunning,
     eligibleStudents,
     rollNumberById,
+    classroomName,
     totalCount,
     soundOn,
     onLockSound,
-    clearAllTimers,
-  ]);
-
-  const triggerFinalUnlock = useCallback(() => {
-    if (!targetStudent || targetNumber === null || isDecryptingFinal || unlocked) return;
-    setIsDecryptingFinal(true);
-    setAutoPlay(false);
-
-    let ticks = 0;
-    const maxTicks = 18;
-    const intervalId = window.setInterval(() => {
-      ticks += 1;
-      const randNum = 1 + Math.floor(Math.random() * totalCount);
-      setRollingDisplay(String(randNum).padStart(2, "0"));
-      if (soundOn) onTickSound(520 + ticks * 26);
-
-      if (ticks >= maxTicks) {
-        window.clearInterval(intervalId);
-        setRollingDisplay(String(targetNumber).padStart(2, "0"));
-        setIsDecryptingFinal(false);
-        setUnlocked(true);
-        if (soundOn) onLockSound(5);
-
-        const finishTimer = window.setTimeout(() => {
-          onFinish([targetStudent]);
-        }, 700);
-        timersRef.current.push(finishTimer);
-      }
-    }, 70);
-    timersRef.current.push(intervalId);
-  }, [
-    targetStudent,
-    targetNumber,
-    isDecryptingFinal,
-    unlocked,
-    totalCount,
-    soundOn,
     onTickSound,
-    onLockSound,
-    onFinish,
+    clearAllTimers,
+    finishRound,
   ]);
 
-  const handleNextStep = useCallback(() => {
-    if (!targetStudent || isDecryptingFinal || unlocked) return;
-    if (revealedStep < 4) {
-      const next = revealedStep + 1;
-      setRevealedStep(next);
-      if (soundOn) onLockSound(next);
-    } else if (revealedStep === 4) {
-      // Reveal step 5 clue AND trigger final slot-machine unlock!
-      setRevealedStep(5);
-      if (soundOn) onLockSound(4);
-      const t = window.setTimeout(() => {
-        triggerFinalUnlock();
-      }, 650);
-      timersRef.current.push(t);
-    }
-  }, [targetStudent, isDecryptingFinal, unlocked, revealedStep, soundOn, onLockSound, triggerFinalUnlock]);
-
-  const handleInstantReveal = useCallback(() => {
-    if (!targetStudent || isDecryptingFinal || unlocked) return;
-    setAutoPlay(false);
-    setRevealedStep(5);
-    triggerFinalUnlock();
-  }, [targetStudent, isDecryptingFinal, unlocked, triggerFinalUnlock]);
-
-  // Auto-play timer (3 seconds per step)
+  // Smooth countdown progress bar for slides 1..4
   useEffect(() => {
-    if (!autoPlay || !isRunning || revealedStep === 0 || revealedStep >= 5 || isDecryptingFinal || unlocked) {
+    if (slide < 1 || slide > 4) {
+      setCountdownPct(0);
       return;
     }
-    const id = window.setTimeout(() => {
-      handleNextStep();
-    }, 3000);
-    return () => window.clearTimeout(id);
-  }, [autoPlay, isRunning, revealedStep, isDecryptingFinal, unlocked, handleNextStep]);
+    const start = performance.now();
+    setCountdownPct(100);
+    const id = window.setInterval(() => {
+      const elapsed = performance.now() - start;
+      const remain = Math.max(0, 100 - (elapsed / SLIDE_DURATION_MS) * 100);
+      setCountdownPct(remain);
+      if (remain <= 0) window.clearInterval(id);
+    }, 40);
+    return () => window.clearInterval(id);
+  }, [slide]);
 
-  const visibleClues = useMemo(
-    () => clues.slice(0, revealedStep).reverse(),
-    [clues, revealedStep]
-  );
-
-  const progressPct = unlocked ? 100 : Math.min(95, revealedStep * 20);
+  const currentFact =
+    round && slide >= 1 && slide <= 3 ? round.cards[slide - 1] : null;
+  const activeAccent = currentFact ? ACCENT_MAP[currentFact.accent] : ACCENT_MAP.amber;
 
   return (
-    <div className="w-full max-w-3xl mx-auto flex flex-col gap-4">
-      {/* Top Vault & Progress Banner */}
-      <div className="relative rounded-3xl border border-indigo-400/30 bg-gradient-to-br from-slate-900/95 via-indigo-950/90 to-slate-950/95 p-4 sm:p-5 shadow-[0_0_40px_rgba(79,70,229,0.2)] overflow-hidden">
-        <div className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full bg-cyan-500/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-20 -left-20 w-56 h-56 rounded-full bg-amber-500/10 blur-3xl" />
-
-        <div className="relative flex flex-col sm:flex-row items-center justify-between gap-4">
-          {/* Left: Vault Number Core */}
-          <div className="flex items-center gap-4">
-            <div
-              className={`relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border-2 flex flex-col items-center justify-center transition-all duration-300 ${
-                unlocked
-                  ? "border-amber-400 bg-gradient-to-br from-amber-400/25 to-orange-500/25 shadow-[0_0_32px_rgba(251,191,36,0.45)] scale-105"
-                  : isDecryptingFinal
-                    ? "border-cyan-400 bg-cyan-500/15 shadow-[0_0_24px_rgba(34,211,238,0.4)]"
-                    : "border-indigo-400/40 bg-slate-900/80"
-              }`}
-            >
-              <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                STT
-              </span>
-              <span
-                className={`font-black font-mono text-3xl sm:text-4xl tracking-tight leading-none mt-0.5 ${
-                  unlocked
-                    ? "text-amber-300"
-                    : isDecryptingFinal
-                      ? "text-cyan-300"
-                      : "text-indigo-200/80"
+    <div className="w-full max-w-2xl mx-auto flex flex-col gap-4">
+      {/* Top Bar: Collected 3 Numbers + 5-Step Dots */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/80 border border-white/10 rounded-2xl px-4 py-3">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+            3 con số:
+          </span>
+          {[0, 1, 2].map((idx) => {
+            const unlockedChip = round && slide >= idx + 1;
+            const val = unlockedChip ? round.cards[idx].value : "?";
+            const isCurrent = slide === idx + 1;
+            return (
+              <div
+                key={idx}
+                className={`min-w-[44px] h-9 px-2.5 rounded-xl border font-mono font-black text-base flex items-center justify-center transition-all ${
+                  isCurrent
+                    ? "bg-amber-400 border-amber-200 text-slate-950 scale-110 shadow-[0_0_16px_rgba(251,191,36,0.45)]"
+                    : unlockedChip
+                      ? "bg-indigo-500/30 border-indigo-400/50 text-white"
+                      : "bg-slate-800/70 border-white/10 text-slate-500"
                 }`}
               >
-                {unlocked || isDecryptingFinal ? rollingDisplay : "??"}
-              </span>
-              <div className="mt-1">
-                {unlocked ? (
-                  <Unlock className="w-3.5 h-3.5 text-amber-300" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5 text-indigo-300/70" />
-                )}
+                {val}
               </div>
-            </div>
+            );
+          })}
+        </div>
 
-            <div className="text-center sm:text-left">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-200">
-                <Sparkles className="w-3 h-3" />
-                <span>Giải Mã Số Bí Ẩn · 1 → {totalCount}</span>
-              </div>
-              <h3 className="text-lg sm:text-xl font-black text-white mt-1.5">
-                {unlocked && targetStudent
-                  ? `#${targetNumber} · ${targetStudent.full_name}`
-                  : isDecryptingFinal
-                    ? "Đang giải mã số thứ tự..."
-                    : revealedStep === 0
-                      ? "Sẵn sàng truy tìm số thứ tự?"
-                      : `Manh mối ${revealedStep} / 5 đã được mở!`}
-              </h3>
-              <p className="text-xs text-slate-300/80 mt-0.5">
-                {unlocked
-                  ? "Mật mã đã mở hoàn toàn — xin mời lên bảng trả bài!"
-                  : revealedStep === 0
-                    ? "5 manh mối thú vị về ngày lễ, Hóa học, Toán học sẽ lần lượt hé lộ 1 bạn bất kỳ."
-                    : "Cả lớp cùng đoán xem số thứ tự bí ẩn thuộc về ai nhé!"}
-              </p>
+        <div className="flex items-center gap-1.5">
+          {[1, 2, 3, 4, 5].map((s) => (
+            <div
+              key={s}
+              className={`w-7 h-7 rounded-lg text-xs font-black flex items-center justify-center border transition-all ${
+                slide === 5
+                  ? "bg-amber-400 border-amber-300 text-slate-950"
+                  : slide === s
+                    ? "bg-cyan-400 border-cyan-200 text-slate-950 scale-110"
+                    : slide > s
+                      ? "bg-indigo-500/40 border-indigo-400/50 text-white"
+                      : "bg-slate-800/80 border-white/10 text-slate-500"
+              }`}
+            >
+              {s}
             </div>
-          </div>
-
-          {/* Right: 5-Step Progress Dots */}
-          <div className="flex flex-col items-center sm:items-end gap-2 shrink-0">
-            <div className="flex items-center gap-1.5">
-              {[1, 2, 3, 4, 5].map((step) => {
-                const done = revealedStep >= step;
-                const current = revealedStep === step && !unlocked;
-                return (
-                  <div
-                    key={step}
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-black border transition-all ${
-                      unlocked
-                        ? "bg-amber-400 border-amber-300 text-slate-950 shadow-sm"
-                        : current
-                          ? "bg-cyan-400 border-cyan-200 text-slate-950 scale-110 shadow-[0_0_14px_rgba(34,211,238,0.5)]"
-                          : done
-                            ? "bg-indigo-500/50 border-indigo-300/60 text-white"
-                            : "bg-slate-800/80 border-white/10 text-slate-500"
-                    }`}
-                  >
-                    {step}
-                  </div>
-                );
-              })}
-            </div>
-            <div className="w-44 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full transition-all duration-500 rounded-full ${
-                  unlocked
-                    ? "bg-gradient-to-r from-amber-400 to-orange-500"
-                    : "bg-gradient-to-r from-cyan-400 via-indigo-400 to-violet-400"
-                }`}
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          </div>
+          ))}
         </div>
       </div>
 
-      {/* Main Clues Stage */}
-      {revealedStep === 0 ? (
-        <div className="rounded-3xl border border-dashed border-indigo-400/35 bg-slate-900/60 p-7 sm:p-10 text-center space-y-5">
-          <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-200">
-              <Radar className="w-3.5 h-3.5" /> Radar khoanh vùng
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-400/30 text-rose-200">
-              <CalendarHeart className="w-3.5 h-3.5" /> Ngày lễ &amp; Lịch sử
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-200">
-              <FlaskConical className="w-3.5 h-3.5" /> Hóa học THPT
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-500/15 border border-violet-400/30 text-violet-200">
-              <Calculator className="w-3.5 h-3.5" /> Toán &amp; Nhị phân
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-200">
-              <KeyRound className="w-3.5 h-3.5" /> Chốt hạ STT
-            </span>
+      {/* Main Center Stage Card */}
+      {slide === 0 ? (
+        <div className="rounded-3xl border border-indigo-400/30 bg-gradient-to-br from-slate-900/95 via-indigo-950/90 to-slate-950/95 p-8 sm:p-10 text-center space-y-5 shadow-[0_0_40px_rgba(79,70,229,0.2)]">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-400 to-indigo-500 text-slate-950 flex items-center justify-center mx-auto shadow-lg shadow-cyan-500/25">
+            <KeyRound className="w-8 h-8" />
+          </div>
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-200">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>5 bảng tự động · 3 giây / bảng</span>
+            </div>
+            <h3 className="text-xl sm:text-2xl font-black text-white">
+              Giải Mã Số Thứ Tự (1 → {totalCount})
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
+              Lần lượt hiện <strong className="text-cyan-300">3 con số thú vị</strong> → gộp lại
+              thành <strong className="text-amber-300">phép tính (+ − × ÷)</strong> → chốt hạ{" "}
+              <strong className="text-emerald-300">STT học sinh</strong> lên trả bài!
+            </p>
           </div>
 
           <button
             type="button"
             onClick={onRequestStart}
-            className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-blue-500 to-indigo-500 hover:brightness-110 text-white font-extrabold text-sm sm:text-base shadow-[0_0_28px_rgba(56,189,248,0.35)] transition cursor-pointer"
+            className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base shadow-[0_0_28px_rgba(251,191,36,0.35)] transition cursor-pointer"
           >
             <Play className="w-4 h-4 fill-current" />
-            <span>Bắt đầu Giải Mã (5 manh mối)</span>
+            <span>Bắt đầu ngay!</span>
           </button>
         </div>
-      ) : (
-        <div className="space-y-3">
-          {/* Controls bar while round is active */}
-          {!unlocked && (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-900/75 border border-white/10 rounded-2xl px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={isDecryptingFinal}
-                  onClick={handleNextStep}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl font-extrabold text-xs sm:text-sm transition cursor-pointer disabled:opacity-50 ${
-                    revealedStep === 4
-                      ? "bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.4)] hover:brightness-110"
-                      : "bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950 shadow-sm hover:brightness-110"
-                  }`}
-                >
-                  <span>
-                    {revealedStep === 4
-                      ? "Mở manh mối 5 & Giải mã STT!"
-                      : `Mở manh mối ${revealedStep + 1} / 5`}
-                  </span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+      ) : slide >= 1 && slide <= 3 && currentFact ? (
+        /* SLIDES 1, 2, 3: Big Number on Top + Short Fun Fact */
+        <div
+          key={`slide-${slide}`}
+          className={`relative rounded-3xl border-2 bg-gradient-to-br p-8 sm:p-10 text-center space-y-5 overflow-hidden transition-all ${activeAccent.ring} ${activeAccent.bg}`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-white/10 text-white/90">
+              Bảng {slide} / 5
+            </span>
+            <span
+              className={`text-xs font-bold px-3 py-1 rounded-full border ${activeAccent.badge}`}
+            >
+              {currentFact.tag}
+            </span>
+          </div>
 
-                <button
-                  type="button"
-                  disabled={isDecryptingFinal || revealedStep >= 5}
-                  onClick={() => setAutoPlay((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer disabled:opacity-40 ${
-                    autoPlay
-                      ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200"
-                      : "bg-white/5 border-white/15 text-slate-300 hover:bg-white/10"
-                  }`}
-                >
-                  <Timer className="w-3.5 h-3.5" />
-                  <span>{autoPlay ? "Đang tự lật (3s)..." : "Tự động lật"}</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                disabled={isDecryptingFinal}
-                onClick={handleInstantReveal}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-300 text-xs font-semibold transition cursor-pointer disabled:opacity-40"
-              >
-                <FastForward className="w-3.5 h-3.5" />
-                <span>Lật nhanh</span>
-              </button>
+          {/* Giant Number on Top */}
+          <div className="py-2">
+            <div
+              className={`font-black font-mono text-7xl sm:text-8xl leading-none bg-gradient-to-b bg-clip-text text-transparent drop-shadow-[0_4px_24px_rgba(255,255,255,0.18)] ${activeAccent.numText}`}
+            >
+              {currentFact.value}
             </div>
-          )}
+          </div>
 
-          {/* Clue Cards (Newest on top with spotlight) */}
-          <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-            {visibleClues.map((clue, idx) => {
-              const isLatest = idx === 0;
-              const st = CATEGORY_STYLES[clue.category];
-              return (
-                <div
-                  key={clue.step}
-                  className={`rounded-2xl border bg-gradient-to-r transition-all ${st.bg} ${
-                    isLatest
-                      ? `${st.border} ${st.glow} p-4 sm:p-5`
-                      : "border-white/10 opacity-80 p-3.5"
-                  }`}
+          {/* Punchy Caption */}
+          <p className="text-lg sm:text-2xl font-extrabold text-white leading-snug max-w-lg mx-auto">
+            {currentFact.label}
+          </p>
+
+          {/* 3-second countdown bar */}
+          <div className="pt-2 space-y-2">
+            <div className="w-full h-2 rounded-full bg-slate-800/90 overflow-hidden">
+              <div
+                className={`h-full bg-gradient-to-r ${activeAccent.bar} transition-all duration-75`}
+                style={{ width: `${countdownPct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <span>Tự chuyển sau 3 giây...</span>
+              {winner && (
+                <button
+                  type="button"
+                  onClick={() => finishRound(winner)}
+                  className="inline-flex items-center gap-1 text-slate-300 hover:text-amber-300 font-semibold cursor-pointer"
                 >
-                  <div className="flex items-start gap-3.5">
-                    <div
-                      className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${st.badge}`}
-                    >
-                      <CategoryIcon category={clue.category} className={`w-5 h-5 ${st.iconColor}`} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[11px] font-black uppercase tracking-wider text-white/90 bg-white/10 px-2 py-0.5 rounded-md">
-                          Manh mối {clue.step}/5
-                        </span>
-                        <span
-                          className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${st.badge}`}
-                        >
-                          {clue.badge}
-                        </span>
-                        {clue.highlight && (
-                          <span className="ml-auto text-xs font-mono font-extrabold px-2.5 py-0.5 rounded-lg bg-slate-950/70 border border-white/15 text-amber-300">
-                            {clue.highlight}
-                          </span>
-                        )}
-                      </div>
-                      <h4
-                        className={`font-extrabold text-white mt-1.5 ${
-                          isLatest ? "text-base sm:text-lg" : "text-sm"
-                        }`}
-                      >
-                        {clue.title}
-                      </h4>
-                      <p
-                        className={`text-slate-200/90 mt-1 leading-relaxed ${
-                          isLatest ? "text-xs sm:text-sm" : "text-xs"
-                        }`}
-                      >
-                        {clue.content}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                  <FastForward className="w-3.5 h-3.5" />
+                  <span>Xem kết quả ngay</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      )}
+      ) : slide === 4 && round ? (
+        /* SLIDE 4: Combine all 3 numbers with random + - x ÷ */
+        <div
+          key="slide-4"
+          className="relative rounded-3xl border-2 border-amber-400/70 bg-gradient-to-br from-amber-500/20 via-indigo-950/95 to-slate-950/95 p-8 sm:p-10 text-center space-y-5 shadow-[0_0_50px_rgba(251,191,36,0.28)] overflow-hidden"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200">
+              Bảng 4 / 5 · Gộp 3 con số!
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-300">
+              <Calculator className="w-4 h-4" />
+              <span>Tính nhanh nào!</span>
+            </span>
+          </div>
+
+          <div className="py-4 px-4 rounded-2xl bg-slate-950/70 border border-amber-400/30">
+            <div className="font-mono font-black text-4xl sm:text-6xl text-amber-300 tracking-wide">
+              {round.formulaDisplay} = <span className="text-cyan-300">?</span>
+            </div>
+          </div>
+
+          <p className="text-sm sm:text-base font-bold text-slate-200">
+            Cả lớp nhẩm nhanh xem ai sắp lên bảng trả bài đây?!
+          </p>
+
+          <div className="pt-2 space-y-2">
+            <div className="w-full h-2 rounded-full bg-slate-800/90 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-75"
+                style={{ width: `${countdownPct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-amber-200/80">
+              <span>Chuẩn bị công bố kết quả...</span>
+              {winner && (
+                <button
+                  type="button"
+                  onClick={() => finishRound(winner)}
+                  className="inline-flex items-center gap-1 text-amber-200 hover:text-white font-semibold cursor-pointer"
+                >
+                  <FastForward className="w-3.5 h-3.5" />
+                  <span>Mở ngay</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : round && winner ? (
+        /* SLIDE 5: Final STT & Student Reveal */
+        <div
+          key="slide-5"
+          className="relative rounded-3xl border-2 border-emerald-400/70 bg-gradient-to-br from-emerald-500/20 via-indigo-950/95 to-slate-950/95 p-8 sm:p-10 text-center space-y-4 shadow-[0_0_55px_rgba(52,211,153,0.3)]"
+        >
+          <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-400/20 border border-emerald-400/40 text-emerald-200">
+            <Trophy className="w-3.5 h-3.5" />
+            <span>Bảng 5 / 5 · Kết quả chính thức!</span>
+          </div>
+
+          <div className="font-mono text-lg sm:text-xl font-bold text-amber-300">
+            {round.formulaSolved}
+          </div>
+
+          <div className="inline-flex flex-col items-center justify-center px-8 py-4 rounded-3xl bg-gradient-to-br from-amber-400/25 to-orange-500/25 border-2 border-amber-400 shadow-[0_0_32px_rgba(251,191,36,0.4)]">
+            <span className="text-xs font-extrabold uppercase tracking-widest text-amber-200">
+              Số thứ tự
+            </span>
+            <span className="font-mono font-black text-6xl sm:text-7xl text-amber-300 leading-none mt-1">
+              #{round.targetNumber}
+            </span>
+          </div>
+
+          <div className="text-2xl sm:text-3xl font-black text-white pt-1">
+            {winner.full_name}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

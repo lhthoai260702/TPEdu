@@ -503,6 +503,7 @@ export default function StudentRandomGameModal({
               />
             ) : (
               <MysteryNumberStage
+                classroomName={classroomName}
                 allStudents={students}
                 eligibleStudents={eligibleStudents}
                 isRunning={isRunning}
@@ -595,9 +596,9 @@ export default function StudentRandomGameModal({
                     <span>Chế độ Giải mã STT</span>
                   </div>
                   <p className="text-xs text-slate-300/85 leading-relaxed">
-                    Mỗi lượt sẽ mở lần lượt <strong className="text-amber-300">5 manh mối</strong>{" "}
-                    và chốt hạ đúng <strong className="text-white">1 số thứ tự</strong> trong lớp
-                    (1 → {students.length}).
+                    Tự động chạy <strong className="text-amber-300">5 bảng (3 giây/bảng)</strong>:
+                    3 con số thú vị → gộp phép tính (+ − × ÷) → chốt đúng{" "}
+                    <strong className="text-white">STT</strong> (1 → {students.length}).
                   </p>
                 </div>
               ) : (
