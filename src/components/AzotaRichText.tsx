@@ -1,6 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
+import { createPortal } from "react-dom";
+import { X, ZoomIn } from "lucide-react";
 
 export interface AssetItem {
   type: "image" | "mathml" | "mathtype";
@@ -19,6 +21,7 @@ const TOKEN_REGEX =
   /(\[img:\$([^$\]]+)\$\]|\[!m:\$([^$\]]+)\$\]|\[((?:![a-z]+)+):\$([\s\S]*?)\$\])/g;
 
 export default function AzotaRichText({ text, assets = {}, className = "" }: AzotaRichTextProps) {
+  const [zoomUrl, setZoomUrl] = useState<string | null>(null);
   if (!text) return null;
 
   const lines = text.split("\n");
@@ -43,14 +46,37 @@ export default function AzotaRichText({ text, assets = {}, className = "" }: Azo
             const imgKey = match[2];
             const asset = assets[imgKey];
             if (asset?.url) {
+              const imgUrl = asset.url;
               parts.push(
                 <span key={key} className="block my-2">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={asset.url}
-                    alt={imgKey}
-                    className="max-h-56 max-w-full rounded-lg border border-slate-200 bg-white p-1 inline-block"
-                  />
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    title="Chạm để phóng to hình ảnh"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      setZoomUrl(imgUrl);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        setZoomUrl(imgUrl);
+                      }
+                    }}
+                    className="relative inline-block max-w-full group cursor-zoom-in"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={imgUrl}
+                      alt={imgKey}
+                      className="max-h-56 max-w-full rounded-lg border border-slate-200 bg-white p-1 block"
+                    />
+                    <span className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-slate-900/70 text-white flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition">
+                      <ZoomIn className="w-4 h-4" />
+                    </span>
+                  </span>
                 </span>
               );
             } else {
@@ -142,6 +168,35 @@ export default function AzotaRichText({ text, assets = {}, className = "" }: Azo
           </React.Fragment>
         );
       })}
+      {zoomUrl &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+            onClick={() => setZoomUrl(null)}
+          >
+            <button
+              type="button"
+              onClick={() => setZoomUrl(null)}
+              aria-label="Đóng ảnh phóng to"
+              className="fixed top-4 right-4 z-[101] w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur transition cursor-pointer"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <div
+              className="max-w-[95vw] max-h-[88vh] overflow-auto rounded-2xl bg-white p-2 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={zoomUrl}
+                alt="Ảnh phóng to"
+                className="max-w-full max-h-[84vh] w-auto h-auto object-contain rounded-xl"
+              />
+            </div>
+          </div>,
+          document.body
+        )}
     </span>
   );
 }

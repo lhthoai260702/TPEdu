@@ -38,7 +38,20 @@ export default function SubmitAssignmentPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [content, setContent] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!file || !file.type.startsWith("image/")) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
@@ -203,7 +216,7 @@ export default function SubmitAssignmentPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f4f6fa] py-5 sm:py-8 px-3 sm:px-4">
+    <div className="min-h-screen bg-[#f4f6fa] pt-5 sm:pt-8 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-8 px-3 sm:px-4">
       <div className="max-w-2xl mx-auto space-y-4 sm:space-y-5">
         <Link
           href="/student"
@@ -309,13 +322,30 @@ export default function SubmitAssignmentPage() {
                 />
               </label>
               {file && (
-                <button
-                  type="button"
-                  onClick={() => setFile(null)}
-                  className="mt-2 text-xs font-medium text-red-600 hover:text-red-700 cursor-pointer"
-                >
-                  Xóa tệp đã chọn
-                </button>
+                <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  {previewUrl && (
+                    <div className="rounded-lg overflow-hidden border border-slate-200 bg-white flex justify-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={previewUrl}
+                        alt="Xem trước ảnh bài làm"
+                        className="max-h-64 max-w-full object-contain"
+                      />
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-600 truncate">
+                      {file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setFile(null)}
+                      className="font-semibold text-red-600 hover:text-red-700 shrink-0 cursor-pointer"
+                    >
+                      Xóa tệp
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
 

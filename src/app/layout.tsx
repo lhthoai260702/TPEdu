@@ -1,6 +1,13 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { DialogProvider } from "@/components/DialogProvider";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#172554",
+};
 
 export const metadata: Metadata = {
   title: "TPEdu — Nền tảng Học tập & Thi trắc nghiệm Tân Phước",
