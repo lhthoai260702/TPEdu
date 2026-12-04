@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
+import ExamStatisticsPanel from "@/components/ExamStatisticsPanel";
 import { formatDateTime, formatDuration, normalizeExamResultMode, type ExamResultMode } from "@/lib/utils";
 import {
   ArrowLeft,
@@ -92,7 +93,7 @@ export default function AdminExamDetailPage() {
   const [classrooms, setClassrooms] = useState<ClassroomOption[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const [tab, setTab] = useState<"submissions" | "questions">("submissions");
+  const [tab, setTab] = useState<"submissions" | "statistics" | "questions">("submissions");
   const [attemptTab, setAttemptTab] = useState<number | "best">(1);
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>("ALL");
   const [showClassDropdown, setShowClassDropdown] = useState(false);
@@ -830,7 +831,7 @@ export default function AdminExamDetailPage() {
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 bg-white p-1 rounded-xl border border-slate-200/80 w-fit">
+        <div className="flex flex-wrap gap-1 bg-white p-1 rounded-xl border border-slate-200/80 w-fit">
           <button
             onClick={() => setTab("submissions")}
             className={`px-4 py-2 rounded-lg text-sm font-semibold transition cursor-pointer ${
@@ -840,6 +841,17 @@ export default function AdminExamDetailPage() {
             }`}
           >
             Bảng điểm học sinh ({submissions.length})
+          </button>
+          <button
+            onClick={() => setTab("statistics")}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition cursor-pointer ${
+              tab === "statistics"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>Thống kê &amp; Điểm</span>
           </button>
           <button
             onClick={() => setTab("questions")}
@@ -1058,6 +1070,19 @@ export default function AdminExamDetailPage() {
               })
             )}
           </div>
+        ) : tab === "statistics" ? (
+          exam ? (
+            <ExamStatisticsPanel
+              examId={exam.id}
+              classrooms={
+                exam.classrooms && exam.classrooms.length > 0
+                  ? exam.classrooms
+                  : exam.classroom_id && exam.classroom_name
+                  ? [{ id: exam.classroom_id, name: exam.classroom_name }]
+                  : []
+              }
+            />
+          ) : null
         ) : (
           <div className="space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200/80 px-5 py-3 text-xs text-slate-600">
