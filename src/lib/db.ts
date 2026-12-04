@@ -7,7 +7,7 @@ import { encryptPasswordForVault } from "./password-vault";
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 export interface RunResult {
   changes: number;
