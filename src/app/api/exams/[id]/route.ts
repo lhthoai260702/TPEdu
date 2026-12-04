@@ -3,6 +3,40 @@ import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
 
+interface AssignedStudentRow {
+  id: number;
+  user_id: number | null;
+  student_code: string;
+  full_name: string;
+  classroom_id: number;
+  classroom_name: string;
+}
+
+async function fetchAssignedStudents(
+  db: Awaited<ReturnType<typeof getDb>>,
+  assignedClassrooms: Array<{ id: number; name: string }>,
+  fallbackClassroomId: unknown
+): Promise<AssignedStudentRow[]> {
+  const classroomIds =
+    assignedClassrooms.length > 0
+      ? assignedClassrooms.map((c) => c.id)
+      : fallbackClassroomId
+      ? [Number(fallbackClassroomId)]
+      : [];
+
+  if (classroomIds.length === 0) return [];
+
+  const placeholders = classroomIds.map(() => "?").join(", ");
+  return db.all<AssignedStudentRow>(
+    `SELECT s.id, s.user_id, s.student_code, s.full_name, s.classroom_id, cl.name as classroom_name
+     FROM students s
+     JOIN classrooms cl ON cl.id = s.classroom_id
+     WHERE s.classroom_id IN (${placeholders})
+     ORDER BY cl.name ASC, s.full_name ASC`,
+    ...classroomIds
+  );
+}
+
 export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
@@ -56,6 +90,12 @@ export async function GET(
     examId
   );
 
+  const assignedStudents = await fetchAssignedStudents(
+    db,
+    assignedClassrooms,
+    exam.classroom_id
+  );
+
   return NextResponse.json({
     exam: {
       ...exam,
@@ -64,6 +104,7 @@ export async function GET(
     },
     questions,
     submissions,
+    assigned_students: assignedStudents,
   });
 }
 
@@ -217,12 +258,19 @@ export async function PATCH(
     examId
   );
 
+  const assignedStudents = await fetchAssignedStudents(
+    db,
+    assignedClassrooms,
+    updated.classroom_id
+  );
+
   return NextResponse.json({
     exam: {
       ...updated,
       classroom_ids: assignedClassrooms.map((c) => c.id),
       classrooms: assignedClassrooms,
     },
+    assigned_students: assignedStudents,
   });
 }
 

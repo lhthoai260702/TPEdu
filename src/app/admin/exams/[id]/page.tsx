@@ -87,6 +87,15 @@ interface RankedSubmission extends Submission {
   total_attempts: number;
 }
 
+interface AssignedStudent {
+  id: number;
+  user_id: number | null;
+  student_code: string;
+  full_name: string;
+  classroom_id: number;
+  classroom_name: string;
+}
+
 export default function AdminExamDetailPage() {
   const params = useParams();
   const id = String(params.id);
@@ -95,6 +104,7 @@ export default function AdminExamDetailPage() {
   const [classrooms, setClassrooms] = useState<ClassroomOption[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [assignedStudents, setAssignedStudents] = useState<AssignedStudent[]>([]);
   const [tab, setTab] = useState<"submissions" | "statistics" | "questions">("submissions");
   const [attemptTab, setAttemptTab] = useState<number | "best">(1);
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>("ALL");
@@ -138,6 +148,7 @@ export default function AdminExamDetailPage() {
         setExam(d.exam);
         setQuestions(d.questions || []);
         setSubmissions(d.submissions || []);
+        setAssignedStudents(d.assigned_students || []);
       }
       if (c) {
         setClassrooms(c.classrooms || []);
@@ -159,6 +170,9 @@ export default function AdminExamDetailPage() {
     if (res.ok) {
       const data = await res.json();
       setExam(data.exam);
+      if (Array.isArray(data.assigned_students)) {
+        setAssignedStudents(data.assigned_students);
+      }
     }
   }
 
@@ -402,25 +416,77 @@ export default function AdminExamDetailPage() {
     return attemptData.byAttempt.get(attemptTab) || [];
   }, [attemptData, attemptTab]);
 
-  // All class names present in any submission (for stable class filter chips)
+  // All class names present in any submission or assigned classroom (for stable class filter chips)
   const allClassNames = useMemo(() => {
     const set = new Set<string>();
     for (const sub of submissions) {
       set.add((sub.student_class || "").trim() || "Chưa phân lớp");
     }
+    for (const st of assignedStudents) {
+      if (st.classroom_name.trim()) {
+        set.add(st.classroom_name.trim());
+      }
+    }
     return [...set].sort((a, b) => a.localeCompare(b, "vi"));
-  }, [submissions]);
+  }, [submissions, assignedStudents]);
 
-  // Group active-tab submissions by classroom name (sorted alphabetically)
+  // Show unsubmitted assigned students on "Lần 1" and "Điểm cao nhất" tabs
+  const showUnsubmitted = attemptTab === 1 || attemptTab === "best";
+
+  const unsubmittedByClass = useMemo(() => {
+    const submittedUserIds = new Set<number>();
+    const submittedNameClassKeys = new Set<string>();
+    for (const sub of submissions) {
+      if (sub.student_user_id) {
+        submittedUserIds.add(sub.student_user_id);
+      }
+      const nameNorm = (sub.student_name || "").trim().toLowerCase();
+      const classNorm = (sub.student_class || "").trim().toLowerCase();
+      if (nameNorm) {
+        submittedNameClassKeys.add(`${classNorm}::${nameNorm}`);
+      }
+    }
+
+    const map = new Map<string, AssignedStudent[]>();
+    for (const st of assignedStudents) {
+      const hasSubmittedById = st.user_id !== null && submittedUserIds.has(st.user_id);
+      const classNorm = st.classroom_name.trim().toLowerCase();
+      const nameNorm = st.full_name.trim().toLowerCase();
+      const hasSubmittedByName = submittedNameClassKeys.has(`${classNorm}::${nameNorm}`);
+      if (hasSubmittedById || hasSubmittedByName) continue;
+
+      const classKey = st.classroom_name.trim() || "Chưa phân lớp";
+      if (!map.has(classKey)) map.set(classKey, []);
+      map.get(classKey)!.push(st);
+    }
+
+    for (const [k, arr] of map.entries()) {
+      arr.sort((a, b) => a.full_name.localeCompare(b.full_name, "vi"));
+      map.set(k, arr);
+    }
+
+    return map;
+  }, [submissions, assignedStudents]);
+
+  // Group active-tab submissions (+ unsubmitted students on Lần 1 / Điểm cao nhất) by classroom name
   const groupedByClass = useMemo(() => {
-    const groups = new Map<string, RankedSubmission[]>();
+    const groups = new Map<
+      string,
+      { submissions: RankedSubmission[]; unsubmitted: AssignedStudent[] }
+    >();
     for (const sub of activeSubmissions) {
       const key = (sub.student_class || "").trim() || "Chưa phân lớp";
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(sub);
+      if (!groups.has(key)) groups.set(key, { submissions: [], unsubmitted: [] });
+      groups.get(key)!.submissions.push(sub);
+    }
+    if (showUnsubmitted) {
+      for (const [cls, missingList] of unsubmittedByClass.entries()) {
+        if (!groups.has(cls)) groups.set(cls, { submissions: [], unsubmitted: [] });
+        groups.get(cls)!.unsubmitted = missingList;
+      }
     }
     return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], "vi"));
-  }, [activeSubmissions]);
+  }, [activeSubmissions, showUnsubmitted, unsubmittedByClass]);
 
   const visibleGroups =
     selectedClassFilter === "ALL"
@@ -1072,7 +1138,7 @@ export default function AdminExamDetailPage() {
                   </button>
                   {allClassNames.map((className) => {
                     const cnt =
-                      groupedByClass.find(([cls]) => cls === className)?.[1].length ?? 0;
+                      groupedByClass.find(([cls]) => cls === className)?.[1].submissions.length ?? 0;
                     return (
                       <button
                         key={className}
@@ -1101,10 +1167,15 @@ export default function AdminExamDetailPage() {
                   : `Chưa có học sinh nào nộp bài ở Lần ${attemptTab}.`}
               </div>
             ) : (
-              visibleGroups.map(([className, classSubs]) => {
-                const classAvg = (
-                  classSubs.reduce((sum, s) => sum + s.score, 0) / classSubs.length
-                ).toFixed(2);
+              visibleGroups.map(([className, group]) => {
+                const classSubs = group.submissions;
+                const classUnsubmitted = group.unsubmitted;
+                const classAvg =
+                  classSubs.length > 0
+                    ? (
+                        classSubs.reduce((sum, s) => sum + s.score, 0) / classSubs.length
+                      ).toFixed(2)
+                    : "—";
                 const isBestTab = attemptTab === "best";
                 return (
                   <div
@@ -1126,10 +1197,17 @@ export default function AdminExamDetailPage() {
                             ? `${classSubs.length} học sinh · Điểm cao nhất`
                             : `Lần ${attemptTab} · ${classSubs.length} bài nộp`}
                         </span>
+                        {classUnsubmitted.length > 0 && (
+                          <span className="text-xs px-2 py-0.5 rounded-md font-semibold bg-red-50 text-red-600">
+                            Chưa làm: {classUnsubmitted.length}
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-500">
                         {isBestTab ? "Điểm TB cao nhất lớp: " : `Điểm TB lớp (Lần ${attemptTab}): `}
-                        <strong className="text-indigo-700">{classAvg} / 10</strong>
+                        <strong className="text-indigo-700">
+                          {classAvg === "—" ? "—" : `${classAvg} / 10`}
+                        </strong>
                       </div>
                     </div>
 
@@ -1198,6 +1276,25 @@ export default function AdminExamDetailPage() {
                                   <span>Xem chi tiết</span>
                                 </button>
                               </td>
+                            </tr>
+                          ))}
+                          {classUnsubmitted.map((st, idx) => (
+                            <tr
+                              key={`unsubmitted-${st.id}`}
+                              className="hover:bg-red-50/30 transition"
+                            >
+                              <td className="px-5 py-3 text-slate-400">
+                                {classSubs.length + idx + 1}
+                              </td>
+                              <td className="px-5 py-3 font-semibold text-red-600">
+                                {st.full_name}
+                              </td>
+                              <td className="px-5 py-3 text-slate-400">—</td>
+                              <td className="px-5 py-3 text-slate-400">—</td>
+                              {isBestTab && <td className="px-5 py-3 text-slate-400">—</td>}
+                              <td className="px-5 py-3 text-slate-400">—</td>
+                              <td className="px-5 py-3 text-slate-400">—</td>
+                              <td className="px-5 py-3 text-right text-slate-400">—</td>
                             </tr>
                           ))}
                         </tbody>
