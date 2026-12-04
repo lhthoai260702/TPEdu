@@ -164,6 +164,7 @@ export default function AdminUsersPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [role, setRole] = useState<"admin" | "teacher" | "student">("teacher");
   const [revealedIds, setRevealedIds] = useState<Record<number, boolean>>({});
   const [revealAllPasswords, setRevealAllPasswords] = useState(false);
@@ -219,6 +220,10 @@ export default function AdminUsersPage() {
     e.preventDefault();
     setError("");
     setSuccess("");
+    if (password !== confirmPassword) {
+      setError("Mật khẩu xác nhận không khớp. Vui lòng nhập lại.");
+      return;
+    }
     setSaving(true);
     try {
       const payload: Record<string, unknown> = { name, email, password, role };
@@ -246,6 +251,7 @@ export default function AdminUsersPage() {
         setName("");
         setEmail("");
         setPassword("");
+        setConfirmPassword("");
         setCreatePerms({ ...EMPTY_TEACHER_PERMISSIONS });
         loadUsers();
       }
@@ -462,7 +468,7 @@ export default function AdminUsersPage() {
           )}
 
           <form onSubmit={handleCreateUser} className="space-y-5">
-            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <select
                 value={role}
                 onChange={(e) => {
@@ -507,6 +513,20 @@ export default function AdminUsersPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Mật khẩu (≥ 6 ký tự) *"
                 className="px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Xác nhận mật khẩu *"
+                className={`px-3.5 py-2.5 border rounded-xl text-sm outline-none focus:ring-2 ${
+                  confirmPassword && confirmPassword !== password
+                    ? "border-red-300 bg-red-50/40 focus:ring-red-500"
+                    : "border-slate-200 focus:ring-blue-500"
+                }`}
               />
 
               <button
