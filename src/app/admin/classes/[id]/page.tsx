@@ -71,6 +71,8 @@ function ClassDetailContent({
   const [fullName, setFullName] = useState("");
   const [studentCode, setStudentCode] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [addError, setAddError] = useState("");
   const [saving, setSaving] = useState(false);
 
   // Reset password modal state
@@ -127,6 +129,11 @@ function ClassDetailContent({
   async function handleAddStudent(e: React.FormEvent) {
     e.preventDefault();
     if (!fullName.trim()) return;
+    setAddError("");
+    if (password.trim() && password.trim().length < 6) {
+      setAddError("Mật khẩu phải có tối thiểu 6 ký tự.");
+      return;
+    }
     setSaving(true);
     const res = await fetch(`/api/classrooms/${id}/students`, {
       method: "POST",
@@ -135,14 +142,27 @@ function ClassDetailContent({
         full_name: fullName,
         student_code: studentCode,
         email,
+        password: password.trim(),
       }),
     });
+    const data = await res.json().catch(() => ({}));
     setSaving(false);
     if (res.ok) {
+      const addedName = fullName.trim();
+      const usedPassword = password.trim() || "123456";
       setFullName("");
       setStudentCode("");
       setEmail("");
+      setPassword("");
+      setToastMsg(
+        data.account_created
+          ? `Đã thêm ${addedName} và tạo tài khoản đăng nhập (mật khẩu: ${usedPassword}).`
+          : `Đã thêm học sinh ${addedName} vào lớp.`
+      );
+      setTimeout(() => setToastMsg(""), 5000);
       loadData();
+    } else {
+      setAddError(data.error || "Không thể thêm học sinh. Vui lòng thử lại.");
     }
   }
 
@@ -368,7 +388,7 @@ function ClassDetailContent({
                   <span>Nhập từ file Excel</span>
                 </button>
               </div>
-              <form onSubmit={handleAddStudent} className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <form onSubmit={handleAddStudent} className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <input
                   type="text"
                   value={studentCode}
@@ -391,6 +411,13 @@ function ClassDetailContent({
                   placeholder="Tên đăng nhập (tùy chọn)"
                   className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
                 />
+                <input
+                  type="text"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Mật khẩu (mặc định: 123456)"
+                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                />
                 <button
                   type="submit"
                   disabled={saving}
@@ -399,6 +426,12 @@ function ClassDetailContent({
                   {saving ? "Đang thêm..." : "+ Thêm học sinh"}
                 </button>
               </form>
+              {addError && (
+                <div className="mt-3 flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{addError}</span>
+                </div>
+              )}
             </div>
 
             {/* Student Table */}

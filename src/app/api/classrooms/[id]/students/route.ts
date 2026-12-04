@@ -36,20 +36,49 @@ export async function POST(
   const body = await request.json();
   const fullName = String(body.full_name || "").trim();
   const studentCode = String(body.student_code || "").trim();
-  const email = String(body.email || "").trim();
+  const rawEmail = String(body.email || "").trim();
+  const email = rawEmail.toLowerCase();
+  const rawPassword = String(body.password || "").trim();
 
   if (!fullName) {
     return NextResponse.json({ error: "Vui lòng nhập họ tên học sinh." }, { status: 400 });
   }
 
+  if (rawPassword && rawPassword.length < 6) {
+    return NextResponse.json(
+      { error: "Mật khẩu phải có tối thiểu 6 ký tự." },
+      { status: 400 }
+    );
+  }
+
   let linkedUserId: number | null = null;
+  let accountCreated = false;
   if (email) {
-    const matchedUser = await db.get<{ id: number }>(
-      "SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND role = 'student'",
+    const matchedUser = await db.get<{ id: number; role: string }>(
+      "SELECT id, role FROM users WHERE LOWER(email) = LOWER(?)",
       email
     );
     if (matchedUser) {
+      if (matchedUser.role !== "student") {
+        return NextResponse.json(
+          { error: `Tên đăng nhập "${rawEmail}" đã thuộc tài khoản giáo viên/quản trị.` },
+          { status: 400 }
+        );
+      }
       linkedUserId = matchedUser.id;
+    } else {
+      const effectivePassword = rawPassword || "123456";
+      const passwordHash = bcrypt.hashSync(effectivePassword, 10);
+      const passwordEncrypted = encryptPasswordForVault(effectivePassword);
+      const userRes = await db.run(
+        "INSERT INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, 'student')",
+        fullName,
+        email,
+        passwordHash,
+        passwordEncrypted
+      );
+      linkedUserId = Number(userRes.lastInsertRowid);
+      accountCreated = true;
     }
   }
 
@@ -66,7 +95,7 @@ export async function POST(
     "SELECT * FROM students WHERE id = ?",
     Number(res.lastInsertRowid)
   );
-  return NextResponse.json({ student }, { status: 201 });
+  return NextResponse.json({ student, account_created: accountCreated }, { status: 201 });
 }
 
 export async function PATCH(
@@ -145,10 +174,35 @@ export async function PATCH(
   }
 
   if (!targetUser) {
-    return NextResponse.json(
-      { error: "Học sinh này chưa có tài khoản đăng nhập trong hệ thống." },
-      { status: 400 }
+    const usernameLower = (student.email || "").trim().toLowerCase();
+    if (!usernameLower) {
+      return NextResponse.json(
+        { error: "Học sinh này chưa có tên đăng nhập để tạo tài khoản." },
+        { status: 400 }
+      );
+    }
+
+    const passwordHash = bcrypt.hashSync(newPassword, 10);
+    const passwordEncrypted = encryptPasswordForVault(newPassword);
+    const userRes = await db.run(
+      "INSERT INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, 'student')",
+      student.full_name,
+      usernameLower,
+      passwordHash,
+      passwordEncrypted
     );
+    const newUserId = Number(userRes.lastInsertRowid);
+    await db.run(
+      "UPDATE students SET user_id = ?, email = ? WHERE id = ?",
+      newUserId,
+      usernameLower,
+      student.id
+    );
+
+    return NextResponse.json({
+      ok: true,
+      message: `Đã tạo tài khoản và cập nhật mật khẩu mới cho học sinh ${student.full_name}.`,
+    });
   }
 
   if (targetUser.role !== "student") {
