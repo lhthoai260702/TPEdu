@@ -3,17 +3,25 @@ import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
 import { createSession, type UserRole } from "@/lib/auth";
 import { parseTeacherPermissions } from "@/lib/teacher-permissions";
-import { checkRateLimit, getClientIp, resetRateLimit } from "@/lib/rate-limit";
+import {
+  getClientIp,
+  getRateLimitStatus,
+  recordRateLimitFailure,
+  resetRateLimit,
+} from "@/lib/rate-limit";
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const MAX_IP_FAILURES = 10;
+const MAX_ACCOUNT_IP_FAILURES = 5;
 
 export async function POST(request: Request) {
   try {
     const ip = getClientIp(request);
-    const ipLimit = await checkRateLimit(`login:ip:${ip}`, 30, LOGIN_WINDOW_MS);
+    const ipFailKey = `login:fail:ip:${ip}`;
+    const ipLimit = await getRateLimitStatus(ipFailKey, MAX_IP_FAILURES);
     if (!ipLimit.allowed) {
       return NextResponse.json(
-        { error: "Quá nhiều lần đăng nhập thất bại. Vui lòng thử lại sau ít phút." },
+        { error: "Quá nhiều lần đăng nhập thất bại từ thiết bị này. Vui lòng thử lại sau ít phút." },
         {
           status: 429,
           headers: { "Retry-After": String(ipLimit.retryAfterSeconds) },
@@ -32,19 +40,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const accountKey = `login:acct:${ip}:${username}`;
-    const userKey = `login:user:${username}`;
-    const [acctLimit, userLimit] = await Promise.all([
-      checkRateLimit(accountKey, 10, LOGIN_WINDOW_MS),
-      checkRateLimit(userKey, 20, LOGIN_WINDOW_MS),
-    ]);
-    if (!acctLimit.allowed || !userLimit.allowed) {
-      const retryAfter = Math.max(acctLimit.retryAfterSeconds, userLimit.retryAfterSeconds);
+    const accountFailKey = `login:fail:acct:${ip}:${username}`;
+    const acctLimit = await getRateLimitStatus(accountFailKey, MAX_ACCOUNT_IP_FAILURES);
+    if (!acctLimit.allowed) {
       return NextResponse.json(
-        { error: "Tài khoản tạm thời bị giới hạn đăng nhập. Vui lòng thử lại sau." },
+        { error: "Quá nhiều lần nhập sai cho tài khoản này. Vui lòng thử lại sau ít phút." },
         {
           status: 429,
-          headers: { "Retry-After": String(retryAfter) },
+          headers: { "Retry-After": String(acctLimit.retryAfterSeconds) },
         }
       );
     }
@@ -63,13 +66,19 @@ export async function POST(request: Request) {
     );
 
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+      await Promise.all([
+        recordRateLimitFailure(ipFailKey, LOGIN_WINDOW_MS),
+        recordRateLimitFailure(accountFailKey, LOGIN_WINDOW_MS),
+      ]);
       return NextResponse.json(
         { error: "Tên đăng nhập hoặc mật khẩu không chính xác." },
         { status: 401 }
       );
     }
 
-    await Promise.all([resetRateLimit(accountKey), resetRateLimit(userKey)]);
+    // Only reset the per-account/IP counter on success; keep the IP-wide failure counter
+    // so an attacker cannot clear IP failures by logging into their own account.
+    await resetRateLimit(accountFailKey);
     await createSession(user.id, request);
 
     return NextResponse.json({

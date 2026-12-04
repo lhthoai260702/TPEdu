@@ -118,6 +118,111 @@ export async function checkRateLimit(
   }
 }
 
+function getRateLimitStatusMemory(
+  key: string,
+  maxRequests: number
+): { allowed: boolean; retryAfterSeconds: number } {
+  const store = getMemoryStore();
+  const now = Date.now();
+  const existing = store.get(key);
+
+  if (!existing || existing.resetAt <= now) {
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  if (existing.count >= maxRequests) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+    return { allowed: false, retryAfterSeconds };
+  }
+
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+function recordRateLimitFailureMemory(key: string, windowMs: number): void {
+  const store = getMemoryStore();
+  const now = Date.now();
+
+  if (store.size > 2000) {
+    for (const [k, entry] of store.entries()) {
+      if (entry.resetAt <= now) {
+        store.delete(k);
+      }
+    }
+  }
+
+  const existing = store.get(key);
+  if (!existing || existing.resetAt <= now) {
+    store.set(key, { count: 1, resetAt: now + windowMs });
+    return;
+  }
+
+  existing.count += 1;
+}
+
+/**
+ * Checks whether a rate limit key is currently blocked without incrementing its counter.
+ */
+export async function getRateLimitStatus(
+  key: string,
+  maxRequests: number
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  const now = Date.now();
+  try {
+    const db = await getDb();
+    const row = await db.get<{ count: number; reset_at: number }>(
+      "SELECT count, reset_at FROM rate_limits WHERE key = ?",
+      key
+    );
+
+    if (!row || row.reset_at <= now) {
+      return { allowed: true, retryAfterSeconds: 0 };
+    }
+
+    if (row.count >= maxRequests) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((row.reset_at - now) / 1000));
+      return { allowed: false, retryAfterSeconds };
+    }
+
+    return { allowed: true, retryAfterSeconds: 0 };
+  } catch (err) {
+    console.warn("[RateLimit] Falling back to in-memory store:", err);
+    return getRateLimitStatusMemory(key, maxRequests);
+  }
+}
+
+/**
+ * Records a failed attempt against a rate limit key within the given window.
+ */
+export async function recordRateLimitFailure(
+  key: string,
+  windowMs: number
+): Promise<void> {
+  const now = Date.now();
+  try {
+    const db = await getDb();
+
+    // Opportunistic cleanup of expired keys (~5% of requests)
+    if (Math.random() < 0.05) {
+      await db.run("DELETE FROM rate_limits WHERE reset_at <= ?", now);
+    }
+
+    await db.run(
+      `INSERT INTO rate_limits (key, count, reset_at)
+       VALUES (?, 1, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+         reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END`,
+      key,
+      now + windowMs,
+      now,
+      now
+    );
+  } catch (err) {
+    console.warn("[RateLimit] Falling back to in-memory store:", err);
+    recordRateLimitFailureMemory(key, windowMs);
+  }
+}
+
 export async function resetRateLimit(key: string): Promise<void> {
   getMemoryStore().delete(key);
   try {
