@@ -425,6 +425,19 @@ export default function MysteryNumberStage({
           <div className="text-2xl sm:text-3xl font-black text-white pt-1">
             {winner.full_name}
           </div>
+
+          {!isRunning && eligibleStudents.length > 0 && (
+            <div className="pt-3">
+              <button
+                type="button"
+                onClick={onRequestStart}
+                className="inline-flex items-center gap-2 px-7 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base shadow-[0_0_24px_rgba(251,191,36,0.35)] transition cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Chơi lượt tiếp!</span>
+              </button>
+            </div>
+          )}
         </div>
       ) : null}
     </div>
