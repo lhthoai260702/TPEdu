@@ -182,7 +182,7 @@ export async function GET() {
            FROM quiz_games g
            JOIN classrooms cl ON cl.id = g.classroom_id
            LEFT JOIN quiz_game_participants p ON p.game_id = g.id AND p.student_user_id = ?
-           WHERE g.classroom_id IN (${placeholders})
+           WHERE g.classroom_id IN (${placeholders}) AND g.status != 'waiting'
            ORDER BY CASE WHEN g.status = 'active' THEN 0 ELSE 1 END, g.id DESC
            LIMIT 10`,
           user.id,

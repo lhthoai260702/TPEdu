@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser, isAdminRole } from "@/lib/auth";
 import { shuffleArray } from "@/lib/exam-shuffle";
+import {
+  buildQuizLeaderboardState,
+  type RawParticipantRow,
+} from "@/lib/quiz-game-leaderboard";
 
 function createSeededRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -23,6 +27,10 @@ interface QuizGameRow {
   duration_minutes: number;
   shuffle_questions: number;
   show_answers: number;
+  control_mode?: string;
+  current_question_index?: number;
+  freeze_last_n?: number;
+  leaderboard_unfrozen?: number;
   selected_parts_json: string;
   assets_json: string;
   started_at: number;
@@ -81,6 +89,13 @@ export async function GET(
       );
     }
 
+    if (game.status === "waiting") {
+      return NextResponse.json(
+        { error: "Đấu trường này đang được giáo viên chuẩn bị, chưa mở cho học sinh tham gia." },
+        { status: 403 }
+      );
+    }
+
     // Auto-register participant on first open while game is active
     const existingP = await db.get(
       "SELECT id FROM quiz_game_participants WHERE game_id = ? AND student_user_id = ?",
@@ -123,28 +138,23 @@ export async function GET(
     game.id
   );
 
-  // Deterministically shuffle question order per student when shuffle_questions is enabled
+  const controlMode: "auto" | "teacher" =
+    game.control_mode === "teacher" ? "teacher" : "auto";
+  const currentQuestionIndex = Math.max(
+    0,
+    Math.min(Number(game.current_question_index || 0), Math.max(0, rawQuestions.length - 1))
+  );
+  const freezeLastN = Math.max(0, Number(game.freeze_last_n || 0));
+  const leaderboardUnfrozen = Boolean(game.leaderboard_unfrozen);
+
+  // Deterministically shuffle question order per student when shuffle_questions is enabled (never in teacher control mode)
   const questions =
-    !isTeacherOwner && Boolean(game.shuffle_questions)
+    !isTeacherOwner && controlMode !== "teacher" && Boolean(game.shuffle_questions)
       ? shuffleArray(rawQuestions, createSeededRng(game.id * 100003 + user.id * 7919))
       : rawQuestions;
 
-  const participants = await db.all<{
-    id: number;
-    student_user_id: number;
-    student_name: string;
-    student_class: string;
-    answered_count: number;
-    correct_count: number;
-    streak: number;
-    max_streak: number;
-    speed_score: number;
-    grade_score: number;
-    total_time_ms: number;
-    finished_at: number | null;
-    joined_at: number;
-  }>(
-    `SELECT id, student_user_id, student_name, student_class,
+  const participants = await db.all<RawParticipantRow>(
+    `SELECT id, student_user_id, student_name, student_class, answers_json,
             answered_count, correct_count, streak, max_streak,
             speed_score, grade_score, total_time_ms, finished_at, joined_at
      FROM quiz_game_participants
@@ -152,6 +162,37 @@ export async function GET(
      ORDER BY speed_score DESC, correct_count DESC, total_time_ms ASC, joined_at ASC`,
     game.id
   );
+
+  const lbState = buildQuizLeaderboardState({
+    questions: rawQuestions.map((q) => ({
+      id: q.id,
+      order_index: q.order_index,
+      points: q.points,
+    })),
+    participants,
+    controlMode,
+    currentQuestionIndex,
+    freezeLastN,
+    leaderboardUnfrozen,
+    status: game.status,
+    includeReplayFrames: isTeacherOwner,
+  });
+
+  // Count how many students answered the currently active question (for teacher-paced mode)
+  let currentQuestionAnsweredCount = 0;
+  if (controlMode === "teacher" && rawQuestions[currentQuestionIndex]) {
+    const activeQId = String(rawQuestions[currentQuestionIndex].id);
+    for (const p of participants) {
+      try {
+        const parsed = JSON.parse(p.answers_json || "{}");
+        if (parsed && typeof parsed === "object" && activeQId in parsed) {
+          currentQuestionAnsweredCount += 1;
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
 
   const rosterCountRow = await db.get<{ c: number }>(
     "SELECT COUNT(*) as c FROM students WHERE classroom_id = ?",
@@ -168,26 +209,14 @@ export async function GET(
     finished_at: number | null;
     answers: Record<string, unknown>;
     rank: number | null;
+    total_participants: number;
   } | null = null;
 
   if (!isTeacherOwner) {
-    const me = await db.get<{
-      answered_count: number;
-      correct_count: number;
-      streak: number;
-      max_streak: number;
-      speed_score: number;
-      grade_score: number;
-      finished_at: number | null;
-      answers_json: string;
-    }>(
-      "SELECT * FROM quiz_game_participants WHERE game_id = ? AND student_user_id = ?",
-      game.id,
-      user.id
-    );
+    const me = participants.find((p) => p.student_user_id === user.id);
 
     if (me) {
-      const rankIdx = participants.findIndex((p) => p.student_user_id === user.id);
+      const rankEntry = lbState.leaderboard.find((p) => p.student_user_id === user.id);
       let parsedAnswers: Record<string, unknown> = {};
       try {
         parsedAnswers = JSON.parse(me.answers_json || "{}");
@@ -203,7 +232,8 @@ export async function GET(
         grade_score: me.grade_score,
         finished_at: me.finished_at,
         answers: parsedAnswers,
-        rank: rankIdx >= 0 ? rankIdx + 1 : null,
+        rank: rankEntry ? rankEntry.rank : null,
+        total_participants: lbState.leaderboard.length,
       };
     }
   }
@@ -224,20 +254,28 @@ export async function GET(
       code: game.code,
       status: game.status,
       duration_minutes: game.duration_minutes,
-      shuffle_questions: Boolean(game.shuffle_questions),
+      shuffle_questions: controlMode !== "teacher" && Boolean(game.shuffle_questions),
       show_answers: Boolean(game.show_answers),
+      control_mode: controlMode,
+      current_question_index: currentQuestionIndex,
+      current_question_answered_count: currentQuestionAnsweredCount,
+      freeze_last_n: lbState.freeze_last_n,
+      freeze_threshold: lbState.freeze_threshold,
+      leaderboard_unfrozen: leaderboardUnfrozen,
+      is_frozen: lbState.is_frozen,
       started_at: game.started_at,
       ends_at: game.ends_at,
-      remaining_ms: Math.max(0, game.ends_at - now),
+      remaining_ms:
+        game.status === "waiting"
+          ? game.duration_minutes * 60 * 1000
+          : Math.max(0, game.ends_at - now),
       total_questions: questions.length,
       roster_count: rosterCountRow?.c ?? 0,
     },
     assets,
     questions,
-    leaderboard: participants.map((p, idx) => ({
-      rank: idx + 1,
-      ...p,
-    })),
+    leaderboard: lbState.leaderboard,
+    replay_frames: lbState.replay_frames,
     myProgress,
     isTeacher: isTeacherOwner,
   });
@@ -255,8 +293,14 @@ export async function PATCH(
   const { code } = await context.params;
   const db = await getDb();
 
-  const game = await db.get<{ id: number; teacher_id: number }>(
-    "SELECT id, teacher_id FROM quiz_games WHERE UPPER(code) = UPPER(?)",
+  const game = await db.get<{
+    id: number;
+    teacher_id: number;
+    status: string;
+    duration_minutes: number;
+    current_question_index: number;
+  }>(
+    "SELECT id, teacher_id, status, duration_minutes, current_question_index FROM quiz_games WHERE UPPER(code) = UPPER(?)",
     code
   );
 
@@ -265,10 +309,47 @@ export async function PATCH(
   }
 
   const body = await request.json().catch(() => ({}));
-  if (body.action === "finish") {
+  const now = Date.now();
+
+  if (body.action === "start") {
+    const endsAt = now + Math.max(1, Number(game.duration_minutes || 15)) * 60 * 1000;
+    await db.run(
+      "UPDATE quiz_games SET status = 'active', started_at = ?, ends_at = ?, current_question_index = 0 WHERE id = ?",
+      now,
+      endsAt,
+      game.id
+    );
+  } else if (body.action === "pause") {
+    await db.run("UPDATE quiz_games SET status = 'waiting' WHERE id = ?", game.id);
+  } else if (body.action === "next_question") {
+    const qCountRow = await db.get<{ c: number }>(
+      "SELECT COUNT(*) as c FROM quiz_game_questions WHERE game_id = ?",
+      game.id
+    );
+    const maxIdx = Math.max(0, (qCountRow?.c ?? 1) - 1);
+    const nextIdx = Math.min(maxIdx, Number(game.current_question_index || 0) + 1);
+    await db.run("UPDATE quiz_games SET current_question_index = ? WHERE id = ?", nextIdx, game.id);
+  } else if (body.action === "prev_question") {
+    const prevIdx = Math.max(0, Number(game.current_question_index || 0) - 1);
+    await db.run("UPDATE quiz_games SET current_question_index = ? WHERE id = ?", prevIdx, game.id);
+  } else if (body.action === "set_question") {
+    const qCountRow = await db.get<{ c: number }>(
+      "SELECT COUNT(*) as c FROM quiz_game_questions WHERE game_id = ?",
+      game.id
+    );
+    const maxIdx = Math.max(0, (qCountRow?.c ?? 1) - 1);
+    const targetIdx = Math.max(0, Math.min(maxIdx, Math.floor(Number(body.question_index) || 0)));
+    await db.run(
+      "UPDATE quiz_games SET current_question_index = ? WHERE id = ?",
+      targetIdx,
+      game.id
+    );
+  } else if (body.action === "unfreeze") {
+    await db.run("UPDATE quiz_games SET leaderboard_unfrozen = 1 WHERE id = ?", game.id);
+  } else if (body.action === "finish") {
     await db.run(
       "UPDATE quiz_games SET status = 'finished', ends_at = MIN(ends_at, ?) WHERE id = ?",
-      Date.now(),
+      now,
       game.id
     );
   }

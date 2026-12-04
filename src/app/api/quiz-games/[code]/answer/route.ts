@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser, isAdminRole } from "@/lib/auth";
+import {
+  buildQuizLeaderboardState,
+  type RawParticipantRow,
+} from "@/lib/quiz-game-leaderboard";
 
 function normalizeShortAnswer(val: string): string {
   return val.trim().toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
@@ -34,6 +38,10 @@ export async function POST(
     status: string;
     ends_at: number;
     show_answers: number;
+    control_mode?: string;
+    current_question_index?: number;
+    freeze_last_n?: number;
+    leaderboard_unfrozen?: number;
   }>(
     `SELECT g.*, cl.name as classroom_name
      FROM quiz_games g
@@ -80,6 +88,7 @@ export async function POST(
 
   const questions = await db.all<{
     id: number;
+    order_index: number;
     question_type: "multiple_choice" | "true_false" | "short_answer";
     correct_option: string;
     points: number;
@@ -88,6 +97,20 @@ export async function POST(
   const question = questions.find((q) => q.id === questionId);
   if (!question) {
     return NextResponse.json({ error: "Câu hỏi không hợp lệ." }, { status: 400 });
+  }
+
+  if (game.control_mode === "teacher") {
+    const activeIdx = Math.max(
+      0,
+      Math.min(Number(game.current_question_index || 0), Math.max(0, questions.length - 1))
+    );
+    const activeQuestion = questions[activeIdx];
+    if (activeQuestion && activeQuestion.id !== question.id) {
+      return NextResponse.json(
+        { error: "Giáo viên đang mở câu hỏi khác. Vui lòng chờ đồng bộ câu hiện tại." },
+        { status: 409 }
+      );
+    }
   }
 
   // Ensure participant row exists
@@ -181,13 +204,15 @@ export async function POST(
     speedPoints = basePts + timeBonus;
   }
 
-  const record: AnswerRecord = {
+  const orderStep = Object.keys(answersMap).length + 1;
+  const record: AnswerRecord & { order_step: number } = {
     answer: answerRaw,
     is_correct: isFullCorrect,
     accuracy_ratio: accuracyRatio,
     earned_points: earnedPoints,
     speed_points: speedPoints,
     time_ms: timeMs,
+    order_step: orderStep,
   };
   answersMap[String(question.id)] = record;
 
@@ -238,6 +263,34 @@ export async function POST(
 
   const showAnswers = Boolean(game.show_answers);
 
+  // Compute student's live rank (respecting freeze setting)
+  const allParticipants = await db.all<RawParticipantRow>(
+    `SELECT id, student_user_id, student_name, student_class, answers_json,
+            answered_count, correct_count, streak, max_streak,
+            speed_score, grade_score, total_time_ms, finished_at, joined_at
+     FROM quiz_game_participants
+     WHERE game_id = ?
+     ORDER BY speed_score DESC, correct_count DESC, total_time_ms ASC, joined_at ASC`,
+    game.id
+  );
+  const controlMode: "auto" | "teacher" =
+    game.control_mode === "teacher" ? "teacher" : "auto";
+  const lbState = buildQuizLeaderboardState({
+    questions: questions.map((q) => ({
+      id: q.id,
+      order_index: q.order_index,
+      points: q.points,
+    })),
+    participants: allParticipants,
+    controlMode,
+    currentQuestionIndex: Number(game.current_question_index || 0),
+    freezeLastN: Number(game.freeze_last_n || 0),
+    leaderboardUnfrozen: Boolean(game.leaderboard_unfrozen),
+    status: (game.status as "waiting" | "active" | "finished") || "active",
+    includeReplayFrames: false,
+  });
+  const myRankEntry = lbState.leaderboard.find((p) => p.student_user_id === user.id);
+
   return NextResponse.json({
     show_answers: showAnswers,
     result: showAnswers
@@ -258,6 +311,9 @@ export async function POST(
       speed_score: totalSpeedScore,
       grade_score: gradeScore,
       finished: Boolean(finishedAt),
+      rank: myRankEntry?.rank ?? null,
+      total_participants: lbState.leaderboard.length,
+      is_frozen: lbState.is_frozen,
     },
   });
 }

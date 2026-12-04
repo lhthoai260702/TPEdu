@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
+import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import { useDialog } from "@/components/DialogProvider";
 import {
   ArrowLeft,
@@ -17,9 +18,17 @@ import {
   Flame,
   CheckCircle2,
   Sparkles,
-  Medal,
   RefreshCw,
   Trash2,
+  Play,
+  Snowflake,
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  ArrowUp,
+  ArrowDown,
+  Power,
+  Lock,
 } from "lucide-react";
 
 interface LeaderboardEntry {
@@ -29,6 +38,7 @@ interface LeaderboardEntry {
   student_name: string;
   student_class: string;
   answered_count: number;
+  hidden_answered_count?: number;
   correct_count: number;
   streak: number;
   max_streak: number;
@@ -36,6 +46,26 @@ interface LeaderboardEntry {
   grade_score: number;
   total_time_ms: number;
   finished_at: number | null;
+}
+
+interface ReplayFrame {
+  step: number;
+  label: string;
+  entries: LeaderboardEntry[];
+}
+
+interface QuizQuestionItem {
+  id: number;
+  order_index: number;
+  part: string;
+  question_type: "multiple_choice" | "true_false" | "short_answer";
+  content: string;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+  correct_option?: string;
+  points: number;
 }
 
 interface GameDetail {
@@ -46,6 +76,13 @@ interface GameDetail {
   code: string;
   status: "waiting" | "active" | "finished";
   duration_minutes: number;
+  control_mode: "auto" | "teacher";
+  current_question_index: number;
+  current_question_answered_count: number;
+  freeze_last_n: number;
+  freeze_threshold: number;
+  leaderboard_unfrozen: boolean;
+  is_frozen: boolean;
   started_at: number;
   ends_at: number;
   remaining_ms: number;
@@ -60,6 +97,13 @@ function formatTimer(ms: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
 export default function TeacherQuizGameArenaPage() {
   const router = useRouter();
   const dialog = useDialog();
@@ -68,33 +112,85 @@ export default function TeacherQuizGameArenaPage() {
   const code = String(params.code);
 
   const [game, setGame] = useState<GameDetail | null>(null);
+  const [assets, setAssets] = useState<Record<string, AssetItem>>({});
+  const [questions, setQuestions] = useState<QuizQuestionItem[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [replayFrames, setReplayFrames] = useState<ReplayFrame[]>([]);
   const [remainingMs, setRemainingMs] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [finishing, setFinishing] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+
+  // Unfreeze step-by-step replay animation state
+  const [isReplaying, setIsReplaying] = useState(false);
+  const [replayIdx, setReplayIdx] = useState<number>(0);
+  const replayTimerRef = useRef<number | null>(null);
+
+  const stopReplay = useCallback(() => {
+    if (replayTimerRef.current) {
+      window.clearInterval(replayTimerRef.current);
+      replayTimerRef.current = null;
+    }
+    setIsReplaying(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (replayTimerRef.current) window.clearInterval(replayTimerRef.current);
+    };
+  }, []);
+
+  const startReplaySequence = useCallback(
+    (frames: ReplayFrame[]) => {
+      if (frames.length <= 1) return;
+      stopReplay();
+      setIsReplaying(true);
+      setReplayIdx(0);
+      let idx = 0;
+      replayTimerRef.current = window.setInterval(() => {
+        idx += 1;
+        if (idx >= frames.length) {
+          if (replayTimerRef.current) {
+            window.clearInterval(replayTimerRef.current);
+            replayTimerRef.current = null;
+          }
+          setIsReplaying(false);
+          setReplayIdx(frames.length - 1);
+          return;
+        }
+        setReplayIdx(idx);
+      }, 1350);
+    },
+    [stopReplay]
+  );
 
   const loadState = useCallback(async () => {
     const res = await fetch(`/api/quiz-games/${code}`);
     if (res.ok) {
       const data = await res.json();
       setGame(data.game);
+      setAssets(data.assets || {});
+      setQuestions(data.questions || []);
       setLeaderboard(data.leaderboard || []);
+      setReplayFrames(data.replay_frames || []);
       setRemainingMs(data.game?.remaining_ms ?? 0);
+      setLoading(false);
+      return data;
     }
     setLoading(false);
+    return null;
   }, [code]);
 
   useEffect(() => {
     loadState();
   }, [loadState]);
 
-  // Poll live leaderboard every 2.5s while active
+  // Poll live leaderboard every 2.5s while active (paused during replay animation)
   useEffect(() => {
-    if (!game || game.status !== "active") return;
+    if (!game || game.status !== "active" || isReplaying) return;
     const iv = window.setInterval(loadState, 2500);
     return () => window.clearInterval(iv);
-  }, [game, loadState]);
+  }, [game, isReplaying, loadState]);
 
   // Smooth 1-second local countdown
   useEffect(() => {
@@ -118,23 +214,38 @@ export default function TeacherQuizGameArenaPage() {
     setTimeout(() => setCopied(false), 1800);
   }
 
+  async function sendAction(payload: Record<string, unknown>) {
+    setActionBusy(true);
+    try {
+      await fetch(`/api/quiz-games/${code}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      return await loadState();
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleUnfreezeAndReplay() {
+    const fresh = await sendAction({ action: "unfreeze" });
+    const frames: ReplayFrame[] = fresh?.replay_frames || [];
+    if (frames.length > 1) {
+      startReplaySequence(frames);
+    }
+  }
+
   async function handleFinishEarly() {
     const ok = await dialog.confirm({
-      title: "Kết thúc trò chơi",
+      title: "Kết thúc vòng đấu",
       message:
-        "Bạn có chắc muốn kết thúc sớm vòng đấu này? Học sinh sẽ không thể tiếp tục nộp đáp án và bạn có thể xuất bảng điểm Excel ngay.",
+        "Bạn có chắc muốn kết thúc vòng đấu này? Học sinh sẽ không thể tiếp tục nộp đáp án.",
       confirmText: "Kết thúc ngay",
       variant: "danger",
     });
     if (!ok) return;
-    setFinishing(true);
-    await fetch(`/api/quiz-games/${code}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "finish" }),
-    });
-    setFinishing(false);
-    loadState();
+    await sendAction({ action: "finish" });
   }
 
   async function handleDeleteGame() {
@@ -152,8 +263,31 @@ export default function TeacherQuizGameArenaPage() {
     }
   }
 
-  const top3 = leaderboard.slice(0, 3);
+  // Determine which leaderboard entries to display (live vs replay frame)
+  const displayedLeaderboard = useMemo(() => {
+    if (isReplaying && replayFrames[replayIdx]) {
+      return replayFrames[replayIdx].entries;
+    }
+    return leaderboard;
+  }, [isReplaying, replayFrames, replayIdx, leaderboard]);
+
+  // Compute rank delta compared to previous frame during replay
+  const prevRankByStudentId = useMemo(() => {
+    const map = new Map<number, number>();
+    if (isReplaying && replayIdx > 0 && replayFrames[replayIdx - 1]) {
+      for (const e of replayFrames[replayIdx - 1].entries) {
+        map.set(e.student_user_id, e.rank);
+      }
+    }
+    return map;
+  }, [isReplaying, replayIdx, replayFrames]);
+
+  const top1 = displayedLeaderboard[0] ?? null;
+  const top2 = displayedLeaderboard[1] ?? null;
+  const top3 = displayedLeaderboard[2] ?? null;
   const finishedStudents = leaderboard.filter((p) => p.finished_at !== null).length;
+  const activeQuestion =
+    game?.control_mode === "teacher" ? questions[game.current_question_index] ?? null : null;
 
   return (
     <AdminShell title={game ? `Đấu trường · ${game.classroom_name}` : "Đấu trường lấy điểm"}>
@@ -183,8 +317,12 @@ export default function TeacherQuizGameArenaPage() {
               onClick={copyPlayLink}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-xs font-bold transition cursor-pointer"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? "Đã copy link tham gia" : `Link phòng (${code})`}</span>
+              {copied ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span>{copied ? "Đã copy link" : `Link phòng (${code})`}</span>
             </button>
 
             <a
@@ -193,19 +331,43 @@ export default function TeacherQuizGameArenaPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Xuất Excel sổ điểm</span>
+              <span>Xuất Excel</span>
             </a>
 
-            {game?.status === "active" && (
+            {game?.status === "waiting" && (
               <button
                 type="button"
-                disabled={finishing}
-                onClick={handleFinishEarly}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                disabled={actionBusy}
+                onClick={() => sendAction({ action: "start" })}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
               >
-                <StopCircle className="w-3.5 h-3.5" />
-                <span>Kết thúc</span>
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Bật đấu trường</span>
               </button>
+            )}
+
+            {game?.status === "active" && (
+              <>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => sendAction({ action: "pause" })}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 hover:bg-amber-100 text-xs font-bold transition cursor-pointer"
+                  title="Tạm tắt ẩn khỏi học sinh"
+                >
+                  <Power className="w-3.5 h-3.5" />
+                  <span>Tắt tạm</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={handleFinishEarly}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                >
+                  <StopCircle className="w-3.5 h-3.5" />
+                  <span>Kết thúc</span>
+                </button>
+              </>
             )}
 
             {game && (
@@ -227,229 +389,546 @@ export default function TeacherQuizGameArenaPage() {
         ) : (
           <>
             {/* Hero Status Banner */}
-            <div className="rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-violet-950 text-white p-6 shadow-xl border border-indigo-500/30">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-                <div className="space-y-1.5">
+            <div className="relative rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-violet-950 text-white p-6 shadow-xl border border-indigo-500/30 overflow-hidden">
+              <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-indigo-500/15 blur-3xl" />
+              <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`inline-flex items-center gap-1.5 text-xs font-extrabold px-2.5 py-1 rounded-full ${
+                      className={`inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full border ${
                         game.status === "active"
-                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
-                          : "bg-amber-500/20 text-amber-300 border border-amber-400/40"
+                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+                          : game.status === "waiting"
+                            ? "bg-slate-500/25 text-slate-200 border-slate-400/40"
+                            : "bg-amber-500/20 text-amber-300 border-amber-400/40"
                       }`}
                     >
                       <span
                         className={`w-2 h-2 rounded-full ${
-                          game.status === "active" ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                          game.status === "active"
+                            ? "bg-emerald-400 animate-pulse"
+                            : game.status === "waiting"
+                              ? "bg-slate-300"
+                              : "bg-amber-400"
                         }`}
                       />
-                      {game.status === "active" ? "ĐANG THI ĐẤU TRỰC TIẾP" : "ĐÃ KẾT THÚC"}
+                      {game.status === "active"
+                        ? "ĐANG THI ĐẤU TRỰC TIẾP"
+                        : game.status === "waiting"
+                          ? "ĐANG TẮT (CHUẨN BỊ TRƯỚC)"
+                          : "ĐÃ KẾT THÚC"}
                     </span>
                     <span className="text-xs font-semibold text-indigo-200 bg-white/10 px-2.5 py-1 rounded-full">
-                      {game.total_questions} câu hỏi · Thang điểm 10
+                      {game.total_questions} câu ·{" "}
+                      {game.control_mode === "teacher" ? "GV chuyển câu" : "HS tự làm"}
                     </span>
+                    {game.freeze_last_n > 0 && (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-cyan-200 bg-cyan-500/20 border border-cyan-400/30 px-2.5 py-1 rounded-full">
+                        <Snowflake className="w-3.5 h-3.5" />
+                        Đóng băng {game.freeze_last_n} câu cuối
+                      </span>
+                    )}
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black tracking-tight">{game.title}</h2>
                   <p className="text-xs sm:text-sm text-indigo-200/80">
-                    Học sinh đăng nhập vào <strong>Cổng Học sinh</strong> sẽ thấy nút{" "}
-                    <strong>Vào thi đấu ngay</strong>, hoặc mở link phòng{" "}
-                    <code className="font-mono text-amber-300 font-bold">/quiz-game/{game.code}</code>.
+                    {game.status === "waiting" ? (
+                      <>
+                        Đấu trường đang ở trạng thái <strong>Tắt (ẩn với học sinh)</strong>. Khi vào
+                        lớp, bấm nút <strong>Bật đấu trường ngay</strong> để mở cho cả lớp thi đấu!
+                      </>
+                    ) : (
+                      <>
+                        Mã phòng:{" "}
+                        <code className="font-mono text-amber-300 font-bold">{game.code}</code> ·
+                        Học sinh vào Cổng HS sẽ thấy ngay nút <strong>Vào thi đấu</strong>.
+                      </>
+                    )}
                   </p>
                 </div>
 
-                {/* Live Stats Counters */}
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="px-4 py-3 rounded-2xl bg-white/10 border border-white/15 text-center min-w-[110px]">
-                    <div className="flex items-center justify-center gap-1 text-[11px] font-semibold text-indigo-200">
-                      <Clock className="w-3.5 h-3.5 text-amber-300" />
-                      <span>Còn lại</span>
+                {/* Right: KPI or Start CTA */}
+                {game.status === "waiting" ? (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => sendAction({ action: "start" })}
+                    className="inline-flex items-center justify-center gap-2 px-7 py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:brightness-110 text-slate-950 font-black text-base shadow-[0_0_30px_rgba(52,211,153,0.4)] transition cursor-pointer shrink-0"
+                  >
+                    <Play className="w-5 h-5 fill-current" />
+                    <span>Bật đấu trường ngay!</span>
+                  </button>
+                ) : (
+                  <div className="grid grid-cols-3 gap-3 shrink-0">
+                    <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
+                      <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
+                        <Clock className="w-3.5 h-3.5" /> Còn lại
+                      </div>
+                      <div
+                        className={`font-mono font-black text-xl sm:text-2xl mt-1 ${
+                          game.status === "active" && remainingMs <= 60_000
+                            ? "text-rose-300 animate-pulse"
+                            : "text-amber-300"
+                        }`}
+                      >
+                        {game.status === "finished" ? "00:00" : formatTimer(remainingMs)}
+                      </div>
                     </div>
-                    <div
-                      className={`text-2xl font-black font-mono mt-0.5 ${
-                        remainingMs <= 60_000 && game.status === "active"
-                          ? "text-rose-400 animate-pulse"
-                          : "text-amber-300"
-                      }`}
-                    >
-                      {game.status === "finished" ? "00:00" : formatTimer(remainingMs)}
+                    <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
+                      <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
+                        <Users className="w-3.5 h-3.5" /> Tham gia
+                      </div>
+                      <div className="font-black text-xl sm:text-2xl mt-1">
+                        {leaderboard.length}
+                        <span className="text-xs font-semibold text-indigo-200/70">
+                          /{game.roster_count}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
+                      <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Xong bài
+                      </div>
+                      <div className="font-black text-xl sm:text-2xl text-emerald-300 mt-1">
+                        {finishedStudents}
+                      </div>
                     </div>
                   </div>
+                )}
+              </div>
+            </div>
 
-                  <div className="px-4 py-3 rounded-2xl bg-white/10 border border-white/15 text-center min-w-[110px]">
-                    <div className="flex items-center justify-center gap-1 text-[11px] font-semibold text-indigo-200">
-                      <Users className="w-3.5 h-3.5 text-cyan-300" />
-                      <span>Tham gia</span>
+            {/* Teacher Manual Question Controller (when control_mode === "teacher" && status === "active") */}
+            {game.control_mode === "teacher" && game.status === "active" && activeQuestion && (
+              <div className="rounded-3xl bg-white border-2 border-indigo-200 shadow-md overflow-hidden">
+                <div className="px-5 py-3.5 bg-gradient-to-r from-indigo-600 to-violet-600 text-white flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="px-3 py-1 rounded-xl bg-white/20 text-xs font-black">
+                      ĐANG MỞ CÂU {game.current_question_index + 1} / {game.total_questions}
+                    </span>
+                    <span className="text-xs font-semibold text-indigo-100">
+                      Đã trả lời câu này:{" "}
+                      <strong className="text-amber-300">
+                        {game.current_question_answered_count} / {leaderboard.length}
+                      </strong>{" "}
+                      học sinh
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={actionBusy || game.current_question_index <= 0}
+                      onClick={() => sendAction({ action: "prev_question" })}
+                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-40 text-xs font-bold transition cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span>Câu trước</span>
+                    </button>
+
+                    {game.current_question_index < game.total_questions - 1 ? (
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() => sendAction({ action: "next_question" })}
+                        className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-black shadow transition cursor-pointer"
+                      >
+                        <span>Chuyển câu tiếp theo</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={handleFinishEarly}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-xs font-black shadow transition cursor-pointer"
+                      >
+                        <StopCircle className="w-4 h-4" />
+                        <span>Kết thúc vòng đấu</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="p-5 space-y-3">
+                  <div className="text-sm sm:text-base font-semibold text-slate-800 leading-relaxed">
+                    <AzotaRichText text={activeQuestion.content} assets={assets} />
+                  </div>
+                  {activeQuestion.question_type === "multiple_choice" && (
+                    <div className="grid sm:grid-cols-2 gap-2">
+                      {(["A", "B", "C", "D"] as const).map((opt) => {
+                        const txt =
+                          activeQuestion[`option_${opt.toLowerCase()}` as keyof QuizQuestionItem];
+                        if (!txt || typeof txt !== "string") return null;
+                        return (
+                          <div
+                            key={opt}
+                            className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 flex items-start gap-2"
+                          >
+                            <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+                              {opt}
+                            </span>
+                            <span className="pt-0.5">
+                              <AzotaRichText text={txt} assets={assets} />
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
-                    <div className="text-2xl font-black mt-0.5 text-white">
-                      {leaderboard.length}
-                      <span className="text-sm font-semibold text-indigo-300">
-                        /{game.roster_count}
-                      </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Freeze / Unfreeze Dramatic Banner */}
+            {game.is_frozen && (
+              <div className="rounded-3xl bg-gradient-to-r from-cyan-950 via-sky-900 to-indigo-950 text-white border-2 border-cyan-400/60 p-5 flex flex-wrap items-center justify-between gap-4 shadow-[0_0_35px_rgba(34,211,238,0.2)]">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-cyan-400/20 border border-cyan-300/40 text-cyan-200 flex items-center justify-center shrink-0">
+                    <Snowflake className="w-6 h-6 animate-spin" style={{ animationDuration: "8s" }} />
+                  </div>
+                  <div>
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-cyan-300">
+                      ❄️ Bảng xếp hạng đang đóng băng ({game.freeze_last_n} câu cuối)
                     </div>
-                    <div className="text-[10px] text-emerald-300 font-semibold">
-                      {finishedStudents} đã xong
-                    </div>
+                    <p className="text-xs sm:text-sm text-cyan-100/90 mt-0.5">
+                      Điểm số hiện đang dừng ở <strong>Câu {game.freeze_threshold}/{game.total_questions}</strong>.
+                      Bấm nút bên cạnh để giải băng và chạy bảng xếp hạng đến hết cuộc thi!
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={handleUnfreezeAndReplay}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-sm shadow-[0_0_24px_rgba(251,191,36,0.45)] transition cursor-pointer shrink-0"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>Bật giải băng &amp; Chạy bảng điểm!</span>
+                </button>
+              </div>
+            )}
+
+            {/* Replay Animation Progress Banner */}
+            {isReplaying && replayFrames[replayIdx] && (
+              <div className="rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+                <div className="flex items-center gap-2.5 font-black text-sm">
+                  <Sparkles className="w-5 h-5 animate-bounce" />
+                  <span>Đang chạy bảng điểm: {replayFrames[replayIdx].label}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold bg-slate-950/15 px-2.5 py-1 rounded-lg">
+                    Bước {replayIdx + 1} / {replayFrames.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={stopReplay}
+                    className="text-xs font-bold px-3 py-1 rounded-lg bg-slate-950 text-white hover:bg-slate-800 cursor-pointer"
+                  >
+                    Bỏ qua
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Redesigned Top 3 Elevated Podium */}
+            {displayedLeaderboard.length > 0 && (
+              <div className="rounded-3xl bg-gradient-to-b from-slate-900 via-indigo-950 to-slate-900 p-6 sm:p-8 border border-indigo-500/30 shadow-xl text-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+                  <div className="flex items-center gap-2">
+                    <Crown className="w-5 h-5 text-amber-400" />
+                    <h3 className="font-black text-base sm:text-lg tracking-tight">
+                      Bảng Vàng Top 3 {game.is_frozen && !isReplaying ? "(Đang đóng băng ❄️)" : ""}
+                    </h3>
+                  </div>
+                  {!isReplaying && replayFrames.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => startReplaySequence(replayFrames)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 text-xs font-bold transition cursor-pointer"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Phát lại chạy bảng điểm</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                  {/* #2 Silver (Left on desktop) */}
+                  <div className="order-2 md:order-1">
+                    {top2 ? (
+                      <div className="rounded-2xl bg-gradient-to-b from-slate-700/60 to-slate-800/80 border border-slate-400/40 p-5 text-center space-y-2.5 transition-all duration-500">
+                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-200 to-slate-400 text-slate-900 font-black text-base flex items-center justify-center mx-auto shadow">
+                          {getInitials(top2.student_name)}
+                        </div>
+                        <span className="inline-block text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-300/20 text-slate-200">
+                          🥈 Hạng 2
+                        </span>
+                        <div className="font-extrabold text-base text-white truncate">
+                          {top2.student_name}
+                        </div>
+                        <div className="font-mono font-black text-2xl text-slate-100">
+                          {top2.speed_score}{" "}
+                          <span className="text-xs font-semibold text-slate-300">đ</span>
+                        </div>
+                        <div className="flex items-center justify-center gap-2 text-xs text-slate-300">
+                          <span className="px-2 py-0.5 rounded-md bg-white/10 font-bold text-emerald-300">
+                            {top2.grade_score}/10
+                          </span>
+                          <span>
+                            {top2.correct_count}/{game.total_questions} đúng
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="h-44 rounded-2xl border border-dashed border-white/10 flex items-center justify-center text-xs text-slate-500">
+                        Chờ Hạng 2
+                      </div>
+                    )}
+                  </div>
+
+                  {/* #1 Gold (Center & Tallest) */}
+                  <div className="order-1 md:order-2">
+                    {top1 && (
+                      <div className="relative rounded-3xl bg-gradient-to-b from-amber-400/25 via-amber-500/15 to-slate-900/90 border-2 border-amber-400 p-6 text-center space-y-3 shadow-[0_0_40px_rgba(251,191,36,0.3)] transition-all duration-500">
+                        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 via-yellow-400 to-orange-500 text-slate-950 font-black text-xl flex items-center justify-center mx-auto shadow-lg shadow-amber-500/30">
+                          {getInitials(top1.student_name)}
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-xs font-black uppercase tracking-wider px-3 py-1 rounded-full bg-amber-400 text-slate-950">
+                          <Crown className="w-3.5 h-3.5" /> Quán quân · #1
+                        </span>
+                        <div className="font-black text-lg sm:text-xl text-white truncate">
+                          {top1.student_name}
+                        </div>
+                        <div className="font-mono font-black text-3xl sm:text-4xl text-amber-300">
+                          {top1.speed_score}{" "}
+                          <span className="text-sm font-bold text-amber-200">điểm</span>
+                        </div>
+                        <div className="flex items-center justify-center gap-2 text-xs">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/25 border border-emerald-400/40 font-extrabold text-emerald-200">
+                            {top1.grade_score} / 10
+                          </span>
+                          <span className="text-indigo-200">
+                            {top1.correct_count}/{game.total_questions} câu đúng
+                          </span>
+                          {top1.max_streak >= 2 && (
+                            <span className="inline-flex items-center gap-0.5 text-orange-300 font-bold">
+                              <Flame className="w-3.5 h-3.5" /> {top1.max_streak}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* #3 Bronze (Right on desktop) */}
+                  <div className="order-3">
+                    {top3 ? (
+                      <div className="rounded-2xl bg-gradient-to-b from-orange-900/40 to-slate-800/80 border border-orange-400/40 p-5 text-center space-y-2.5 transition-all duration-500">
+                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-300 to-amber-600 text-slate-950 font-black text-base flex items-center justify-center mx-auto shadow">
+                          {getInitials(top3.student_name)}
+                        </div>
+                        <span className="inline-block text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-orange-400/20 text-orange-200">
+                          🥉 Hạng 3
+                        </span>
+                        <div className="font-extrabold text-base text-white truncate">
+                          {top3.student_name}
+                        </div>
+                        <div className="font-mono font-black text-2xl text-orange-200">
+                          {top3.speed_score}{" "}
+                          <span className="text-xs font-semibold text-orange-300">đ</span>
+                        </div>
+                        <div className="flex items-center justify-center gap-2 text-xs text-slate-300">
+                          <span className="px-2 py-0.5 rounded-md bg-white/10 font-bold text-emerald-300">
+                            {top3.grade_score}/10
+                          </span>
+                          <span>
+                            {top3.correct_count}/{game.total_questions} đúng
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="h-44 rounded-2xl border border-dashed border-white/10 flex items-center justify-center text-xs text-slate-500">
+                        Chờ Hạng 3
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
+            )}
 
-              {/* Top 3 Podium */}
-              {top3.length > 0 && (
-                <div className="grid sm:grid-cols-3 gap-3 mt-6 pt-5 border-t border-white/10">
-                  {top3.map((p, idx) => {
-                    const styles = [
-                      "from-amber-400/25 to-yellow-500/15 border-amber-400/60 text-amber-300",
-                      "from-slate-300/20 to-slate-400/10 border-slate-300/40 text-slate-200",
-                      "from-orange-500/20 to-amber-700/10 border-orange-400/40 text-orange-300",
-                    ][idx];
-                    return (
-                      <div
-                        key={p.id}
-                        className={`rounded-2xl bg-gradient-to-br border p-4 flex items-center gap-3 ${styles}`}
-                      >
-                        <div className="w-11 h-11 rounded-2xl bg-slate-950/60 flex items-center justify-center font-black text-lg shrink-0">
-                          {idx === 0 ? (
-                            <Trophy className="w-6 h-6 text-amber-300" />
-                          ) : (
-                            <Medal className="w-6 h-6" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[11px] font-extrabold uppercase tracking-wider opacity-90">
-                            Hạng #{p.rank}
-                          </div>
-                          <div className="font-extrabold text-white text-base truncate">
-                            {p.student_name}
-                          </div>
-                          <div className="flex items-center gap-2 text-xs mt-0.5">
-                            <span className="font-black text-amber-300">
-                              {Math.round(p.speed_score).toLocaleString("vi-VN")} điểm XH
-                            </span>
-                            <span className="text-white/50">·</span>
-                            <span className="font-bold text-emerald-300">
-                              {p.grade_score}/10
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Live Full Leaderboard Table */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs">
-              <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            {/* Full Modern Leaderboard Table */}
+            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-indigo-600" />
-                  <h3 className="font-bold text-slate-800">
-                    Bảng xếp hạng trực tiếp ({leaderboard.length} học sinh)
+                  <Trophy className="w-5 h-5 text-amber-500" />
+                  <h3 className="font-bold text-slate-800 text-base">
+                    Bảng xếp hạng chi tiết ({displayedLeaderboard.length} học sinh)
                   </h3>
                 </div>
                 <span className="text-xs text-slate-500">
-                  Xếp hạng theo <strong>Điểm xếp hạng</strong> · Điểm sổ là{" "}
-                  <strong>Thang điểm 10</strong>
+                  {game.is_frozen && !isReplaying
+                    ? "❄️ Đang hiển thị điểm trước khi đóng băng"
+                    : "Xếp hạng theo Điểm tốc độ · Tự quy đổi sổ điểm thang 10"}
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
-                    <tr>
-                      <th className="px-5 py-3">Hạng</th>
-                      <th className="px-5 py-3">Học sinh</th>
-                      <th className="px-5 py-3">Tiến độ</th>
-                      <th className="px-5 py-3 text-center">Đúng</th>
-                      <th className="px-5 py-3 text-center">Chuỗi</th>
-                      <th className="px-5 py-3 text-right">Điểm xếp hạng</th>
-                      <th className="px-5 py-3 text-right">Điểm thang 10</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {leaderboard.length === 0 ? (
+              {displayedLeaderboard.length === 0 ? (
+                <div className="p-12 text-center space-y-2">
+                  <Users className="w-10 h-10 text-slate-300 mx-auto" />
+                  <div className="text-sm font-semibold text-slate-600">
+                    Chưa có học sinh nào tham gia vòng đấu này
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    {game.status === "waiting"
+                      ? "Hãy bấm nút Bật đấu trường để mở phòng cho học sinh."
+                      : "Học sinh vào Cổng Học sinh hoặc mở link phòng để bắt đầu thi đấu."}
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
                       <tr>
-                        <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
-                          Đang chờ học sinh vào phòng thi đấu...
-                        </td>
+                        <th className="px-5 py-3">Hạng</th>
+                        <th className="px-5 py-3">Học sinh</th>
+                        <th className="px-5 py-3">Tiến độ</th>
+                        <th className="px-5 py-3">Câu đúng</th>
+                        <th className="px-5 py-3">Chuỗi</th>
+                        <th className="px-5 py-3 text-right">Điểm XH</th>
+                        <th className="px-5 py-3 text-right">Điểm sổ (/10)</th>
                       </tr>
-                    ) : (
-                      leaderboard.map((p) => {
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {displayedLeaderboard.map((p) => {
                         const pct =
                           game.total_questions > 0
-                            ? Math.round((p.answered_count / game.total_questions) * 100)
+                            ? Math.min(100, Math.round((p.answered_count / game.total_questions) * 100))
                             : 0;
+                        const prevRank = prevRankByStudentId.get(p.student_user_id);
+                        const rankDelta = prevRank !== undefined ? prevRank - p.rank : 0;
+
                         return (
-                          <tr key={p.id} className="hover:bg-slate-50/70">
-                            <td className="px-5 py-3.5 font-extrabold">
-                              <span
-                                className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-xs ${
-                                  p.rank === 1
-                                    ? "bg-amber-100 text-amber-800"
-                                    : p.rank === 2
-                                    ? "bg-slate-200 text-slate-700"
-                                    : p.rank === 3
-                                    ? "bg-orange-100 text-orange-800"
-                                    : "bg-slate-50 text-slate-500"
-                                }`}
-                              >
-                                {p.rank}
-                              </span>
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                                <span>{p.student_name}</span>
-                                {p.finished_at && (
-                                  <span title="Đã hoàn thành">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                          <tr
+                            key={p.id}
+                            className={`transition-colors duration-300 ${
+                              p.rank === 1
+                                ? "bg-amber-50/50 hover:bg-amber-50"
+                                : p.rank === 2
+                                  ? "bg-slate-50/60 hover:bg-slate-100/60"
+                                  : p.rank === 3
+                                    ? "bg-orange-50/40 hover:bg-orange-50/70"
+                                    : "hover:bg-slate-50/70"
+                            }`}
+                          >
+                            <td className="px-5 py-3.5 whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <span
+                                  className={`w-8 h-8 rounded-xl font-black text-xs flex items-center justify-center ${
+                                    p.rank === 1
+                                      ? "bg-amber-400 text-slate-950 shadow-xs"
+                                      : p.rank === 2
+                                        ? "bg-slate-300 text-slate-800"
+                                        : p.rank === 3
+                                          ? "bg-orange-300 text-orange-950"
+                                          : "bg-slate-100 text-slate-600"
+                                  }`}
+                                >
+                                  {p.rank}
+                                </span>
+                                {isReplaying && rankDelta !== 0 && (
+                                  <span
+                                    className={`inline-flex items-center text-[11px] font-extrabold px-1.5 py-0.5 rounded-md ${
+                                      rankDelta > 0
+                                        ? "bg-emerald-100 text-emerald-700"
+                                        : "bg-rose-100 text-rose-700"
+                                    }`}
+                                  >
+                                    {rankDelta > 0 ? (
+                                      <>
+                                        <ArrowUp className="w-3 h-3" />+{rankDelta}
+                                      </>
+                                    ) : (
+                                      <>
+                                        <ArrowDown className="w-3 h-3" />
+                                        {rankDelta}
+                                      </>
+                                    )}
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[11px] text-slate-400">{p.student_class}</div>
                             </td>
-                            <td className="px-5 py-3.5 min-w-[140px]">
-                              <div className="flex items-center gap-2">
-                                <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full transition-all ${
-                                      p.finished_at ? "bg-emerald-500" : "bg-indigo-500"
-                                    }`}
-                                    style={{ width: `${pct}%` }}
-                                  />
+
+                            <td className="px-5 py-3.5">
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+                                  {getInitials(p.student_name)}
                                 </div>
-                                <span className="text-xs font-semibold text-slate-600 shrink-0">
-                                  {p.answered_count}/{game.total_questions}
-                                </span>
+                                <div>
+                                  <div className="font-bold text-slate-800">{p.student_name}</div>
+                                  {Boolean(p.hidden_answered_count) && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 rounded mt-0.5">
+                                      <Lock className="w-2.5 h-2.5" />+{p.hidden_answered_count} câu
+                                      đang đóng băng
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </td>
-                            <td className="px-5 py-3.5 text-center font-semibold text-slate-700">
+
+                            <td className="px-5 py-3.5 min-w-[140px]">
+                              <div className="flex items-center justify-between text-xs font-semibold text-slate-600 mb-1">
+                                <span>
+                                  {p.answered_count}/{game.total_questions}
+                                </span>
+                                <span className="text-slate-400">{pct}%</span>
+                              </div>
+                              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-blue-500 transition-all duration-500"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </td>
+
+                            <td className="px-5 py-3.5 font-semibold text-emerald-700">
                               {p.correct_count}/{game.total_questions}
                             </td>
-                            <td className="px-5 py-3.5 text-center">
-                              {p.max_streak >= 2 ? (
-                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 text-xs font-bold">
-                                  <Flame className="w-3.5 h-3.5" />
-                                  {p.max_streak}
+
+                            <td className="px-5 py-3.5">
+                              {p.max_streak > 0 ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-orange-600 bg-orange-50 px-2 py-0.5 rounded-lg">
+                                  <Flame className="w-3.5 h-3.5" /> {p.max_streak}
                                 </span>
                               ) : (
                                 <span className="text-slate-300">—</span>
                               )}
                             </td>
-                            <td className="px-5 py-3.5 text-right font-black text-indigo-700">
-                              {p.speed_score.toLocaleString("vi-VN")}
+
+                            <td className="px-5 py-3.5 text-right font-mono font-black text-indigo-700 text-base">
+                              {p.speed_score}
                             </td>
+
                             <td className="px-5 py-3.5 text-right">
-                              <span className="inline-block px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-extrabold text-sm">
-                                {p.grade_score}
+                              <span
+                                className={`inline-block font-extrabold text-xs px-2.5 py-1 rounded-lg border ${
+                                  p.grade_score >= 8
+                                    ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                                    : p.grade_score >= 5
+                                      ? "bg-blue-50 border-blue-200 text-blue-700"
+                                      : "bg-rose-50 border-rose-200 text-rose-700"
+                                }`}
+                              >
+                                {p.grade_score} / 10
                               </span>
                             </td>
                           </tr>
                         );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </>
         )}

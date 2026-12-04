@@ -20,6 +20,9 @@ import {
   Eye,
   EyeOff,
   Download,
+  Snowflake,
+  SlidersHorizontal,
+  Power,
 } from "lucide-react";
 import type { ParsedQuestion } from "@/lib/azota-markup";
 
@@ -57,6 +60,9 @@ export default function ClassQuizGameSetupModal({
   const [randomSample, setRandomSample] = useState<boolean>(false);
   const [shuffleQuestions, setShuffleQuestions] = useState<boolean>(true);
   const [showAnswers, setShowAnswers] = useState<boolean>(false);
+  const [startImmediately, setStartImmediately] = useState<boolean>(true);
+  const [controlMode, setControlMode] = useState<"auto" | "teacher">("auto");
+  const [freezeLastN, setFreezeLastN] = useState<number>(3);
 
   // Scoring mode on 10-point scale
   const [scoreMode, setScoreMode] = useState<"equal" | "custom">("equal");
@@ -220,8 +226,11 @@ export default function ClassQuizGameSetupModal({
         body: JSON.stringify({
           title: title.trim() || `Đấu trường lấy điểm - ${classroomName}`,
           duration_minutes: durationMinutes,
-          shuffle_questions: shuffleQuestions,
+          start_immediately: startImmediately,
+          control_mode: controlMode,
+          shuffle_questions: controlMode === "teacher" ? false : shuffleQuestions,
           show_answers: showAnswers,
+          freeze_last_n: freezeLastN,
           selected_parts: selectedParts,
           assets,
           questions: questionsToSend,
@@ -599,49 +608,181 @@ export default function ClassQuizGameSetupModal({
             </div>
           )}
 
-          {/* Step 5: Shuffle & Show Answers Options */}
-          <div className="grid sm:grid-cols-2 gap-2.5 pt-1">
-            <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-indigo-300 transition cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={shuffleQuestions}
-                onChange={(e) => setShuffleQuestions(e.target.checked)}
-                className="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer"
-              />
-              <div>
-                <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  <Shuffle className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Trộn thứ tự câu hỏi</span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
-                  Mỗi học sinh nhận thứ tự câu khác nhau (Mặc định: Bật)
-                </div>
+          {/* Step 5: Control Mode, Publish Toggle & Freeze Leaderboard */}
+          <div className="space-y-3 pt-1">
+            {/* Start Immediately vs Prepare in Advance */}
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                <Power className="w-3.5 h-3.5 text-emerald-600" />
+                <span>4. Trạng thái mở vòng đấu</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setStartImmediately(true)}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                    startImmediately
+                      ? "border-emerald-500 bg-emerald-50/80 text-emerald-950 ring-1 ring-emerald-500"
+                      : "border-slate-200 hover:border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <div className="text-xs font-bold">Bật ngay khi tạo</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    HS thấy ngay và bắt đầu thi đấu liền
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStartImmediately(false)}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                    !startImmediately
+                      ? "border-amber-500 bg-amber-50/80 text-amber-950 ring-1 ring-amber-500"
+                      : "border-slate-200 hover:border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <div className="text-xs font-bold">Tắt (Chuẩn bị trước ở nhà)</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    Ẩn với HS cho tới khi GV bấm Bắt đầu trên lớp
+                  </div>
+                </button>
               </div>
-            </label>
+            </div>
 
-            <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-indigo-300 transition cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={showAnswers}
-                onChange={(e) => setShowAnswers(e.target.checked)}
-                className="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer"
-              />
-              <div>
-                <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  {showAnswers ? (
-                    <Eye className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <EyeOff className="w-3.5 h-3.5 text-slate-500" />
-                  )}
-                  <span>Hiện đáp án sau mỗi câu</span>
+            {/* Question Pacing Mode */}
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
+                <span>5. Chế độ chuyển câu hỏi</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setControlMode("auto")}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                    controlMode === "auto"
+                      ? "border-indigo-500 bg-indigo-50/80 text-indigo-950 ring-1 ring-indigo-500"
+                      : "border-slate-200 hover:border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <div className="text-xs font-bold">Tự động (HS tự làm)</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    HS tự làm hết đề theo tốc độ riêng
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setControlMode("teacher");
+                    setShuffleQuestions(false);
+                  }}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                    controlMode === "teacher"
+                      ? "border-violet-500 bg-violet-50/80 text-violet-950 ring-1 ring-violet-500"
+                      : "border-slate-200 hover:border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <div className="text-xs font-bold">Giáo viên chuyển câu</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    Cả lớp làm cùng 1 câu (tự động tắt trộn câu)
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Freeze Last X Questions */}
+            <div className="p-3.5 rounded-xl border border-cyan-200 bg-cyan-50/50 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-cyan-950 flex items-center gap-1.5">
+                  <Snowflake className="w-4 h-4 text-cyan-600" />
+                  <span>Đóng băng bảng xếp hạng ở X câu cuối</span>
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
-                  {showAnswers
-                    ? "Học sinh thấy ngay đúng/sai & đáp án đúng"
-                    : "Ẩn đáp án để tránh lộ đáp án (Mặc định: Ẩn)"}
+                <div className="flex items-center gap-1.5">
+                  {[0, 2, 3, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setFreezeLastN(n)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                        freezeLastN === n
+                          ? "bg-cyan-600 border-cyan-600 text-white"
+                          : "bg-white border-cyan-200 text-cyan-800 hover:border-cyan-400"
+                      }`}
+                    >
+                      {n === 0 ? "Tắt" : `${n} câu`}
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={0}
+                    max={Math.max(0, effectiveQuestions.length - 1)}
+                    value={freezeLastN}
+                    onChange={(e) =>
+                      setFreezeLastN(Math.max(0, Math.floor(Number(e.target.value) || 0)))
+                    }
+                    className="w-14 px-2 py-1 text-center text-xs font-bold rounded-lg border border-cyan-300 bg-white text-cyan-900 outline-none focus:ring-2 focus:ring-cyan-500"
+                  />
                 </div>
               </div>
-            </label>
+              <p className="text-[11px] text-cyan-800/85">
+                {freezeLastN > 0
+                  ? `Bảng điểm sẽ đóng băng ở ${freezeLastN} câu cuối để tạo kịch tính. Khi GV bấm "Giải băng", BXH sẽ chạy từng câu đến hết cuộc thi!`
+                  : "Bảng xếp hạng cập nhật trực tiếp toàn bộ vòng đấu (không đóng băng)."}
+              </p>
+            </div>
+
+            {/* Shuffle & Show Answers */}
+            <div className="grid sm:grid-cols-2 gap-2.5">
+              <label
+                className={`flex items-start gap-2.5 p-3 rounded-xl border transition select-none ${
+                  controlMode === "teacher"
+                    ? "border-slate-200 bg-slate-100/80 opacity-60 cursor-not-allowed"
+                    : "border-slate-200 bg-slate-50/70 hover:border-indigo-300 cursor-pointer"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  disabled={controlMode === "teacher"}
+                  checked={controlMode === "teacher" ? false : shuffleQuestions}
+                  onChange={(e) => setShuffleQuestions(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer disabled:cursor-not-allowed"
+                />
+                <div>
+                  <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Shuffle className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Trộn thứ tự câu hỏi</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {controlMode === "teacher"
+                      ? "Tự động tắt khi GV chuyển câu thủ công"
+                      : "Mỗi học sinh nhận thứ tự câu khác nhau"}
+                  </div>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-indigo-300 transition cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showAnswers}
+                  onChange={(e) => setShowAnswers(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer"
+                />
+                <div>
+                  <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    {showAnswers ? (
+                      <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5 text-slate-500" />
+                    )}
+                    <span>Hiện đáp án sau mỗi câu</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {showAnswers
+                      ? "Học sinh thấy ngay đúng/sai & đáp án đúng"
+                      : "Ẩn đáp án để tránh lộ đáp án (Mặc định: Ẩn)"}
+                  </div>
+                </div>
+              </label>
+            </div>
           </div>
         </div>
 
@@ -649,7 +790,11 @@ export default function ClassQuizGameSetupModal({
         <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3 shrink-0">
           <div className="text-xs text-slate-500 hidden sm:flex items-center gap-1.5">
             <FileText className="w-3.5 h-3.5" />
-            <span>Học sinh vào Cổng HS sẽ thấy ngay vòng đấu này</span>
+            <span>
+              {startImmediately
+                ? "Học sinh vào Cổng HS sẽ thấy ngay vòng đấu này"
+                : "Đề sẽ lưu ở trạng thái Chờ — HS chưa nhìn thấy cho tới khi GV bấm Bật"}
+            </span>
           </div>
           <div className="flex items-center gap-2 ml-auto">
             <button
@@ -674,7 +819,9 @@ export default function ClassQuizGameSetupModal({
               <span>
                 {creating
                   ? "Đang khởi tạo..."
-                  : `Bắt đầu (${effectiveQuestions.length} câu · ${durationMinutes}p)`}
+                  : startImmediately
+                    ? `Bắt đầu (${effectiveQuestions.length} câu · ${durationMinutes}p)`
+                    : `Lưu chuẩn bị trước (${effectiveQuestions.length} câu)`}
               </span>
             </button>
           </div>

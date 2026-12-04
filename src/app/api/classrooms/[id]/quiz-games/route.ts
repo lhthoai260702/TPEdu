@@ -96,13 +96,27 @@ export async function POST(
     const body = await request.json();
     const title = String(body.title || "").trim() || `Đấu trường lấy điểm - ${classroom.name}`;
     const durationMinutes = Math.min(180, Math.max(1, Math.round(Number(body.duration_minutes) || 15)));
-    const shuffleQuestions = body.shuffle_questions === undefined ? 1 : body.shuffle_questions ? 1 : 0;
+    const controlMode: "auto" | "teacher" = body.control_mode === "teacher" ? "teacher" : "auto";
+    // When teacher controls question transitions, question shuffling is automatically disabled
+    const shuffleQuestions =
+      controlMode === "teacher"
+        ? 0
+        : body.shuffle_questions === undefined
+          ? 1
+          : body.shuffle_questions
+            ? 1
+            : 0;
     const showAnswers = body.show_answers ? 1 : 0;
+    const startImmediately =
+      body.start_immediately === undefined ? true : Boolean(body.start_immediately);
+    const initialStatus: "waiting" | "active" = startImmediately ? "active" : "waiting";
     const selectedParts: string[] = Array.isArray(body.selected_parts)
       ? body.selected_parts.map(String)
       : ["I", "II", "III"];
     const assets = body.assets && typeof body.assets === "object" ? body.assets : {};
     const questions: IncomingQuestion[] = Array.isArray(body.questions) ? body.questions : [];
+    const rawFreeze = Math.floor(Number(body.freeze_last_n) || 0);
+    const freezeLastN = Math.max(0, Math.min(rawFreeze, Math.max(0, questions.length - 1)));
 
     if (questions.length === 0) {
       return NextResponse.json(
@@ -122,15 +136,18 @@ export async function POST(
     const gameId = await db.transaction(async (tx) => {
       const res = await tx.run(
         `INSERT INTO quiz_games
-         (classroom_id, teacher_id, title, code, status, duration_minutes, shuffle_questions, show_answers, selected_parts_json, assets_json, started_at, ends_at)
-         VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
+         (classroom_id, teacher_id, title, code, status, duration_minutes, shuffle_questions, show_answers, control_mode, current_question_index, freeze_last_n, leaderboard_unfrozen, selected_parts_json, assets_json, started_at, ends_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?)`,
         classroomId,
         user.id,
         title,
         code,
+        initialStatus,
         durationMinutes,
         shuffleQuestions,
         showAnswers,
+        controlMode,
+        freezeLastN,
         JSON.stringify(selectedParts),
         JSON.stringify(assets),
         startedAt,

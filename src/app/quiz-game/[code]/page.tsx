@@ -16,6 +16,7 @@ import {
   Loader2,
   Send,
   Medal,
+  Snowflake,
 } from "lucide-react";
 
 interface QuizQuestion {
@@ -52,6 +53,9 @@ interface GameInfo {
   duration_minutes: number;
   shuffle_questions?: boolean;
   show_answers?: boolean;
+  control_mode?: "auto" | "teacher";
+  current_question_index?: number;
+  is_frozen?: boolean;
   remaining_ms: number;
   total_questions: number;
 }
@@ -62,6 +66,9 @@ interface FeedbackState {
   accuracy_ratio: number;
   speed_points: number;
   correct_option: string;
+  rank: number | null;
+  total_participants: number;
+  is_frozen: boolean;
 }
 
 function formatTimer(ms: number): string {
@@ -89,6 +96,7 @@ export default function StudentQuizGamePage() {
   const [correctCount, setCorrectCount] = useState<number>(0);
   const [streak, setStreak] = useState<number>(0);
   const [myRank, setMyRank] = useState<number | null>(null);
+  const [totalParticipants, setTotalParticipants] = useState<number>(0);
   const [finished, setFinished] = useState<boolean>(false);
 
   // Inputs for true_false and short_answer
@@ -121,17 +129,31 @@ export default function StudentQuizGamePage() {
         setCorrectCount(data.myProgress.correct_count || 0);
         setStreak(data.myProgress.streak || 0);
         setMyRank(data.myProgress.rank ?? null);
+        setTotalParticipants(data.myProgress.total_participants ?? (data.leaderboard?.length || 0));
 
         const ansKeys = Object.keys(data.myProgress.answers || {}).map(Number);
         const ansSet = new Set(ansKeys);
         setAnsweredIds(ansSet);
 
+        const isTeacherPaced = data.game?.control_mode === "teacher";
         const allDone =
-          Boolean(data.myProgress.finished_at) ||
-          (data.questions?.length > 0 && ansSet.size >= data.questions.length);
+          !isTeacherPaced &&
+          (Boolean(data.myProgress.finished_at) ||
+            (data.questions?.length > 0 && ansSet.size >= data.questions.length));
 
         if (allDone || data.game.status === "finished") {
           setFinished(true);
+        } else if (isTeacherPaced) {
+          const teacherIdx = Number(data.game?.current_question_index || 0);
+          setCurrentIdx((prev) => {
+            if (prev !== teacherIdx) {
+              setFeedback(null);
+              setTfSelection(["", "", "", ""]);
+              setShortInput("");
+              questionStartRef.current = Date.now();
+            }
+            return teacherIdx;
+          });
         } else if (isInitial) {
           const firstUnanswered = (data.questions as QuizQuestion[]).findIndex(
             (q) => !ansSet.has(q.id)
@@ -141,6 +163,17 @@ export default function StudentQuizGamePage() {
         }
       } else if (data.game.status === "finished") {
         setFinished(true);
+      } else if (data.game?.control_mode === "teacher") {
+        const teacherIdx = Number(data.game?.current_question_index || 0);
+        setCurrentIdx((prev) => {
+          if (prev !== teacherIdx) {
+            setFeedback(null);
+            setTfSelection(["", "", "", ""]);
+            setShortInput("");
+            questionStartRef.current = Date.now();
+          }
+          return teacherIdx;
+        });
       }
 
       setLoading(false);
@@ -171,10 +204,12 @@ export default function StudentQuizGamePage() {
     return () => window.clearInterval(iv);
   }, [game, loadGame]);
 
-  // Poll live leaderboard on finish screen while game is still active
+  // Poll live leaderboard on finish screen OR poll teacher question transitions in teacher-paced mode
   useEffect(() => {
-    if (!finished || !game || game.status !== "active") return;
-    const iv = window.setInterval(() => loadGame(false), 3000);
+    if (!game || game.status !== "active") return;
+    if (!finished && game.control_mode !== "teacher") return;
+    const intervalMs = game.control_mode === "teacher" ? 1800 : 3000;
+    const iv = window.setInterval(() => loadGame(false), intervalMs);
     return () => window.clearInterval(iv);
   }, [finished, game, loadGame]);
 
@@ -240,25 +275,37 @@ export default function StudentQuizGamePage() {
       setSpeedScore(data.totals?.speed_score ?? speedScore);
       setCorrectCount(data.totals?.correct_count ?? correctCount);
       setStreak(data.totals?.streak ?? 0);
+      if (data.totals?.rank !== undefined) {
+        setMyRank(data.totals.rank);
+      }
+      if (data.totals?.total_participants !== undefined) {
+        setTotalParticipants(data.totals.total_participants);
+      }
 
       const revealAnswer = Boolean(data.show_answers);
+      const isFrozenNow = Boolean(data.totals?.is_frozen ?? game.is_frozen);
       setFeedback({
         show_answers: revealAnswer,
         is_correct: Boolean(data.result?.is_correct),
         accuracy_ratio: Number(data.result?.accuracy_ratio ?? 0),
         speed_points: Number(data.result?.speed_points ?? 0),
         correct_option: String(data.result?.correct_option || ""),
+        rank: data.totals?.rank ?? myRank,
+        total_participants: data.totals?.total_participants ?? totalParticipants,
+        is_frozen: isFrozenNow,
       });
 
-      advanceTimerRef.current = window.setTimeout(() => {
-        if (data.totals?.finished) {
-          setFeedback(null);
-          setFinished(true);
-          loadGame(false);
-        } else {
-          moveToNext(nextSet);
-        }
-      }, revealAnswer ? 950 : 450);
+      if (game.control_mode !== "teacher") {
+        advanceTimerRef.current = window.setTimeout(() => {
+          if (data.totals?.finished) {
+            setFeedback(null);
+            setFinished(true);
+            loadGame(false);
+          } else {
+            moveToNext(nextSet);
+          }
+        }, 1350);
+      }
     } catch {
       setError("Lỗi kết nối máy chủ.");
     } finally {
@@ -328,11 +375,26 @@ export default function StudentQuizGamePage() {
             )}
 
             <div className="px-3 py-1 rounded-xl bg-amber-400/15 border border-amber-400/35 text-xs">
-              <span className="text-amber-200/80 mr-1">Điểm xếp hạng:</span>
+              <span className="text-amber-200/80 mr-1">Điểm XH:</span>
               <strong className="text-amber-300 font-black">
                 {Math.round(speedScore).toLocaleString("vi-VN")}
               </strong>
             </div>
+
+            {game.is_frozen ? (
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-xs font-bold">
+                <Snowflake className="w-3.5 h-3.5" />
+                <span>BXH đóng băng</span>
+              </div>
+            ) : myRank !== null ? (
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-500/25 border border-indigo-400/40 text-indigo-100 text-xs font-extrabold">
+                <Trophy className="w-3.5 h-3.5 text-amber-300" />
+                <span>
+                  Hạng #{myRank}
+                  {totalParticipants > 0 ? `/${totalParticipants}` : ""}
+                </span>
+              </div>
+            ) : null}
 
             <div
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-mono text-xs font-black border ${
@@ -458,7 +520,8 @@ export default function StudentQuizGamePage() {
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 font-bold">
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                Câu {answeredIds.size + 1} / {questions.length} (Phần {currentQuestion.part})
+                Câu {game.control_mode === "teacher" ? currentIdx + 1 : answeredIds.size + 1} /{" "}
+                {questions.length} (Phần {currentQuestion.part})
               </span>
               <span className="text-slate-300 font-semibold">
                 {currentQuestion.question_type === "multiple_choice"
@@ -476,24 +539,24 @@ export default function StudentQuizGamePage() {
               </div>
             </div>
 
-            {/* Instant Feedback Banner */}
-            {feedback && (
+            {/* Instant Feedback Banner + Live Rank */}
+            {(feedback || (game.control_mode === "teacher" && answeredIds.has(currentQuestion.id))) && (
               <div
-                className={`rounded-2xl p-4 border flex items-center justify-between gap-3 ${
-                  !feedback.show_answers
+                className={`rounded-2xl p-4 border flex flex-wrap items-center justify-between gap-3 ${
+                  !feedback || !feedback.show_answers
                     ? "bg-indigo-500/20 border-indigo-400 text-indigo-100"
                     : feedback.is_correct
-                    ? "bg-emerald-500/20 border-emerald-400 text-emerald-200 animate-pulse"
+                    ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
                     : feedback.accuracy_ratio > 0
-                    ? "bg-amber-500/20 border-amber-400 text-amber-200 animate-pulse"
-                    : "bg-rose-500/20 border-rose-400 text-rose-200 animate-pulse"
+                    ? "bg-amber-500/20 border-amber-400 text-amber-200"
+                    : "bg-rose-500/20 border-rose-400 text-rose-200"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
-                  {!feedback.show_answers || feedback.is_correct ? (
+                  {!feedback || !feedback.show_answers || feedback.is_correct ? (
                     <CheckCircle2
                       className={`w-6 h-6 shrink-0 ${
-                        !feedback.show_answers ? "text-indigo-300" : "text-emerald-400"
+                        !feedback || !feedback.show_answers ? "text-indigo-300" : "text-emerald-400"
                       }`}
                     />
                   ) : (
@@ -501,24 +564,46 @@ export default function StudentQuizGamePage() {
                   )}
                   <div>
                     <div className="font-extrabold text-sm sm:text-base">
-                      {!feedback.show_answers
-                        ? "Đã ghi nhận đáp án! Đang chuyển câu tiếp theo..."
+                      {!feedback
+                        ? "Bạn đã trả lời câu này! Chờ giáo viên chuyển sang câu tiếp theo..."
+                        : !feedback.show_answers
+                        ? game.control_mode === "teacher"
+                          ? "Đã ghi nhận đáp án! Chờ giáo viên chuyển câu tiếp theo..."
+                          : "Đã ghi nhận đáp án! Đang chuyển câu tiếp theo..."
                         : feedback.is_correct
                         ? `Chính xác! +${Math.round(feedback.speed_points).toLocaleString("vi-VN")} điểm xếp hạng`
                         : feedback.accuracy_ratio > 0
                         ? `Đúng một phần! +${Math.round(feedback.speed_points).toLocaleString("vi-VN")} điểm xếp hạng`
                         : `Chưa chính xác (Đáp án: ${feedback.correct_option})`}
                     </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                      {(feedback?.is_frozen ?? game.is_frozen) ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 font-bold">
+                          <Snowflake className="w-3.5 h-3.5" />
+                          BXH đang đóng băng — chờ GV giải băng!
+                        </span>
+                      ) : (feedback?.rank ?? myRank) !== null ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 font-extrabold">
+                          <Trophy className="w-3.5 h-3.5 text-amber-300" />
+                          Thứ hạng hiện tại: #{feedback?.rank ?? myRank}
+                          {(feedback?.total_participants ?? totalParticipants) > 0
+                            ? ` / ${feedback?.total_participants ?? totalParticipants}`
+                            : ""}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => moveToNext(answeredIds)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold shrink-0 cursor-pointer"
-                >
-                  <span>Tiếp</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                {game.control_mode !== "teacher" && feedback && (
+                  <button
+                    type="button"
+                    onClick={() => moveToNext(answeredIds)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold shrink-0 cursor-pointer"
+                  >
+                    <span>Tiếp</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             )}
 
@@ -541,7 +626,11 @@ export default function StudentQuizGamePage() {
                     <button
                       key={opt.key}
                       type="button"
-                      disabled={submitting || Boolean(feedback)}
+                      disabled={
+                        submitting ||
+                        Boolean(feedback) ||
+                        (game.control_mode === "teacher" && answeredIds.has(currentQuestion.id))
+                      }
                       onClick={() => submitAnswer(opt.key)}
                       className={`text-left p-4 rounded-2xl bg-gradient-to-br border shadow-lg transition transform active:scale-[0.98] disabled:opacity-60 flex items-start gap-3 cursor-pointer ${opt.bg}`}
                     >
@@ -578,7 +667,11 @@ export default function StudentQuizGamePage() {
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          disabled={submitting || Boolean(feedback)}
+                          disabled={
+                        submitting ||
+                        Boolean(feedback) ||
+                        (game.control_mode === "teacher" && answeredIds.has(currentQuestion.id))
+                      }
                           onClick={() =>
                             setTfSelection((prev) => prev.map((v, i) => (i === idx ? "Đ" : v)))
                           }
@@ -592,7 +685,11 @@ export default function StudentQuizGamePage() {
                         </button>
                         <button
                           type="button"
-                          disabled={submitting || Boolean(feedback)}
+                          disabled={
+                        submitting ||
+                        Boolean(feedback) ||
+                        (game.control_mode === "teacher" && answeredIds.has(currentQuestion.id))
+                      }
                           onClick={() =>
                             setTfSelection((prev) => prev.map((v, i) => (i === idx ? "S" : v)))
                           }

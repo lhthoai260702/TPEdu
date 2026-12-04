@@ -251,6 +251,10 @@ async function initSchema(db: DbClient) {
       duration_minutes INTEGER NOT NULL DEFAULT 15,
       shuffle_questions INTEGER NOT NULL DEFAULT 1,
       show_answers INTEGER NOT NULL DEFAULT 0,
+      control_mode TEXT NOT NULL DEFAULT 'auto',
+      current_question_index INTEGER NOT NULL DEFAULT 0,
+      freeze_last_n INTEGER NOT NULL DEFAULT 0,
+      leaderboard_unfrozen INTEGER NOT NULL DEFAULT 0,
       selected_parts_json TEXT NOT NULL DEFAULT '["I","II","III"]',
       assets_json TEXT DEFAULT '{}',
       started_at INTEGER NOT NULL,
@@ -303,6 +307,22 @@ async function initSchema(db: DbClient) {
   }
   if (!quizGameCols.some((c) => c.name === "show_answers")) {
     await db.exec("ALTER TABLE quiz_games ADD COLUMN show_answers INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!quizGameCols.some((c) => c.name === "control_mode")) {
+    await db.exec("ALTER TABLE quiz_games ADD COLUMN control_mode TEXT NOT NULL DEFAULT 'auto'");
+  }
+  if (!quizGameCols.some((c) => c.name === "current_question_index")) {
+    await db.exec(
+      "ALTER TABLE quiz_games ADD COLUMN current_question_index INTEGER NOT NULL DEFAULT 0"
+    );
+  }
+  if (!quizGameCols.some((c) => c.name === "freeze_last_n")) {
+    await db.exec("ALTER TABLE quiz_games ADD COLUMN freeze_last_n INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!quizGameCols.some((c) => c.name === "leaderboard_unfrozen")) {
+    await db.exec(
+      "ALTER TABLE quiz_games ADD COLUMN leaderboard_unfrozen INTEGER NOT NULL DEFAULT 0"
+    );
   }
 
   const examCols = await db.all<{ name: string }>("PRAGMA table_info(exams)");
