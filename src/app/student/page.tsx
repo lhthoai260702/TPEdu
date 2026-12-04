@@ -63,6 +63,8 @@ interface ExamItem {
   show_answers: boolean;
   score: number | null;
   max_attempts: number;
+  start_time?: string;
+  is_not_started?: boolean;
   due_date?: string;
   is_expired?: boolean;
   attempts_used: number;
@@ -418,7 +420,12 @@ export default function StudentPortalPage() {
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
                   {exam.classroom_name}
                 </span>
-                {exam.is_expired ? (
+                {exam.is_not_started ? (
+              <span className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-200/80 text-xs font-semibold px-3.5 py-2.5 sm:py-2 rounded-xl">
+                <Clock className="w-3.5 h-3.5" />
+                <span>Chưa đến giờ mở</span>
+              </span>
+            ) : exam.is_expired ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/70">
                     <Clock className="w-3 h-3" />
                     Quá hạn
@@ -460,6 +467,12 @@ export default function StudentPortalPage() {
                     ? `Tối đa ${exam.max_attempts} lượt`
                     : "Không giới hạn lượt"}
                 </span>
+                {exam.start_time && exam.is_not_started && (
+                  <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                    <Clock className="w-3.5 h-3.5" />
+                    Mở lúc: {formatDateTime(exam.start_time)}
+                  </span>
+                )}
                 {exam.due_date && (
                   <span
                     className={`inline-flex items-center gap-1 font-medium ${
@@ -499,7 +512,12 @@ export default function StudentPortalPage() {
               </span>
             ) : null}
 
-            {exam.is_expired ? (
+            {exam.is_not_started ? (
+              <span className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-200/80 text-xs font-semibold px-3.5 py-2.5 sm:py-2 rounded-xl">
+                <Clock className="w-3.5 h-3.5" />
+                <span>Chưa đến giờ mở</span>
+              </span>
+            ) : exam.is_expired ? (
               <span className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 bg-rose-50 text-rose-600 border border-rose-200/80 text-xs font-semibold px-3.5 py-2.5 sm:py-2 rounded-xl">
                 <Clock className="w-3.5 h-3.5" />
                 <span>Đã quá hạn</span>

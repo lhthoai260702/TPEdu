@@ -55,6 +55,21 @@ export function parseDueDateMs(dateStr?: string | null): number | null {
   return Number.isNaN(d.getTime()) ? null : d.getTime();
 }
 
+export function parseStartTimeMs(dateStr?: string | null): number | null {
+  if (!dateStr || !dateStr.trim()) return null;
+  const trimmed = dateStr.trim();
+  if (!HAS_TZ_SUFFIX_RE.test(trimmed)) {
+    const normalized = trimmed.includes("T") ? trimmed : trimmed.replace(" ", "T");
+    const withVnOffset = /^\d{4}-\d{2}-\d{2}$/.test(normalized)
+      ? `${normalized}T00:00:00+07:00`
+      : `${normalized}+07:00`;
+    const d = new Date(withVnOffset);
+    return Number.isNaN(d.getTime()) ? null : d.getTime();
+  }
+  const d = new Date(trimmed);
+  return Number.isNaN(d.getTime()) ? null : d.getTime();
+}
+
 export function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;

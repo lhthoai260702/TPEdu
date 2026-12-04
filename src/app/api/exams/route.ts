@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { generateCode, getCurrentUser } from "@/lib/auth";
-import { normalizeExamResultMode } from "@/lib/utils";
+import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -25,7 +25,7 @@ export async function GET() {
     >(
       `SELECT e.id, e.teacher_id, e.classroom_id, e.title, e.description,
               e.duration_minutes, e.share_code, e.is_published, e.show_answers,
-              e.shuffle_questions, e.max_attempts, e.due_date, e.created_at,
+              e.shuffle_questions, e.max_attempts, e.start_time, e.due_date, e.created_at,
               COALESCE(
                 (SELECT GROUP_CONCAT(cl2.name, ', ')
                  FROM exam_classrooms ec
@@ -111,6 +111,8 @@ export async function POST(request: Request) {
     : [];
   const classroomId = rawClassroomIds.length > 0 ? rawClassroomIds[0] : null;
   const durationMinutes = Math.max(1, Number(body.duration_minutes || 15));
+  const isPublished =
+    body.is_published === undefined ? 1 : body.is_published ? 1 : 0;
   const showAnswers = normalizeExamResultMode(body.show_answers);
   const shuffleQuestions = body.shuffle_questions === true ? 1 : 0;
   const rawMaxAttempts =
@@ -119,12 +121,26 @@ export async function POST(request: Request) {
       : 1;
   const maxAttempts =
     Number.isFinite(rawMaxAttempts) && rawMaxAttempts >= 0 ? Math.floor(rawMaxAttempts) : 1;
+  const startTime = String(body.start_time || "").trim();
+  if (startTime && parseStartTimeMs(startTime) === null) {
+    return NextResponse.json(
+      { error: "Thời gian bắt đầu không đúng định dạng ngày giờ." },
+      { status: 400 }
+    );
+  }
   const dueDate = String(body.due_date || "").trim();
-  if (dueDate) {
-    const parsedDue = new Date(dueDate.includes("T") ? dueDate : dueDate.replace(" ", "T"));
-    if (Number.isNaN(parsedDue.getTime())) {
+  if (dueDate && parseDueDateMs(dueDate) === null) {
+    return NextResponse.json(
+      { error: "Hạn thực hiện không đúng định dạng ngày giờ." },
+      { status: 400 }
+    );
+  }
+  if (startTime && dueDate) {
+    const sMs = parseStartTimeMs(startTime);
+    const dMs = parseDueDateMs(dueDate);
+    if (sMs !== null && dMs !== null && dMs <= sMs) {
       return NextResponse.json(
-        { error: "Hạn thực hiện không đúng định dạng ngày giờ." },
+        { error: "Hạn kết thúc phải sau thời gian bắt đầu." },
         { status: 400 }
       );
     }
@@ -153,17 +169,19 @@ export async function POST(request: Request) {
 
   const examId = await db.transaction(async (tx) => {
     const examRes = await tx.run(
-      `INSERT INTO exams (teacher_id, classroom_id, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, max_attempts, due_date, raw_markup, assets_json)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO exams (teacher_id, classroom_id, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, max_attempts, start_time, due_date, raw_markup, assets_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       user.id,
       classroomId,
       title,
       description,
       durationMinutes,
       shareCode,
+      isPublished,
       showAnswers,
       shuffleQuestions,
       maxAttempts,
+      startTime,
       dueDate,
       rawMarkup,
       assetsJson

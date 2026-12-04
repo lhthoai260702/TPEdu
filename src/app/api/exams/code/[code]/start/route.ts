@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { checkExamClassroomAccess } from "@/lib/access-control";
-import { parseDueDateMs } from "@/lib/utils";
+import { parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
 
 const SUBMIT_GRACE_MS = 15_000;
 
@@ -27,9 +27,10 @@ export async function POST(
     classroom_id: number | null;
     duration_minutes: number;
     max_attempts: number;
+    start_time: string;
     due_date: string;
   }>(
-    `SELECT id, teacher_id, classroom_id, duration_minutes, max_attempts, due_date
+    `SELECT id, teacher_id, classroom_id, duration_minutes, max_attempts, start_time, due_date
      FROM exams
      WHERE UPPER(share_code) = UPPER(?) AND is_published = 1`,
     code
@@ -48,6 +49,13 @@ export async function POST(
   }
 
   const now = Date.now();
+  const startTimeMs = parseStartTimeMs(exam.start_time);
+  if (startTimeMs !== null && now < startTimeMs) {
+    return NextResponse.json(
+      { error: "Đề thi chưa đến thời gian mở, không thể bắt đầu làm bài." },
+      { status: 403 }
+    );
+  }
   const dueDateMs = parseDueDateMs(exam.due_date);
   if (dueDateMs !== null && now > dueDateMs) {
     return NextResponse.json(

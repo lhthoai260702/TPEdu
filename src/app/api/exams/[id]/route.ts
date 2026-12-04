@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { normalizeExamResultMode } from "@/lib/utils";
+import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
 
 export async function GET(
   _request: Request,
@@ -89,14 +89,16 @@ export async function PATCH(
 
   const existing = await db.get<{
     id: number;
+    is_published: number;
     show_answers: number;
     shuffle_questions: number;
     max_attempts: number;
     classroom_id: number | null;
     duration_minutes: number;
+    start_time: string;
     due_date: string;
   }>(
-    "SELECT id, show_answers, shuffle_questions, max_attempts, classroom_id, duration_minutes, due_date FROM exams WHERE id = ? AND teacher_id = ?",
+    "SELECT id, is_published, show_answers, shuffle_questions, max_attempts, classroom_id, duration_minutes, start_time, due_date FROM exams WHERE id = ? AND teacher_id = ?",
     examId,
     user.id
   );
@@ -105,6 +107,8 @@ export async function PATCH(
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
   }
 
+  const isPublished =
+    body.is_published !== undefined ? (body.is_published ? 1 : 0) : existing.is_published;
   const showAnswers =
     body.show_answers !== undefined
       ? normalizeExamResultMode(body.show_answers)
@@ -125,13 +129,30 @@ export async function PATCH(
     body.duration_minutes !== undefined
       ? Math.max(1, Number(body.duration_minutes))
       : existing.duration_minutes;
+  const startTime =
+    body.start_time !== undefined
+      ? String(body.start_time || "").trim()
+      : existing.start_time || "";
+  if (startTime && parseStartTimeMs(startTime) === null) {
+    return NextResponse.json(
+      { error: "Thời gian bắt đầu không đúng định dạng ngày giờ." },
+      { status: 400 }
+    );
+  }
   const dueDate =
     body.due_date !== undefined ? String(body.due_date || "").trim() : existing.due_date || "";
-  if (dueDate) {
-    const parsedDue = new Date(dueDate.includes("T") ? dueDate : dueDate.replace(" ", "T"));
-    if (Number.isNaN(parsedDue.getTime())) {
+  if (dueDate && parseDueDateMs(dueDate) === null) {
+    return NextResponse.json(
+      { error: "Hạn thực hiện không đúng định dạng ngày giờ." },
+      { status: 400 }
+    );
+  }
+  if (startTime && dueDate) {
+    const sMs = parseStartTimeMs(startTime);
+    const dMs = parseDueDateMs(dueDate);
+    if (sMs !== null && dMs !== null && dMs <= sMs) {
       return NextResponse.json(
-        { error: "Hạn thực hiện không đúng định dạng ngày giờ." },
+        { error: "Hạn kết thúc phải sau thời gian bắt đầu." },
         { status: 400 }
       );
     }
@@ -166,12 +187,14 @@ export async function PATCH(
     }
 
     await tx.run(
-      "UPDATE exams SET show_answers = ?, shuffle_questions = ?, max_attempts = ?, classroom_id = ?, duration_minutes = ?, due_date = ? WHERE id = ?",
+      "UPDATE exams SET is_published = ?, show_answers = ?, shuffle_questions = ?, max_attempts = ?, classroom_id = ?, duration_minutes = ?, start_time = ?, due_date = ? WHERE id = ?",
+      isPublished,
       showAnswers,
       shuffleQuestions,
       maxAttempts,
       classroomId,
       durationMinutes,
+      startTime,
       dueDate,
       examId
     );

@@ -161,6 +161,7 @@ async function initSchema(db: DbClient) {
       show_answers INTEGER NOT NULL DEFAULT 1,
       shuffle_questions INTEGER NOT NULL DEFAULT 0,
       max_attempts INTEGER NOT NULL DEFAULT 1,
+      start_time TEXT DEFAULT '',
       due_date TEXT DEFAULT '',
       raw_markup TEXT DEFAULT '',
       assets_json TEXT DEFAULT '{}',
@@ -319,6 +320,9 @@ async function initSchema(db: DbClient) {
   }
   if (!examCols.some((c) => c.name === "due_date")) {
     await db.exec("ALTER TABLE exams ADD COLUMN due_date TEXT DEFAULT ''");
+  }
+  if (!examCols.some((c) => c.name === "start_time")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN start_time TEXT DEFAULT ''");
   }
 
   const qCols = await db.all<{ name: string }>("PRAGMA table_info(exam_questions)");

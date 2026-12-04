@@ -52,6 +52,8 @@ export default function DocxSplitEditor({
   const [showAnswers, setShowAnswers] = useState<ExamResultMode>(0);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [maxAttempts, setMaxAttempts] = useState(1);
+  const [isPublished, setIsPublished] = useState(true);
+  const [startTime, setStartTime] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [publishStep, setPublishStep] = useState<"scoring" | "config">("scoring");
@@ -205,9 +207,11 @@ export default function DocxSplitEditor({
           }.`,
           classroom_ids: classroomIds,
           duration_minutes: durationMinutes,
+          is_published: isPublished,
           show_answers: showAnswers,
           shuffle_questions: shuffleQuestions,
           max_attempts: maxAttempts,
+          start_time: startTime,
           due_date: dueDate,
           raw_markup: markup,
           assets,
@@ -1052,32 +1056,105 @@ export default function DocxSplitEditor({
                     </div>
                   </div>
 
-                  {/* Deadline (Due Date) */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
-                        <Clock className="w-4 h-4 text-rose-600" />
-                        <span>Hạn thực hiện (tùy chọn)</span>
-                      </label>
-                      {dueDate && (
-                        <button
-                          type="button"
-                          onClick={() => setDueDate("")}
-                          className="text-xs text-slate-500 hover:text-red-600 cursor-pointer"
-                        >
-                          Xóa hạn
-                        </button>
-                      )}
+                  {/* Publish / Hide Exam Toggle */}
+                  <div className="pt-1">
+                    <label className="block text-sm font-semibold text-slate-700 mb-2">
+                      Trạng thái hiển thị đề thi
+                    </label>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setIsPublished(true)}
+                        className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                          isPublished
+                            ? "border-emerald-500 bg-emerald-50/80 text-emerald-900 ring-1 ring-emerald-500"
+                            : "border-slate-200 hover:border-slate-300 text-slate-600"
+                        }`}
+                      >
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                        <div>
+                          <div className="text-xs font-bold">Bật đề thi</div>
+                          <div className="text-[11px] opacity-80 mt-0.5">
+                            HS nhìn thấy đề và tham gia làm bài
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsPublished(false)}
+                        className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                          !isPublished
+                            ? "border-slate-500 bg-slate-100 text-slate-900 ring-1 ring-slate-500"
+                            : "border-slate-200 hover:border-slate-300 text-slate-600"
+                        }`}
+                      >
+                        <EyeOff className="w-4 h-4 shrink-0 mt-0.5 text-slate-600" />
+                        <div>
+                          <div className="text-xs font-bold">Tắt đề thi</div>
+                          <div className="text-[11px] opacity-80 mt-0.5">
+                            Ẩn hoàn toàn với HS đến khi GV bật
+                          </div>
+                        </div>
+                      </button>
                     </div>
-                    <input
-                      type="datetime-local"
-                      value={dueDate}
-                      onChange={(e) => setDueDate(e.target.value)}
-                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      Để trống nếu không giới hạn. Qua thời gian này học sinh sẽ không thể làm hoặc nộp bài nữa.
-                    </p>
+                  </div>
+
+                  {/* Start Time & Deadline */}
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+                          <Clock className="w-4 h-4 text-emerald-600" />
+                          <span>Thời gian bắt đầu</span>
+                        </label>
+                        {startTime && (
+                          <button
+                            type="button"
+                            onClick={() => setStartTime("")}
+                            className="text-xs text-slate-500 hover:text-red-600 cursor-pointer"
+                          >
+                            Xóa
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="datetime-local"
+                        value={startTime}
+                        onChange={(e) => setStartTime(e.target.value)}
+                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        Để trống = mở ngay. Nếu đặt giờ, HS chỉ làm được từ thời điểm này.
+                      </p>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+                          <Clock className="w-4 h-4 text-rose-600" />
+                          <span>Hạn kết thúc</span>
+                        </label>
+                        {dueDate && (
+                          <button
+                            type="button"
+                            onClick={() => setDueDate("")}
+                            className="text-xs text-slate-500 hover:text-red-600 cursor-pointer"
+                          >
+                            Xóa
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="datetime-local"
+                        value={dueDate}
+                        onChange={(e) => setDueDate(e.target.value)}
+                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        Để trống = không giới hạn. Qua giờ này HS không thể nộp bài.
+                      </p>
+                    </div>
                   </div>
 
                   {/* Show / Hide Results Toggle Card */}

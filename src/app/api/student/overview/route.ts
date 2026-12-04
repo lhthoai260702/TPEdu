@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canShowExamAnswers, canShowExamScore, parseDueDateMs } from "@/lib/utils";
+import { canShowExamAnswers, canShowExamScore, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -112,11 +112,12 @@ export async function GET() {
         share_code: string;
         show_answers: number;
         max_attempts: number;
+        start_time: string;
         due_date: string;
         classroom_name: string;
         question_count: number;
       }>(
-        `SELECT DISTINCT e.id, e.title, e.description, e.duration_minutes, e.share_code, e.show_answers, e.max_attempts, e.due_date,
+        `SELECT DISTINCT e.id, e.title, e.description, e.duration_minutes, e.share_code, e.show_answers, e.max_attempts, e.start_time, e.due_date,
                 COALESCE(
                   (SELECT cl2.name
                    FROM exam_classrooms ec2
@@ -197,10 +198,14 @@ export async function GET() {
       const isLocked = maxAttempts > 0 && attemptsUsed >= maxAttempts;
       const remainingAttempts =
         maxAttempts > 0 ? Math.max(0, maxAttempts - attemptsUsed) : null;
+      const startTimeMs = parseStartTimeMs(e.start_time);
+      const isNotStarted = startTimeMs !== null && nowMs < startTimeMs;
       const dueDateMs = parseDueDateMs(e.due_date);
       const isExpired = dueDateMs !== null && nowMs > dueDateMs;
       return {
         ...e,
+        start_time: e.start_time || "",
+        is_not_started: isNotStarted,
         due_date: e.due_date || "",
         is_expired: isExpired,
         show_score: canShowExamScore(e.show_answers),

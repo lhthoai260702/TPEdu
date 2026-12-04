@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { checkExamClassroomAccess } from "@/lib/access-control";
-import { parseDueDateMs } from "@/lib/utils";
+import { parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
 
 export async function GET(
   _request: Request,
@@ -30,22 +30,31 @@ export async function GET(
     show_answers: number;
     shuffle_questions: number;
     max_attempts: number;
+    is_published: number;
+    start_time: string;
     due_date: string;
     assets_json?: string;
     classroom_name: string | null;
     teacher_name: string;
   }>(
-    `SELECT e.id, e.teacher_id, e.classroom_id, e.title, e.description, e.duration_minutes, e.share_code, e.show_answers, e.shuffle_questions, e.max_attempts, e.due_date, e.assets_json,
+    `SELECT e.id, e.teacher_id, e.classroom_id, e.title, e.description, e.duration_minutes, e.share_code, e.is_published, e.show_answers, e.shuffle_questions, e.max_attempts, e.start_time, e.due_date, e.assets_json,
             cl.name as classroom_name, u.name as teacher_name
      FROM exams e
      LEFT JOIN classrooms cl ON cl.id = e.classroom_id
      LEFT JOIN users u ON u.id = e.teacher_id
-     WHERE UPPER(e.share_code) = UPPER(?) AND e.is_published = 1`,
+     WHERE UPPER(e.share_code) = UPPER(?)`,
     code
   );
 
   if (!exam) {
     return NextResponse.json({ error: "Không tìm thấy đề thi với mã này." }, { status: 404 });
+  }
+
+  if (!exam.is_published) {
+    return NextResponse.json(
+      { error: "Đề thi này hiện đang tắt. Vui lòng chờ giáo viên mở đề thi." },
+      { status: 403 }
+    );
   }
 
   const access = await checkExamClassroomAccess(db, exam, user);
@@ -78,6 +87,8 @@ export async function GET(
   const totalQuestionCount = totalQuestionCountRow?.cnt ?? 0;
 
   const now = Date.now();
+  const startTimeMs = parseStartTimeMs(exam.start_time);
+  const isNotStarted = startTimeMs !== null && now < startTimeMs;
   const dueDateMs = parseDueDateMs(exam.due_date);
   const isExpired = dueDateMs !== null && now > dueDateMs;
 
@@ -126,6 +137,8 @@ export async function GET(
       show_answers: exam.show_answers,
       shuffle_questions: exam.shuffle_questions,
       max_attempts: exam.max_attempts,
+      start_time: exam.start_time || "",
+      is_not_started: isNotStarted,
       due_date: exam.due_date || "",
       is_expired: isExpired,
       assets_json: exam.assets_json,

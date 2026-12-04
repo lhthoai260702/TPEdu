@@ -28,9 +28,12 @@ interface ExamItem {
   description: string;
   duration_minutes: number;
   share_code: string;
+  is_published?: number;
   show_answers: number;
   shuffle_questions?: number;
   max_attempts?: number;
+  start_time?: string;
+  due_date?: string;
   classroom_name: string | null;
   classroom_ids?: number[];
   question_count: number;
@@ -186,6 +189,15 @@ export default function AdminExamsPage() {
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700">
                 {exam.classroom_name || "Giao tự do"}
+              </span>
+              <span
+                className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                  exam.is_published === 0
+                    ? "bg-slate-200 text-slate-600"
+                    : "bg-emerald-50 text-emerald-700"
+                }`}
+              >
+                {exam.is_published === 0 ? "Đang tắt" : "Đang bật"}
               </span>
               <span
                 className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md ${

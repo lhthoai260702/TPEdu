@@ -37,6 +37,8 @@ interface ExamInfo {
   show_answers: number;
   shuffle_questions?: number;
   max_attempts?: number;
+  start_time?: string;
+  is_not_started?: boolean;
   due_date?: string;
   is_expired?: boolean;
   question_count?: number;
@@ -671,6 +673,11 @@ export default function TakeExamPage() {
                   </strong>
                 </span>
               )}
+              {exam.start_time && (
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700">
+                  🕒 Mở lúc: <strong>{formatDateTime(exam.start_time)}</strong>
+                </span>
+              )}
               {exam.due_date && (
                 <span
                   className={`px-2.5 py-1 rounded-lg border ${
@@ -691,7 +698,29 @@ export default function TakeExamPage() {
             </div>
           </div>
 
-          {exam.is_expired ? (
+          {exam.is_not_started ? (
+            <div className="p-6 text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center mx-auto">
+                <Clock className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="font-bold text-slate-900 text-base">
+                  Đề thi chưa đến thời gian mở
+                </h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  Đề thi sẽ tự động mở vào lúc{" "}
+                  <strong>{formatDateTime(exam.start_time)}</strong>. Vui lòng quay lại khi đến giờ làm bài.
+                </p>
+              </div>
+              <Link
+                href="/student"
+                className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Về trang Học sinh</span>
+              </Link>
+            </div>
+          ) : exam.is_expired ? (
             <div className="p-6 text-center space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center mx-auto">
                 <Clock className="w-6 h-6" />

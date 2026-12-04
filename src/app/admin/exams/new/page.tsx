@@ -44,6 +44,8 @@ export default function NewExamPage() {
   const [showAnswers, setShowAnswers] = useState<ExamResultMode>(0);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [maxAttempts, setMaxAttempts] = useState(1);
+  const [isPublished, setIsPublished] = useState(true);
+  const [startTime, setStartTime] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [questions, setQuestions] = useState<QuestionDraft[]>([emptyQuestion()]);
   const [saving, setSaving] = useState(false);
@@ -102,9 +104,11 @@ export default function NewExamPage() {
         description,
         classroom_ids: classroomIds,
         duration_minutes: durationMinutes,
+        is_published: isPublished,
         show_answers: showAnswers,
         shuffle_questions: shuffleQuestions,
         max_attempts: maxAttempts,
+        start_time: startTime,
         due_date: dueDate,
         questions,
       }),
@@ -235,7 +239,22 @@ export default function NewExamPage() {
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
-                Hạn thực hiện (để trống = không giới hạn)
+                Thời gian bắt đầu (để trống = mở ngay)
+              </label>
+              <input
+                type="datetime-local"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+              <p className="text-[11px] text-slate-400 mt-1">
+                HS chỉ có thể bắt đầu làm bài từ thời điểm này trở đi.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Hạn kết thúc (để trống = không giới hạn)
               </label>
               <input
                 type="datetime-local"
@@ -250,6 +269,47 @@ export default function NewExamPage() {
           </div>
 
           <div className="space-y-3 pt-1">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-2">
+                Trạng thái hiển thị đề thi
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsPublished(true)}
+                  className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                    isPublished
+                      ? "border-emerald-500 bg-emerald-50/80 text-emerald-900 ring-1 ring-emerald-500"
+                      : "border-slate-200 hover:border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                  <div>
+                    <div className="text-xs font-bold">Bật đề thi</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">
+                      HS nhìn thấy đề và tham gia làm bài
+                    </div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPublished(false)}
+                  className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                    !isPublished
+                      ? "border-slate-500 bg-slate-100 text-slate-900 ring-1 ring-slate-500"
+                      : "border-slate-200 hover:border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <EyeOff className="w-4 h-4 shrink-0 mt-0.5 text-slate-600" />
+                  <div>
+                    <div className="text-xs font-bold">Tắt đề thi</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">
+                      Ẩn hoàn toàn với HS đến khi GV bật
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-2">
                 Hiển thị kết quả cho học sinh

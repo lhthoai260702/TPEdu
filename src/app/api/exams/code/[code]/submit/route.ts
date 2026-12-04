@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { checkExamClassroomAccess } from "@/lib/access-control";
-import { canShowExamAnswers, canShowExamScore, normalizeExamResultMode, parseDueDateMs } from "@/lib/utils";
+import { canShowExamAnswers, canShowExamScore, normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
 
 const SUBMIT_GRACE_MS = 15_000;
 
@@ -32,6 +32,7 @@ export async function POST(
     duration_minutes: number;
     show_answers: number;
     max_attempts: number;
+    start_time: string;
     due_date: string;
     classroom_name: string | null;
   }>(
@@ -146,11 +147,19 @@ export async function POST(
 
   const maxAttempts = Number(exam.max_attempts ?? 1);
   const maxDurationSeconds = Math.max(1, Number(exam.duration_minutes || 15)) * 60;
+  const startTimeMs = parseStartTimeMs(exam.start_time);
   const dueDateMs = parseDueDateMs(exam.due_date);
   const now = Date.now();
 
   // Atomically validate deadline, attempt, server-side timer, and max_attempts inside a transaction
   const txResult = await db.transaction(async (tx) => {
+    if (startTimeMs !== null && now < startTimeMs) {
+      return {
+        ok: false as const,
+        status: 403,
+        error: "Đề thi chưa đến thời gian mở, không thể nộp bài.",
+      };
+    }
     if (dueDateMs !== null && now > dueDateMs + SUBMIT_GRACE_MS) {
       return {
         ok: false as const,
