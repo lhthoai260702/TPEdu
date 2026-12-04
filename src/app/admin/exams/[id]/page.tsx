@@ -107,6 +107,7 @@ export default function AdminExamDetailPage() {
   const [assignedStudents, setAssignedStudents] = useState<AssignedStudent[]>([]);
   const [tab, setTab] = useState<"submissions" | "statistics" | "questions">("submissions");
   const [attemptTab, setAttemptTab] = useState<number | "best">(1);
+  const [showMoreAttemptsDropdown, setShowMoreAttemptsDropdown] = useState(false);
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>("ALL");
   const [showClassDropdown, setShowClassDropdown] = useState(false);
   const [showAttemptsDropdown, setShowAttemptsDropdown] = useState(false);
@@ -1071,92 +1072,189 @@ export default function AdminExamDetailPage() {
 
         {tab === "submissions" ? (
           <div className="space-y-4">
-            {/* Attempt Tabs Bar (Lần 1, Lần 2, ..., Điểm cao nhất) */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {attemptData.attemptNumbers.map((num) => {
-                  const count = attemptData.byAttempt.get(num)?.length ?? 0;
-                  const active = attemptTab === num;
-                  return (
+            {/* Attempt Tabs Bar (Lần 1, Lần 2, Lần 3, [Lần khác ▾], Điểm cao nhất) */}
+            {(() => {
+              const inlineAttempts =
+                attemptData.attemptNumbers.length <= 4
+                  ? attemptData.attemptNumbers
+                  : attemptData.attemptNumbers.slice(0, 3);
+              const overflowAttempts =
+                attemptData.attemptNumbers.length <= 4
+                  ? []
+                  : attemptData.attemptNumbers.slice(3);
+              const activeOverflowAttempt =
+                typeof attemptTab === "number" && overflowAttempts.includes(attemptTab)
+                  ? attemptTab
+                  : null;
+
+              return (
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {inlineAttempts.map((num) => {
+                      const count = attemptData.byAttempt.get(num)?.length ?? 0;
+                      const active = attemptTab === num;
+                      return (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => {
+                            setAttemptTab(num);
+                            setShowMoreAttemptsDropdown(false);
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                            active
+                              ? "bg-blue-600 text-white shadow-xs"
+                              : "bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200/70"
+                          }`}
+                        >
+                          <span>Lần {num}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                              active ? "bg-white/20 text-white" : "bg-slate-200/80 text-slate-600"
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                    {overflowAttempts.length > 0 && (
+                      <div className="relative">
+                        {showMoreAttemptsDropdown && (
+                          <div
+                            className="fixed inset-0 z-10"
+                            onClick={() => setShowMoreAttemptsDropdown(false)}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowMoreAttemptsDropdown((prev) => !prev)}
+                          className={`relative z-20 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                            activeOverflowAttempt !== null
+                              ? "bg-blue-600 text-white shadow-xs"
+                              : "bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200/70"
+                          }`}
+                        >
+                          {activeOverflowAttempt !== null ? (
+                            <>
+                              <span>Lần {activeOverflowAttempt}</span>
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-white/20 text-white">
+                                {attemptData.byAttempt.get(activeOverflowAttempt)?.length ?? 0}
+                              </span>
+                            </>
+                          ) : (
+                            <span>
+                              Lần khác ({overflowAttempts[0]}–{overflowAttempts[overflowAttempts.length - 1]})
+                            </span>
+                          )}
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 transition-transform ${
+                              showMoreAttemptsDropdown ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
+
+                        {showMoreAttemptsDropdown && (
+                          <div className="absolute left-0 mt-1.5 z-30 w-44 max-h-64 overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-lg py-1">
+                            {overflowAttempts.map((num) => {
+                              const count = attemptData.byAttempt.get(num)?.length ?? 0;
+                              const active = attemptTab === num;
+                              return (
+                                <button
+                                  key={num}
+                                  type="button"
+                                  onClick={() => {
+                                    setAttemptTab(num);
+                                    setShowMoreAttemptsDropdown(false);
+                                  }}
+                                  className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
+                                    active
+                                      ? "bg-blue-50 text-blue-700"
+                                      : "text-slate-700 hover:bg-slate-50"
+                                  }`}
+                                >
+                                  <span>Lần {num}</span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                                      active
+                                        ? "bg-blue-100 text-blue-700"
+                                        : "bg-slate-100 text-slate-500"
+                                    }`}
+                                  >
+                                    {count}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <button
-                      key={num}
                       type="button"
-                      onClick={() => setAttemptTab(num)}
+                      onClick={() => {
+                        setAttemptTab("best");
+                        setShowMoreAttemptsDropdown(false);
+                      }}
                       className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                        active
-                          ? "bg-blue-600 text-white shadow-xs"
-                          : "bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200/70"
+                        attemptTab === "best"
+                          ? "bg-emerald-600 text-white shadow-xs"
+                          : "bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
                       }`}
                     >
-                      <span>Lần {num}</span>
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>Điểm cao nhất</span>
                       <span
                         className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
-                          active ? "bg-white/20 text-white" : "bg-slate-200/80 text-slate-600"
+                          attemptTab === "best"
+                            ? "bg-white/20 text-white"
+                            : "bg-emerald-200/70 text-emerald-800"
                         }`}
                       >
-                        {count}
+                        {attemptData.uniqueStudentCount}
                       </span>
                     </button>
-                  );
-                })}
+                  </div>
 
-                <button
-                  type="button"
-                  onClick={() => setAttemptTab("best")}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                    attemptTab === "best"
-                      ? "bg-emerald-600 text-white shadow-xs"
-                      : "bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
-                  }`}
-                >
-                  <Trophy className="w-3.5 h-3.5" />
-                  <span>Điểm cao nhất</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
-                      attemptTab === "best"
-                        ? "bg-white/20 text-white"
-                        : "bg-emerald-200/70 text-emerald-800"
-                    }`}
-                  >
-                    {attemptData.uniqueStudentCount}
-                  </span>
-                </button>
-              </div>
-
-              {allClassNames.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedClassFilter("ALL")}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                      selectedClassFilter === "ALL"
-                        ? "bg-slate-800 border-slate-800 text-white"
-                        : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
-                    }`}
-                  >
-                    Tất cả lớp ({activeSubmissions.length})
-                  </button>
-                  {allClassNames.map((className) => {
-                    const cnt =
-                      groupedByClass.find(([cls]) => cls === className)?.[1].submissions.length ?? 0;
-                    return (
+                  {allClassNames.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
-                        key={className}
                         type="button"
-                        onClick={() => setSelectedClassFilter(className)}
+                        onClick={() => setSelectedClassFilter("ALL")}
                         className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                          selectedClassFilter === className
-                            ? "bg-blue-600 border-blue-600 text-white"
-                            : "bg-white border-slate-200 text-slate-600 hover:border-blue-300"
+                          selectedClassFilter === "ALL"
+                            ? "bg-slate-800 border-slate-800 text-white"
+                            : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
                         }`}
                       >
-                        {className} ({cnt})
+                        Tất cả lớp ({activeSubmissions.length})
                       </button>
-                    );
-                  })}
+                      {allClassNames.map((className) => {
+                        const cnt =
+                          groupedByClass.find(([cls]) => cls === className)?.[1].submissions
+                            .length ?? 0;
+                        return (
+                          <button
+                            key={className}
+                            type="button"
+                            onClick={() => setSelectedClassFilter(className)}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                              selectedClassFilter === className
+                                ? "bg-blue-600 border-blue-600 text-white"
+                                : "bg-white border-slate-200 text-slate-600 hover:border-blue-300"
+                            }`}
+                          >
+                            {className} ({cnt})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
 
             {visibleGroups.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center text-sm text-slate-400">
