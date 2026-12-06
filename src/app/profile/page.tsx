@@ -191,6 +191,7 @@ export default function ProfilePage() {
   }
 
   const roleMeta = getRoleMeta(user.role);
+  const canEditName = user.role !== "student";
   const nameUnchanged = name.trim() === user.name;
 
   const content = (
@@ -236,7 +237,11 @@ export default function ProfilePage() {
           </div>
           <div>
             <h3 className="font-bold text-slate-900 text-base">Thông tin cá nhân</h3>
-            <p className="text-xs text-slate-500">Cập nhật họ và tên hiển thị trên hệ thống</p>
+            <p className="text-xs text-slate-500">
+              {canEditName
+                ? "Cập nhật họ và tên hiển thị trên hệ thống"
+                : "Họ và tên do Quản trị viên quản lý, học sinh chỉ có thể đổi mật khẩu"}
+            </p>
           </div>
         </div>
 
@@ -269,7 +274,9 @@ export default function ProfilePage() {
                 id="profile-name"
                 type="text"
                 value={name}
+                disabled={!canEditName}
                 onChange={(e) => {
+                  if (!canEditName) return;
                   setName(e.target.value);
                   if (nameError) setNameError("");
                   if (nameSuccess) setNameSuccess("");
@@ -277,35 +284,46 @@ export default function ProfilePage() {
                 placeholder="Nhập họ và tên của bạn"
                 maxLength={100}
                 required
-                className="w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl border border-slate-200 text-slate-800 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                className={`w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl border border-slate-200 text-base sm:text-sm transition ${
+                  canEditName
+                    ? "text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    : "bg-slate-50 text-slate-500 cursor-not-allowed"
+                }`}
               />
             </div>
+            {!canEditName && (
+              <p className="text-[11px] text-slate-400 mt-1.5">
+                Học sinh không có quyền tự đổi họ và tên. Nếu tên bị sai, vui lòng liên hệ Quản trị viên để được chỉnh sửa.
+              </p>
+            )}
           </div>
 
-          {nameError && (
+          {canEditName && nameError && (
             <div className="flex items-center gap-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{nameError}</span>
             </div>
           )}
 
-          {nameSuccess && (
+          {canEditName && nameSuccess && (
             <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{nameSuccess}</span>
             </div>
           )}
 
-          <div className="flex justify-end pt-1">
-            <button
-              type="submit"
-              disabled={savingName || nameUnchanged || !name.trim()}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
-            >
-              <Save className="w-4 h-4" />
-              <span>{savingName ? "Đang lưu..." : "Lưu thay đổi"}</span>
-            </button>
-          </div>
+          {canEditName && (
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={savingName || nameUnchanged || !name.trim()}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingName ? "Đang lưu..." : "Lưu thay đổi"}</span>
+              </button>
+            </div>
+          )}
         </form>
       </div>
 

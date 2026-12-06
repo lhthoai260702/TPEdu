@@ -39,6 +39,12 @@ export async function PATCH(request: Request) {
     let updatedName = userRow.name;
 
     if (hasName) {
+      if (userRow.role === "student") {
+        return NextResponse.json(
+          { error: "Học sinh không có quyền tự đổi họ và tên. Vui lòng liên hệ Quản trị viên." },
+          { status: 403 }
+        );
+      }
       const trimmedName = body.name.trim();
       if (!trimmedName) {
         return NextResponse.json(

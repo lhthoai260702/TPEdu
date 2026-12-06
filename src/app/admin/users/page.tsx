@@ -39,6 +39,7 @@ import {
   Copy,
   FileText,
   ClipboardList,
+  Pencil,
 } from "lucide-react";
 
 interface UserRecord {
@@ -196,6 +197,12 @@ export default function AdminUsersPage() {
   const [showNewPw, setShowNewPw] = useState(false);
   const [savingPw, setSavingPw] = useState(false);
   const [pwError, setPwError] = useState("");
+
+  // Rename user modal state
+  const [renameTarget, setRenameTarget] = useState<UserRecord | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [savingRename, setSavingRename] = useState(false);
+  const [renameError, setRenameError] = useState("");
 
   // Edit teacher permissions modal state
   const [permTarget, setPermTarget] = useState<UserRecord | null>(null);
@@ -388,6 +395,45 @@ export default function AdminUsersPage() {
       setPwError("Lỗi kết nối máy chủ.");
     } finally {
       setSavingPw(false);
+    }
+  }
+
+  function openRenameUser(u: UserRecord) {
+    setRenameTarget(u);
+    setRenameValue(u.name);
+    setRenameError("");
+  }
+
+  async function handleRenameUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renameTarget) return;
+    setRenameError("");
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setRenameError("Họ và tên không được để trống.");
+      return;
+    }
+    setSavingRename(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: renameTarget.id, name: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setRenameError(data.error || "Không thể đổi tên tài khoản.");
+      } else {
+        setRenameTarget(null);
+        setRenameValue("");
+        setToastMsg(data.message || `Đã đổi tên tài khoản thành "${trimmed}".`);
+        setTimeout(() => setToastMsg(""), 4000);
+        loadUsers();
+      }
+    } catch {
+      setRenameError("Lỗi kết nối máy chủ.");
+    } finally {
+      setSavingRename(false);
     }
   }
 
@@ -846,6 +892,13 @@ export default function AdminUsersPage() {
                               </button>
                             )}
                             <button
+                              onClick={() => openRenameUser(u)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                              title="Đổi họ và tên"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
                               onClick={() => openResetPassword(u)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
                               title="Cập nhật mật khẩu"
@@ -939,6 +992,87 @@ export default function AdminUsersPage() {
                   className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition cursor-pointer"
                 >
                   {savingPerms ? "Đang lưu..." : "Lưu phân quyền"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Rename User Modal */}
+      {renameTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => !savingRename && setRenameTarget(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                  <Pencil className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">Đổi họ và tên tài khoản</h3>
+                  <p className="text-xs text-slate-500">
+                    {renameTarget.name} ({renameTarget.email})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !savingRename && setRenameTarget(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRenameUser} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Họ và tên mới *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  placeholder="Nhập họ và tên mới"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                {renameTarget.role === "student" && (
+                  <p className="text-[11px] text-slate-400 mt-1.5">
+                    Tên mới sẽ tự động đồng bộ sang danh sách tất cả các lớp học sinh đang tham gia.
+                  </p>
+                )}
+              </div>
+
+              {renameError && (
+                <div className="flex items-center gap-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{renameError}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={savingRename}
+                  onClick={() => setRenameTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-sm font-medium transition cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingRename || !renameValue.trim() || renameValue.trim() === renameTarget.name}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition cursor-pointer"
+                >
+                  {savingRename ? "Đang lưu..." : "Lưu tên mới"}
                 </button>
               </div>
             </form>

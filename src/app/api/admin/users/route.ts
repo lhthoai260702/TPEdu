@@ -156,6 +156,7 @@ export async function PATCH(request: Request) {
   const isSuperAdmin = currentUser.role === "superadmin";
   const body = await request.json();
   const targetId = Number(body.userId);
+  const hasNameUpdate = typeof body.name === "string";
   const hasPasswordUpdate = typeof body.newPassword === "string" && body.newPassword.length > 0;
   const hasPermissionsUpdate = body.permissions !== undefined;
 
@@ -163,7 +164,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Thiếu thông tin tài khoản." }, { status: 400 });
   }
 
-  if (!hasPasswordUpdate && !hasPermissionsUpdate) {
+  if (!hasNameUpdate && !hasPasswordUpdate && !hasPermissionsUpdate) {
     return NextResponse.json(
       { error: "Không có thông tin cần cập nhật." },
       { status: 400 }
@@ -197,6 +198,36 @@ export async function PATCH(request: Request) {
       { error: "Chỉ Super Admin mới có thể cập nhật tài khoản Admin." },
       { status: 403 }
     );
+  }
+
+  if (hasNameUpdate) {
+    const trimmedName = String(body.name || "").trim();
+    if (!trimmedName) {
+      return NextResponse.json(
+        { error: "Họ và tên không được để trống." },
+        { status: 400 }
+      );
+    }
+    if (trimmedName.length > 100) {
+      return NextResponse.json(
+        { error: "Họ và tên không được vượt quá 100 ký tự." },
+        { status: 400 }
+      );
+    }
+
+    await db.run("UPDATE users SET name = ? WHERE id = ?", trimmedName, targetUser.id);
+    if (targetUser.role === "student") {
+      await db.run("UPDATE students SET full_name = ? WHERE user_id = ?", trimmedName, targetUser.id);
+    }
+    clearUserSessionCache(targetUser.id);
+
+    if (!hasPermissionsUpdate && !hasPasswordUpdate) {
+      return NextResponse.json({
+        ok: true,
+        name: trimmedName,
+        message: `Đã đổi tên tài khoản thành "${trimmedName}".`,
+      });
+    }
   }
 
   if (hasPermissionsUpdate) {
