@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isAdminRole } from "@/lib/auth";
+import { getTeacherClassroomAccess } from "@/lib/classroom-access";
 
 function normalizeShortAnswer(val: string): string {
   return val.trim().toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
@@ -11,11 +12,11 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "teacher" && user.role !== "superadmin")) {
+  if (!user || (user.role !== "teacher" && !isAdminRole(user.role))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const isSuperAdmin = user.role === "superadmin";
-  if (!isSuperAdmin && !user.permissions.exams && !user.permissions.classes) {
+  const isAdmin = isAdminRole(user.role);
+  if (!isAdmin && !user.permissions.exams && !user.permissions.classes) {
     return NextResponse.json(
       { error: "Tài khoản chưa được cấp quyền xem thống kê đề thi." },
       { status: 403 }
@@ -30,51 +31,53 @@ export async function GET(
 
   const db = await getDb();
 
-  const exam = isSuperAdmin
-    ? await db.get<{
-        id: number;
-        title: string;
-        share_code: string;
-        duration_minutes: number;
-        assets_json: string;
-      }>(
-        `SELECT id, title, share_code, duration_minutes, assets_json
-         FROM exams
-         WHERE id = ?`,
-        examId
-      )
-    : await db.get<{
-        id: number;
-        title: string;
-        share_code: string;
-        duration_minutes: number;
-        assets_json: string;
-      }>(
-        `SELECT id, title, share_code, duration_minutes, assets_json
-         FROM exams
-         WHERE id = ? AND teacher_id = ?`,
-        examId,
-        user.id
+  let classroom: { id: number; name: string } | null = null;
+  let teacherAssignedSubjects: string[] = [];
+  if (classroomId) {
+    if (isAdmin) {
+      const cl = await db.get<{ id: number; name: string }>(
+        "SELECT id, name FROM classrooms WHERE id = ?",
+        classroomId
       );
+      if (cl) classroom = cl;
+    } else {
+      const access = await getTeacherClassroomAccess(db, classroomId, user.id);
+      if (access) {
+        classroom = { id: access.id, name: access.name };
+        teacherAssignedSubjects = access.assigned_subjects.map((s) =>
+          s.name.trim().toLowerCase()
+        );
+      }
+    }
+  }
 
-  if (!exam) {
+  const examRow = await db.get<{
+    id: number;
+    teacher_id: number;
+    subject_name: string;
+    title: string;
+    share_code: string;
+    duration_minutes: number;
+    assets_json: string;
+  }>(
+    `SELECT id, teacher_id, COALESCE(subject_name, '') as subject_name, title, share_code, duration_minutes, assets_json
+     FROM exams
+     WHERE id = ?`,
+    examId
+  );
+
+  const canAccessExam =
+    examRow &&
+    (isAdmin ||
+      examRow.teacher_id === user.id ||
+      (classroom &&
+        teacherAssignedSubjects.includes(examRow.subject_name.trim().toLowerCase())));
+
+  if (!canAccessExam || !examRow) {
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
   }
 
-  let classroom: { id: number; name: string } | null = null;
-  if (classroomId) {
-    const cl = isSuperAdmin
-      ? await db.get<{ id: number; name: string }>(
-          "SELECT id, name FROM classrooms WHERE id = ?",
-          classroomId
-        )
-      : await db.get<{ id: number; name: string }>(
-          "SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?",
-          classroomId,
-          user.id
-        );
-    if (cl) classroom = cl;
-  }
+  const exam = examRow;
 
   const questions = await db.all<{
     id: number;

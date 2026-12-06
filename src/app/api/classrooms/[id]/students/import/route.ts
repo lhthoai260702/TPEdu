@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isAdminRole } from "@/lib/auth";
 import { encryptPasswordForVault } from "@/lib/password-vault";
 import {
   buildStudentTemplateWorkbook,
@@ -16,23 +16,16 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "teacher") {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!user.permissions.classes) {
+  if (!user || !isAdminRole(user.role)) {
     return NextResponse.json(
-      { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
+      { error: "Chỉ Quản trị viên mới có quyền nhập danh sách học sinh." },
       { status: 403 }
     );
   }
 
   const { id } = await context.params;
   const db = await getDb();
-  const classroom = await db.get(
-    "SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?",
-    Number(id),
-    user.id
-  );
+  const classroom = await db.get("SELECT id FROM classrooms WHERE id = ?", Number(id));
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
@@ -54,12 +47,9 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "teacher") {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!user.permissions.classes) {
+  if (!user || !isAdminRole(user.role)) {
     return NextResponse.json(
-      { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
+      { error: "Chỉ Quản trị viên mới có quyền nhập danh sách học sinh." },
       { status: 403 }
     );
   }
@@ -69,9 +59,8 @@ export async function POST(
   const db = await getDb();
 
   const classroom = await db.get<{ id: number; name: string }>(
-    "SELECT id, name FROM classrooms WHERE id = ? AND teacher_id = ?",
-    classroomId,
-    user.id
+    "SELECT id, name FROM classrooms WHERE id = ?",
+    classroomId
   );
 
   if (!classroom) {

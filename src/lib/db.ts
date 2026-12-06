@@ -3,11 +3,12 @@ import path from "path";
 import fs from "fs";
 import bcrypt from "bcryptjs";
 import { encryptPasswordForVault } from "./password-vault";
+import { DEFAULT_THPT_SUBJECTS, GRADE_OPTIONS } from "./classroom-constants";
 
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 
 export interface RunResult {
   changes: number;
@@ -135,7 +136,25 @@ async function initSchema(db: DbClient) {
       grade TEXT DEFAULT '',
       academic_year TEXT DEFAULT '2026-2027',
       join_code TEXT UNIQUE NOT NULL,
+      class_type TEXT NOT NULL DEFAULT 'regular' CHECK(class_type IN ('regular', 'review')),
       created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS classroom_subjects (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      classroom_id INTEGER NOT NULL REFERENCES classrooms(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      is_default INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(classroom_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS classroom_teachers (
+      classroom_id INTEGER NOT NULL REFERENCES classrooms(id) ON DELETE CASCADE,
+      teacher_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (classroom_id, teacher_id)
     );
 
     CREATE TABLE IF NOT EXISTS students (
@@ -389,6 +408,193 @@ async function initSchema(db: DbClient) {
   if (!userCols.some((c) => c.name === "password_encrypted")) {
     await db.exec("ALTER TABLE users ADD COLUMN password_encrypted TEXT DEFAULT NULL");
   }
+
+  // Safe migration V9: class_type on classrooms + subject_id/subject_name on exams, assignments, quiz_games
+  const classroomCols = await db.all<{ name: string }>("PRAGMA table_info(classrooms)");
+  if (!classroomCols.some((c) => c.name === "class_type")) {
+    await db.exec("ALTER TABLE classrooms ADD COLUMN class_type TEXT NOT NULL DEFAULT 'regular'");
+  }
+
+  const examColsV9 = await db.all<{ name: string }>("PRAGMA table_info(exams)");
+  if (!examColsV9.some((c) => c.name === "subject_id")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN subject_id INTEGER REFERENCES classroom_subjects(id) ON DELETE SET NULL");
+  }
+  if (!examColsV9.some((c) => c.name === "subject_name")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN subject_name TEXT DEFAULT ''");
+  }
+
+  const assignColsV9 = await db.all<{ name: string }>("PRAGMA table_info(assignments)");
+  if (!assignColsV9.some((c) => c.name === "subject_id")) {
+    await db.exec("ALTER TABLE assignments ADD COLUMN subject_id INTEGER REFERENCES classroom_subjects(id) ON DELETE SET NULL");
+  }
+  if (!assignColsV9.some((c) => c.name === "subject_name")) {
+    await db.exec("ALTER TABLE assignments ADD COLUMN subject_name TEXT DEFAULT ''");
+  }
+
+  const quizColsV9 = await db.all<{ name: string }>("PRAGMA table_info(quiz_games)");
+  if (!quizColsV9.some((c) => c.name === "subject_id")) {
+    await db.exec("ALTER TABLE quiz_games ADD COLUMN subject_id INTEGER REFERENCES classroom_subjects(id) ON DELETE SET NULL");
+  }
+  if (!quizColsV9.some((c) => c.name === "subject_name")) {
+    await db.exec("ALTER TABLE quiz_games ADD COLUMN subject_name TEXT DEFAULT ''");
+  }
+
+  await migrateExistingDataToV9(db);
+}
+
+async function migrateExistingDataToV9(db: DbClient) {
+  await db.exec(
+    "CREATE TABLE IF NOT EXISTS _app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+  );
+  const doneFlag = await db.get<{ value: string }>(
+    "SELECT value FROM _app_meta WHERE key = 'migrate_v9_subjects_done'"
+  );
+  if (doneFlag?.value === "1") return;
+
+  const existingClassrooms = await db.all<{
+    id: number;
+    teacher_id: number;
+    name: string;
+    grade: string;
+    academic_year: string;
+    class_type: string | null;
+  }>("SELECT id, teacher_id, name, grade, academic_year, class_type FROM classrooms ORDER BY id ASC");
+
+  const usedNames = new Set(existingClassrooms.map((c) => c.name.trim().toLowerCase()));
+  const chemRegex = /(h[oóòỏõọ]a\s*h[oọ]c|h[oóòỏõọ]a|hoa\s*hoc)/i;
+
+  for (const cl of existingClassrooms) {
+    const classType = cl.class_type === "review" ? "review" : "regular";
+    const originalName = (cl.name || "").trim();
+    let newName = originalName;
+    let newGrade = (cl.grade || "").trim();
+
+    if (!(GRADE_OPTIONS as readonly string[]).includes(newGrade)) {
+      newGrade = "Khối 12";
+    }
+
+    // Normalize legacy chemistry class name to "12A1" if it references 12A1 + Hóa,
+    // or if there is only 1 classroom and its name includes Hóa/12
+    const looksLike12A1Chem =
+      /12\s*a\s*1/i.test(originalName) && chemRegex.test(originalName);
+    const isSingleChemClass =
+      existingClassrooms.length === 1 &&
+      (chemRegex.test(originalName) || /12\s*a\s*1/i.test(originalName));
+
+    if ((looksLike12A1Chem || isSingleChemClass) && originalName !== "12A1") {
+      if (!usedNames.has("12a1") || originalName.toLowerCase() === "12a1") {
+        usedNames.delete(originalName.toLowerCase());
+        newName = "12A1";
+        usedNames.add("12a1");
+      }
+    }
+
+    if (newName !== originalName || newGrade !== cl.grade || cl.class_type !== classType) {
+      await db.run(
+        "UPDATE classrooms SET name = ?, grade = ?, class_type = ? WHERE id = ?",
+        newName,
+        newGrade,
+        classType,
+        cl.id
+      );
+      if (newName !== originalName) {
+        await db.run(
+          "UPDATE exam_submissions SET student_class = ? WHERE LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))",
+          newName,
+          originalName
+        );
+        await db.run(
+          "UPDATE assignment_submissions SET student_class = ? WHERE LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))",
+          newName,
+          originalName
+        );
+        await db.run(
+          "UPDATE quiz_game_participants SET student_class = ? WHERE LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))",
+          newName,
+          originalName
+        );
+      }
+    }
+
+    if (classType === "regular") {
+      // Seed all 13 default THPT subjects
+      for (const subjName of DEFAULT_THPT_SUBJECTS) {
+        await db.run(
+          "INSERT OR IGNORE INTO classroom_subjects (classroom_id, name, is_default) VALUES (?, ?, 1)",
+          cl.id,
+          subjName
+        );
+      }
+
+      // Check if the classroom creator is a teacher; assign them to "Hóa học"
+      const creator = await db.get<{ id: number; role: string }>(
+        "SELECT id, role FROM users WHERE id = ?",
+        cl.teacher_id
+      );
+      const chemSubject = await db.get<{ id: number; teacher_id: number | null }>(
+        "SELECT id, teacher_id FROM classroom_subjects WHERE classroom_id = ? AND name = 'Hóa học'",
+        cl.id
+      );
+      if (chemSubject) {
+        if (creator && creator.role === "teacher" && !chemSubject.teacher_id) {
+          await db.run(
+            "UPDATE classroom_subjects SET teacher_id = ? WHERE id = ?",
+            creator.id,
+            chemSubject.id
+          );
+        }
+
+        // Tag existing exams linked to this classroom as Hóa học
+        await db.run(
+          `UPDATE exams
+           SET subject_name = 'Hóa học',
+               subject_id = COALESCE(subject_id, ?)
+           WHERE COALESCE(TRIM(subject_name), '') = ''
+             AND (classroom_id = ? OR id IN (SELECT exam_id FROM exam_classrooms WHERE classroom_id = ?))`,
+          chemSubject.id,
+          cl.id,
+          cl.id
+        );
+
+        // Tag existing assignments for this classroom as Hóa học
+        await db.run(
+          `UPDATE assignments
+           SET subject_name = 'Hóa học',
+               subject_id = COALESCE(subject_id, ?)
+           WHERE COALESCE(TRIM(subject_name), '') = ''
+             AND classroom_id = ?`,
+          chemSubject.id,
+          cl.id
+        );
+
+        // Tag existing quiz games for this classroom as Hóa học
+        await db.run(
+          `UPDATE quiz_games
+           SET subject_name = 'Hóa học',
+               subject_id = COALESCE(subject_id, ?)
+           WHERE COALESCE(TRIM(subject_name), '') = ''
+             AND classroom_id = ?`,
+          chemSubject.id,
+          cl.id
+        );
+      }
+    }
+  }
+
+  // Tag any remaining legacy exams/assignments/quiz_games without subject_name as Hóa học
+  await db.run(
+    "UPDATE exams SET subject_name = 'Hóa học' WHERE COALESCE(TRIM(subject_name), '') = ''"
+  );
+  await db.run(
+    "UPDATE assignments SET subject_name = 'Hóa học' WHERE COALESCE(TRIM(subject_name), '') = ''"
+  );
+  await db.run(
+    "UPDATE quiz_games SET subject_name = 'Hóa học' WHERE COALESCE(TRIM(subject_name), '') = ''"
+  );
+
+  await db.run(
+    "INSERT OR REPLACE INTO _app_meta (key, value) VALUES ('migrate_v9_subjects_done', '1')"
+  );
 }
 
 async function performOneTimeResetV6IfNeeded(db: DbClient): Promise<boolean> {

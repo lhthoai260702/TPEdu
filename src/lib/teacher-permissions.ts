@@ -22,7 +22,7 @@ export const TEACHER_PERMISSION_LIST: TeacherPermissionMeta[] = [
     key: "classes",
     label: "Quản lý Lớp học & Học sinh",
     shortLabel: "Quản lý lớp",
-    description: "Tạo lớp, nhập danh sách Excel, cấp/đổi mật khẩu HS và xem thống kê bảng điểm.",
+    description: "Xem lớp & môn được phân công, hỗ trợ đổi mật khẩu HS và xem thống kê bảng điểm môn dạy.",
     group: "Lớp học & Tương tác",
   },
   {

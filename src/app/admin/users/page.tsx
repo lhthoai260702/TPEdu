@@ -10,6 +10,7 @@ import SuperAdminResourcesPanel, {
   type SuperAdminExam,
   type SuperAdminAssignment,
 } from "@/components/SuperAdminResourcesPanel";
+import AdminClassroomsPanel from "@/components/AdminClassroomsPanel";
 import {
   ALL_TEACHER_PERMISSIONS,
   EMPTY_TEACHER_PERMISSIONS,
@@ -168,6 +169,7 @@ export default function AdminUsersPage() {
   const [mainTab, setMainTab] = useState<"users" | "classrooms" | "exams" | "assignments">("users");
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [allClassrooms, setAllClassrooms] = useState<SuperAdminClassroom[]>([]);
+  const [classroomCount, setClassroomCount] = useState<number>(0);
   const [allExams, setAllExams] = useState<SuperAdminExam[]>([]);
   const [allAssignments, setAllAssignments] = useState<SuperAdminAssignment[]>([]);
   const [loadingResources, setLoadingResources] = useState(false);
@@ -451,24 +453,28 @@ export default function AdminUsersPage() {
           </div>
         )}
 
-        {/* Superadmin Main Navigation Tabs */}
-        {currentUser?.role === "superadmin" && (
+        {/* Admin & Superadmin Main Navigation Tabs */}
+        {(currentUser?.role === "superadmin" || currentUser?.role === "admin") && (
           <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-2xs">
             {[
               { id: "users" as const, label: "Tài khoản", count: users.length, icon: Users },
               {
                 id: "classrooms" as const,
                 label: "Lớp học",
-                count: allClassrooms.length,
+                count: classroomCount || allClassrooms.length,
                 icon: BookOpen,
               },
-              { id: "exams" as const, label: "Đề thi", count: allExams.length, icon: FileText },
-              {
-                id: "assignments" as const,
-                label: "Bài tập",
-                count: allAssignments.length,
-                icon: ClipboardList,
-              },
+              ...(currentUser?.role === "superadmin"
+                ? [
+                    { id: "exams" as const, label: "Đề thi", count: allExams.length, icon: FileText },
+                    {
+                      id: "assignments" as const,
+                      label: "Bài tập",
+                      count: allAssignments.length,
+                      icon: ClipboardList,
+                    },
+                  ]
+                : []),
             ].map((item) => {
               const Icon = item.icon;
               const active = mainTab === item.id;
@@ -498,7 +504,10 @@ export default function AdminUsersPage() {
           </div>
         )}
 
-        {mainTab !== "users" && currentUser?.role === "superadmin" ? (
+        {mainTab === "classrooms" &&
+        (currentUser?.role === "superadmin" || currentUser?.role === "admin") ? (
+          <AdminClassroomsPanel onCountChange={setClassroomCount} />
+        ) : mainTab !== "users" && currentUser?.role === "superadmin" ? (
           <SuperAdminResourcesPanel
             activeTab={mainTab}
             classrooms={allClassrooms}

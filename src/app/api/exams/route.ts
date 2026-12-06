@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { generateCode, getCurrentUser } from "@/lib/auth";
 import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
+import { getTeacherAccessibleClassrooms } from "@/lib/classroom-access";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -16,14 +17,14 @@ export async function GET() {
   }
 
   const db = await getDb();
-  const [rawExams, classrooms] = await Promise.all([
+  const [rawExams, accessibleClassrooms] = await Promise.all([
     db.all<
       Record<string, unknown> & {
         classroom_id: number | null;
         classroom_ids_csv: string | null;
       }
     >(
-      `SELECT e.id, e.teacher_id, e.classroom_id, e.title, e.description,
+      `SELECT e.id, e.teacher_id, e.classroom_id, e.subject_id, e.subject_name, e.title, e.description,
               e.duration_minutes, e.share_code, e.is_published, e.show_answers,
               e.shuffle_questions, e.max_attempts, e.start_time, e.due_date, e.created_at,
               COALESCE(
@@ -45,14 +46,19 @@ export async function GET() {
        ORDER BY e.id DESC`,
       user.id
     ),
-    db.all(
-      `SELECT id, name, grade, academic_year
-       FROM classrooms
-       WHERE teacher_id = ?
-       ORDER BY LOWER(name) ASC`,
-      user.id
-    ),
+    getTeacherAccessibleClassrooms(db, user.id),
   ]);
+
+  const classrooms = accessibleClassrooms
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      grade: c.grade,
+      academic_year: c.academic_year,
+      class_type: c.class_type,
+      assigned_subjects: c.assigned_subjects,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "vi"));
 
   const exams = rawExams.map((row) => {
     const idSet = new Set<number>();
@@ -162,6 +168,27 @@ export async function POST(request: Request) {
   }
 
   const db = await getDb();
+  const accessible = await getTeacherAccessibleClassrooms(db, user.id);
+  const accessibleById = new Map(accessible.map((c) => [c.id, c]));
+
+  // Verify teacher has access to every selected classroom & auto-resolve subject
+  let resolvedSubjectName = String(body.subject_name || "").trim();
+  let resolvedSubjectId: number | null = body.subject_id ? Number(body.subject_id) : null;
+
+  for (const cid of rawClassroomIds) {
+    const access = accessibleById.get(cid);
+    if (!access) {
+      return NextResponse.json(
+        { error: "Bạn không được phân công giảng dạy một trong các lớp đã chọn." },
+        { status: 403 }
+      );
+    }
+    if (!resolvedSubjectName && access.class_type === "regular" && access.assigned_subjects.length > 0) {
+      resolvedSubjectName = access.assigned_subjects[0].name;
+      resolvedSubjectId = access.assigned_subjects[0].id;
+    }
+  }
+
   let shareCode = generateCode("DE", 4);
   while (await db.get("SELECT id FROM exams WHERE share_code = ?", shareCode)) {
     shareCode = generateCode("DE", 4);
@@ -169,10 +196,12 @@ export async function POST(request: Request) {
 
   const examId = await db.transaction(async (tx) => {
     const examRes = await tx.run(
-      `INSERT INTO exams (teacher_id, classroom_id, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, max_attempts, start_time, due_date, raw_markup, assets_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO exams (teacher_id, classroom_id, subject_id, subject_name, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, max_attempts, start_time, due_date, raw_markup, assets_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       user.id,
       classroomId,
+      resolvedSubjectId,
+      resolvedSubjectName,
       title,
       description,
       durationMinutes,

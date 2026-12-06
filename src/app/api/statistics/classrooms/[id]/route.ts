@@ -1,17 +1,21 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isAdminRole } from "@/lib/auth";
+import {
+  buildTeacherSubjectFilterSql,
+  getTeacherClassroomAccess,
+} from "@/lib/classroom-access";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "teacher" && user.role !== "superadmin")) {
+  if (!user || (user.role !== "teacher" && !isAdminRole(user.role))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const isSuperAdmin = user.role === "superadmin";
-  if (!isSuperAdmin && !user.permissions.classes) {
+  const isAdmin = isAdminRole(user.role);
+  if (!isAdmin && !user.permissions.classes) {
     return NextResponse.json(
       { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
       { status: 403 }
@@ -20,66 +24,126 @@ export async function GET(
 
   const { id } = await context.params;
   const classroomId = Number(id);
+  const url = new URL(request.url);
+  const requestedSubject = url.searchParams.get("subject")?.trim() || null;
   const db = await getDb();
 
-  const classroom = isSuperAdmin
-    ? await db.get<{
-        id: number;
-        teacher_id: number;
-        name: string;
-        grade: string;
-        academic_year: string;
-        join_code: string;
-        student_count: number;
-      }>(
-        `SELECT cl.id, cl.teacher_id, cl.name, cl.grade, cl.academic_year, cl.join_code,
-                (SELECT COUNT(*) FROM students s WHERE s.classroom_id = cl.id) as student_count
-         FROM classrooms cl
-         WHERE cl.id = ?`,
+  let classroom: {
+    id: number;
+    teacher_id: number;
+    name: string;
+    grade: string;
+    academic_year: string;
+    join_code: string;
+    class_type: string;
+    student_count: number;
+  } | null = null;
+
+  let examFilter: { clause: string; params: (string | number)[] } = {
+    clause: "1 = 1",
+    params: [],
+  };
+  let assignFilter: { clause: string; params: (string | number)[] } = {
+    clause: "1 = 1",
+    params: [],
+  };
+  let visibleSubjects: Array<{ id: number; name: string }> = [];
+
+  if (isAdmin) {
+    const row = await db.get<{
+      id: number;
+      teacher_id: number;
+      name: string;
+      grade: string;
+      academic_year: string;
+      join_code: string;
+      class_type: string;
+      student_count: number;
+    }>(
+      `SELECT cl.id, cl.teacher_id, cl.name, cl.grade, cl.academic_year, cl.join_code,
+              COALESCE(cl.class_type, 'regular') as class_type,
+              (SELECT COUNT(*) FROM students s WHERE s.classroom_id = cl.id) as student_count
+       FROM classrooms cl
+       WHERE cl.id = ?`,
+      classroomId
+    );
+    if (row) {
+      classroom = row;
+      visibleSubjects = await db.all<{ id: number; name: string }>(
+        "SELECT id, name FROM classroom_subjects WHERE classroom_id = ? ORDER BY id ASC",
         classroomId
-      )
-    : await db.get<{
-        id: number;
-        teacher_id: number;
-        name: string;
-        grade: string;
-        academic_year: string;
-        join_code: string;
-        student_count: number;
-      }>(
-        `SELECT cl.id, cl.teacher_id, cl.name, cl.grade, cl.academic_year, cl.join_code,
-                (SELECT COUNT(*) FROM students s WHERE s.classroom_id = cl.id) as student_count
-         FROM classrooms cl
-         WHERE cl.id = ? AND cl.teacher_id = ?`,
-        classroomId,
-        user.id
       );
+      if (requestedSubject) {
+        examFilter = {
+          clause: "LOWER(TRIM(COALESCE(e.subject_name, ''))) = LOWER(TRIM(?))",
+          params: [requestedSubject],
+        };
+        assignFilter = {
+          clause: "LOWER(TRIM(COALESCE(a.subject_name, ''))) = LOWER(TRIM(?))",
+          params: [requestedSubject],
+        };
+      }
+    }
+  } else {
+    const access = await getTeacherClassroomAccess(db, classroomId, user.id);
+    if (access) {
+      const cntRow = await db.get<{ cnt: number }>(
+        "SELECT COUNT(*) as cnt FROM students WHERE classroom_id = ?",
+        classroomId
+      );
+      classroom = {
+        id: access.id,
+        teacher_id: access.teacher_id,
+        name: access.name,
+        grade: access.grade,
+        academic_year: access.academic_year,
+        join_code: access.join_code,
+        class_type: access.class_type,
+        student_count: cntRow?.cnt ?? 0,
+      };
+      visibleSubjects = access.assigned_subjects.map((s) => ({ id: s.id, name: s.name }));
+      examFilter = buildTeacherSubjectFilterSql(
+        "e",
+        access.class_type,
+        access.assigned_subjects,
+        user.id,
+        requestedSubject
+      );
+      assignFilter = buildTeacherSubjectFilterSql(
+        "a",
+        access.class_type,
+        access.assigned_subjects,
+        user.id,
+        requestedSubject
+      );
+    }
+  }
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
   }
 
-  const ownerTeacherId = classroom.teacher_id;
-
   const rawExams = await db.all<{
     id: number;
     title: string;
     share_code: string;
+    subject_name: string;
     duration_minutes: number;
     max_attempts: number;
     shuffle_questions: number;
     question_count: number;
   }>(
-    `SELECT DISTINCT e.id, e.title, e.share_code, e.duration_minutes, e.max_attempts, e.shuffle_questions,
+    `SELECT DISTINCT e.id, e.title, e.share_code, COALESCE(e.subject_name, '') as subject_name,
+            e.duration_minutes, e.max_attempts, e.shuffle_questions,
             (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id) as question_count
      FROM exams e
      LEFT JOIN exam_classrooms ec ON ec.exam_id = e.id
-     WHERE e.teacher_id = ?
-       AND (e.classroom_id = ? OR ec.classroom_id = ?)
+     WHERE (e.classroom_id = ? OR ec.classroom_id = ?)
+       AND ${examFilter.clause}
      ORDER BY e.id DESC`,
-    ownerTeacherId,
     classroomId,
-    classroomId
+    classroomId,
+    ...examFilter.params
   );
 
   const exams = await Promise.all(
@@ -99,7 +163,7 @@ export async function GET(
              )
            )`,
         e.id,
-        classroom.name,
+        classroom!.name,
         classroomId
       );
 
@@ -131,19 +195,22 @@ export async function GET(
   );
 
   const assignments = await db.all(
-    `SELECT a.id, a.title, a.share_code, a.due_date, a.max_score,
+    `SELECT a.id, a.title, a.share_code, COALESCE(a.subject_name, '') as subject_name,
+            a.due_date, a.max_score,
             (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id) as submission_count,
             (SELECT COUNT(*) FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') as graded_count,
             (SELECT ROUND(AVG(s.score), 2) FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') as avg_score
      FROM assignments a
-     WHERE a.teacher_id = ? AND a.classroom_id = ?
+     WHERE a.classroom_id = ?
+       AND ${assignFilter.clause}
      ORDER BY a.id DESC`,
-    ownerTeacherId,
-    classroomId
+    classroomId,
+    ...assignFilter.params
   );
 
   return NextResponse.json({
     classroom,
+    subjects: visibleSubjects,
     exams,
     assignments,
   });

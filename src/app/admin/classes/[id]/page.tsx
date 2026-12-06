@@ -33,6 +33,8 @@ interface Classroom {
   name: string;
   grade: string;
   academic_year: string;
+  class_type?: "regular" | "review";
+  assigned_subjects?: Array<{ id: number; name: string }>;
 }
 
 interface Student {
@@ -325,6 +327,35 @@ function ClassDetailContent({
             </div>
           ))}
 
+        {/* Assigned subject / class info banner */}
+        {classroom && (
+          <div className="bg-white rounded-2xl border border-slate-200/80 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-slate-800">{classroom.name}</span>
+              <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium">
+                {classroom.grade} · {classroom.academic_year}
+              </span>
+              {classroom.class_type === "review" ? (
+                <span className="text-xs px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-800 font-semibold">
+                  Lớp ôn tốt nghiệp
+                </span>
+              ) : (
+                (classroom.assigned_subjects || []).map((s) => (
+                  <span
+                    key={s.id}
+                    className="text-xs px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold"
+                  >
+                    Môn phụ trách: {s.name}
+                  </span>
+                ))
+              )}
+            </div>
+            <span className="text-xs text-slate-400">
+              Danh sách học sinh do Quản trị viên quản lý
+            </span>
+          </div>
+        )}
+
         {/* Class Section Tabs */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 flex flex-wrap items-center gap-1.5">
           <button
@@ -372,74 +403,15 @@ function ClassDetailContent({
         {/* Tab 1: Students */}
         {activeTab === "students" && (
           <div className="space-y-6">
-            {/* Add Student Card */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h3 className="font-bold text-slate-800 flex items-center gap-2 text-sm">
-                  <UserPlus className="w-4 h-4 text-blue-600" />
-                  <span>Thêm học sinh vào lớp</span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowImportModal(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition cursor-pointer"
-                >
-                  <FileSpreadsheet className="w-4 h-4" />
-                  <span>Nhập từ file Excel</span>
-                </button>
-              </div>
-              <form onSubmit={handleAddStudent} className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                <input
-                  type="text"
-                  value={studentCode}
-                  onChange={(e) => setStudentCode(e.target.value)}
-                  placeholder="Mã HS (VD: HS006)"
-                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Họ và tên *"
-                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <input
-                  type="text"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Tên đăng nhập (tùy chọn)"
-                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <input
-                  type="text"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Mật khẩu (mặc định: 123456)"
-                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl py-2 px-4 transition cursor-pointer disabled:opacity-60"
-                >
-                  {saving ? "Đang thêm..." : "+ Thêm học sinh"}
-                </button>
-              </form>
-              {addError && (
-                <div className="mt-3 flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{addError}</span>
-                </div>
-              )}
-            </div>
-
             {/* Student Table */}
             <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                 <h3 className="font-bold text-slate-800">
                   Danh sách học sinh ({students.length})
                 </h3>
+                <span className="text-xs text-slate-500">
+                  Bạn có thể hỗ trợ đổi mật khẩu cho học sinh nếu cần
+                </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
@@ -449,7 +421,7 @@ function ClassDetailContent({
                       <th className="px-5 py-3">Mã HS</th>
                       <th className="px-5 py-3">Họ và tên</th>
                       <th className="px-5 py-3">Tên đăng nhập</th>
-                      <th className="px-5 py-3 text-right">Thao tác</th>
+                      <th className="px-5 py-3 text-right">Đổi mật khẩu</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -469,27 +441,18 @@ function ClassDetailContent({
                           <td className="px-5 py-3 font-semibold text-slate-800">{st.full_name}</td>
                           <td className="px-5 py-3 text-slate-600">{st.email || "—"}</td>
                           <td className="px-5 py-3 text-right">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                onClick={() => openResetPassword(st)}
-                                disabled={!st.user_id && !st.email}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
-                                title={
-                                  st.user_id || st.email
-                                    ? "Cập nhật mật khẩu"
-                                    : "Học sinh chưa có tài khoản đăng nhập"
-                                }
-                              >
-                                <KeyRound className="w-4 h-4" />
-                              </button>
-                              <button
-                                onClick={() => handleRemoveStudent(st.id)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                                title="Xóa khỏi lớp"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
+                            <button
+                              onClick={() => openResetPassword(st)}
+                              disabled={!st.user_id && !st.email}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                              title={
+                                st.user_id || st.email
+                                  ? "Cập nhật mật khẩu"
+                                  : "Học sinh chưa có tài khoản đăng nhập"
+                              }
+                            >
+                              <KeyRound className="w-4 h-4" />
+                            </button>
                           </td>
                         </tr>
                       ))

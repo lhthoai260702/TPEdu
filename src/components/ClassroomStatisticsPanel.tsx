@@ -31,6 +31,7 @@ interface ClassExamStat {
   id: number;
   title: string;
   share_code: string;
+  subject_name?: string;
   duration_minutes: number;
   question_count: number;
   submission_count: number;
@@ -44,6 +45,7 @@ interface ClassAssignmentStat {
   id: number;
   title: string;
   share_code: string;
+  subject_name?: string;
   due_date: string;
   max_score: number;
   submission_count: number;
@@ -59,6 +61,7 @@ interface ClassDetailStats {
     academic_year: string;
     student_count: number;
   };
+  subjects?: Array<{ id: number; name: string }>;
   exams: ClassExamStat[];
   assignments: ClassAssignmentStat[];
 }
@@ -125,6 +128,7 @@ export default function ClassroomStatisticsPanel({
   const [classDetail, setClassDetail] = useState<ClassDetailStats | null>(null);
   const [loadingClassDetail, setLoadingClassDetail] = useState(true);
   const [classSubTab, setClassSubTab] = useState<"exams" | "assignments">("exams");
+  const [subjectFilter, setSubjectFilter] = useState<string>("");
 
   const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
   const [examStats, setExamStats] = useState<ExamDetailStats | null>(null);
@@ -147,7 +151,8 @@ export default function ClassroomStatisticsPanel({
     setLoadingClassDetail(true);
     setSelectedExamId(null);
     setExamStats(null);
-    fetch(`/api/statistics/classrooms/${classroomId}`)
+    const qs = subjectFilter ? `?subject=${encodeURIComponent(subjectFilter)}` : "";
+    fetch(`/api/statistics/classrooms/${classroomId}${qs}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (active && data) setClassDetail(data);
@@ -158,7 +163,7 @@ export default function ClassroomStatisticsPanel({
     return () => {
       active = false;
     };
-  }, [classroomId]);
+  }, [classroomId, subjectFilter]);
 
   function openExportModal() {
     if (!classDetail) return;
@@ -712,16 +717,32 @@ export default function ClassroomStatisticsPanel({
               </button>
             </div>
 
-            {classDetail && classDetail.exams.length > 0 && (
-              <button
-                type="button"
-                onClick={openExportModal}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>Xuất bảng điểm Excel (.xlsx)</span>
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {classDetail?.subjects && classDetail.subjects.length > 1 && (
+                <select
+                  value={subjectFilter}
+                  onChange={(e) => setSubjectFilter(e.target.value)}
+                  className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-xl text-slate-700"
+                >
+                  <option value="">Tất cả môn học</option>
+                  {classDetail.subjects.map((s) => (
+                    <option key={s.id} value={s.name}>
+                      Môn {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {classDetail && classDetail.exams.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openExportModal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>Xuất bảng điểm Excel (.xlsx)</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {loadingClassDetail || !classDetail ? (
@@ -748,7 +769,14 @@ export default function ClassroomStatisticsPanel({
                     className="bg-white rounded-2xl border border-slate-200/90 p-5 text-left hover:shadow-md hover:border-blue-300 transition flex flex-col justify-between group cursor-pointer"
                   >
                     <div>
-                      <div className="flex items-center justify-end gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        {ex.subject_name ? (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
+                            {ex.subject_name}
+                          </span>
+                        ) : (
+                          <span />
+                        )}
                         <span className="inline-flex items-center gap-1 text-xs text-slate-400">
                           <Clock className="w-3.5 h-3.5" />
                           {ex.duration_minutes}p · {ex.question_count} câu

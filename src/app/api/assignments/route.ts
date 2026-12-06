@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { generateCode, getCurrentUser } from "@/lib/auth";
+import {
+  getTeacherAccessibleClassrooms,
+  getTeacherClassroomAccess,
+} from "@/lib/classroom-access";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -15,7 +19,7 @@ export async function GET() {
   }
 
   const db = await getDb();
-  const [assignments, classrooms] = await Promise.all([
+  const [assignments, accessibleClassrooms] = await Promise.all([
     db.all(
       `SELECT a.*,
               cl.name as classroom_name,
@@ -27,11 +31,18 @@ export async function GET() {
        ORDER BY a.id DESC`,
       user.id
     ),
-    db.all(
-      `SELECT id, name FROM classrooms WHERE teacher_id = ? ORDER BY LOWER(name) ASC`,
-      user.id
-    ),
+    getTeacherAccessibleClassrooms(db, user.id),
   ]);
+
+  const classrooms = accessibleClassrooms
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      grade: c.grade,
+      class_type: c.class_type,
+      assigned_subjects: c.assigned_subjects,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "vi"));
 
   return NextResponse.json({ assignments, classrooms });
 }
@@ -60,16 +71,40 @@ export async function POST(request: Request) {
   }
 
   const db = await getDb();
+  let resolvedSubjectId: number | null = body.subject_id ? Number(body.subject_id) : null;
+  let resolvedSubjectName = String(body.subject_name || "").trim();
+
+  if (classroomId) {
+    const access = await getTeacherClassroomAccess(db, classroomId, user.id);
+    if (!access) {
+      return NextResponse.json(
+        { error: "Bạn không được phân công giảng dạy lớp học đã chọn." },
+        { status: 403 }
+      );
+    }
+    if (!resolvedSubjectName && access.class_type === "regular" && access.assigned_subjects.length > 0) {
+      const matched = resolvedSubjectId
+        ? access.assigned_subjects.find((s) => s.id === resolvedSubjectId)
+        : access.assigned_subjects[0];
+      if (matched) {
+        resolvedSubjectId = matched.id;
+        resolvedSubjectName = matched.name;
+      }
+    }
+  }
+
   let shareCode = generateCode("BT", 4);
   while (await db.get("SELECT id FROM assignments WHERE share_code = ?", shareCode)) {
     shareCode = generateCode("BT", 4);
   }
 
   const res = await db.run(
-    `INSERT INTO assignments (teacher_id, classroom_id, title, description, due_date, share_code, max_score)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO assignments (teacher_id, classroom_id, subject_id, subject_name, title, description, due_date, share_code, max_score)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     user.id,
     classroomId,
+    resolvedSubjectId,
+    resolvedSubjectName,
     title,
     description,
     dueDate,

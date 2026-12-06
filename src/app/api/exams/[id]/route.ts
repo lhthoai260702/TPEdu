@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
+import { getTeacherAccessibleClassrooms } from "@/lib/classroom-access";
 
 interface AssignedStudentRow {
   id: number;
@@ -200,6 +201,37 @@ export async function PATCH(
   }
 
   let classroomId = existing.classroom_id;
+  let subjectName =
+    body.subject_name !== undefined
+      ? String(body.subject_name || "").trim()
+      : String((existing as Record<string, unknown>).subject_name || "");
+
+  const targetClassroomIds: number[] | null = Array.isArray(body.classroom_ids)
+    ? body.classroom_ids
+        .map(Number)
+        .filter((n: number) => !Number.isNaN(n) && n > 0)
+    : body.classroom_id !== undefined
+    ? body.classroom_id
+      ? [Number(body.classroom_id)]
+      : []
+    : null;
+
+  if (targetClassroomIds !== null) {
+    const accessible = await getTeacherAccessibleClassrooms(db, user.id);
+    const accessibleById = new Map(accessible.map((c) => [c.id, c]));
+    for (const cid of targetClassroomIds) {
+      const access = accessibleById.get(cid);
+      if (!access) {
+        return NextResponse.json(
+          { error: "Bạn không được phân công giảng dạy một trong các lớp đã chọn." },
+          { status: 403 }
+        );
+      }
+      if (!subjectName && access.class_type === "regular" && access.assigned_subjects.length > 0) {
+        subjectName = access.assigned_subjects[0].name;
+      }
+    }
+  }
 
   await db.transaction(async (tx) => {
     if (Array.isArray(body.classroom_ids)) {
@@ -228,12 +260,13 @@ export async function PATCH(
     }
 
     await tx.run(
-      "UPDATE exams SET is_published = ?, show_answers = ?, shuffle_questions = ?, max_attempts = ?, classroom_id = ?, duration_minutes = ?, start_time = ?, due_date = ? WHERE id = ?",
+      "UPDATE exams SET is_published = ?, show_answers = ?, shuffle_questions = ?, max_attempts = ?, classroom_id = ?, subject_name = ?, duration_minutes = ?, start_time = ?, due_date = ? WHERE id = ?",
       isPublished,
       showAnswers,
       shuffleQuestions,
       maxAttempts,
       classroomId,
+      subjectName,
       durationMinutes,
       startTime,
       dueDate,

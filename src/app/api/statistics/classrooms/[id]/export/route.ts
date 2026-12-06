@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { getDb } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isAdminRole } from "@/lib/auth";
+import {
+  buildTeacherSubjectFilterSql,
+  getTeacherClassroomAccess,
+} from "@/lib/classroom-access";
 
 function toAsciiSlug(input: string): string {
   return input
@@ -48,11 +52,11 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "teacher" && user.role !== "superadmin")) {
+  if (!user || (user.role !== "teacher" && !isAdminRole(user.role))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const isSuperAdmin = user.role === "superadmin";
-  if (!isSuperAdmin && !user.permissions.classes) {
+  const isAdmin = isAdminRole(user.role);
+  if (!isAdmin && !user.permissions.classes) {
     return NextResponse.json(
       { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
       { status: 403 }
@@ -63,16 +67,29 @@ export async function POST(
   const classroomId = Number(id);
   const db = await getDb();
 
-  const classroom = isSuperAdmin
-    ? await db.get<{ id: number; teacher_id: number; name: string }>(
-        "SELECT id, teacher_id, name FROM classrooms WHERE id = ?",
-        classroomId
-      )
-    : await db.get<{ id: number; teacher_id: number; name: string }>(
-        "SELECT id, teacher_id, name FROM classrooms WHERE id = ? AND teacher_id = ?",
-        classroomId,
+  let classroom: { id: number; name: string } | undefined;
+  let examFilter: { clause: string; params: (string | number)[] } = {
+    clause: "1 = 1",
+    params: [],
+  };
+
+  if (isAdmin) {
+    classroom = await db.get<{ id: number; name: string }>(
+      "SELECT id, name FROM classrooms WHERE id = ?",
+      classroomId
+    );
+  } else {
+    const access = await getTeacherClassroomAccess(db, classroomId, user.id);
+    if (access) {
+      classroom = { id: access.id, name: access.name };
+      examFilter = buildTeacherSubjectFilterSql(
+        "e",
+        access.class_type,
+        access.assigned_subjects,
         user.id
       );
+    }
+  }
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
@@ -90,18 +107,23 @@ export async function POST(
     );
   }
 
-  // Fetch selected exams in the exact order chosen (verified to belong to this teacher)
+  // Fetch selected exams in the exact order chosen (verified within classroom + subject scope)
   const placeholders = rawIds.map(() => "?").join(",");
   const examRows = await db.all<{
     id: number;
     title: string;
     max_attempts: number;
   }>(
-    `SELECT id, title, max_attempts
-     FROM exams
-     WHERE teacher_id = ? AND id IN (${placeholders})`,
-    classroom.teacher_id,
-    ...rawIds
+    `SELECT DISTINCT e.id, e.title, e.max_attempts
+     FROM exams e
+     LEFT JOIN exam_classrooms ec ON ec.exam_id = e.id
+     WHERE e.id IN (${placeholders})
+       AND (e.classroom_id = ? OR ec.classroom_id = ?)
+       AND ${examFilter.clause}`,
+    ...rawIds,
+    classroomId,
+    classroomId,
+    ...examFilter.params
   );
 
   const examById = new Map(examRows.map((e) => [e.id, e]));

@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { generateCode, getCurrentUser, isAdminRole } from "@/lib/auth";
+import {
+  buildTeacherSubjectFilterSql,
+  getTeacherClassroomAccess,
+} from "@/lib/classroom-access";
 
 export async function GET(
   _request: Request,
@@ -21,12 +25,29 @@ export async function GET(
   const classroomId = Number(id);
   const db = await getDb();
 
-  const classroom = await db.get<{ id: number; name: string; teacher_id: number }>(
-    "SELECT id, name, teacher_id FROM classrooms WHERE id = ?",
-    classroomId
-  );
+  const isAdmin = isAdminRole(user.role);
+  let classroom: { id: number; name: string; teacher_id: number } | undefined;
+  let subjectFilter: { clause: string; params: (string | number)[] } | null = null;
 
-  if (!classroom || (!isAdminRole(user.role) && classroom.teacher_id !== user.id)) {
+  if (isAdmin) {
+    classroom = await db.get<{ id: number; name: string; teacher_id: number }>(
+      "SELECT id, name, teacher_id FROM classrooms WHERE id = ?",
+      classroomId
+    );
+  } else {
+    const access = await getTeacherClassroomAccess(db, classroomId, user.id);
+    if (access) {
+      classroom = { id: access.id, name: access.name, teacher_id: access.teacher_id };
+      subjectFilter = buildTeacherSubjectFilterSql(
+        "g",
+        access.class_type,
+        access.assigned_subjects,
+        user.id
+      );
+    }
+  }
+
+  if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
   }
 
@@ -38,16 +59,29 @@ export async function GET(
     now
   );
 
-  const games = await db.all(
-    `SELECT g.*,
-      (SELECT COUNT(*) FROM quiz_game_questions q WHERE q.game_id = g.id) as question_count,
-      (SELECT COUNT(*) FROM quiz_game_participants p WHERE p.game_id = g.id) as participant_count,
-      (SELECT ROUND(AVG(p.grade_score), 2) FROM quiz_game_participants p WHERE p.game_id = g.id) as avg_grade
-     FROM quiz_games g
-     WHERE g.classroom_id = ?
-     ORDER BY g.id DESC`,
-    classroomId
-  );
+  const games = subjectFilter
+    ? await db.all(
+        `SELECT g.*,
+          (SELECT COUNT(*) FROM quiz_game_questions q WHERE q.game_id = g.id) as question_count,
+          (SELECT COUNT(*) FROM quiz_game_participants p WHERE p.game_id = g.id) as participant_count,
+          (SELECT ROUND(AVG(p.grade_score), 2) FROM quiz_game_participants p WHERE p.game_id = g.id) as avg_grade
+         FROM quiz_games g
+         WHERE g.classroom_id = ? AND (${subjectFilter.clause} OR g.teacher_id = ?)
+         ORDER BY g.id DESC`,
+        classroomId,
+        ...subjectFilter.params,
+        user.id
+      )
+    : await db.all(
+        `SELECT g.*,
+          (SELECT COUNT(*) FROM quiz_game_questions q WHERE q.game_id = g.id) as question_count,
+          (SELECT COUNT(*) FROM quiz_game_participants p WHERE p.game_id = g.id) as participant_count,
+          (SELECT ROUND(AVG(p.grade_score), 2) FROM quiz_game_participants p WHERE p.game_id = g.id) as avg_grade
+         FROM quiz_games g
+         WHERE g.classroom_id = ?
+         ORDER BY g.id DESC`,
+        classroomId
+      );
 
   return NextResponse.json({ classroom, games });
 }
@@ -84,16 +118,38 @@ export async function POST(
     const classroomId = Number(id);
     const db = await getDb();
 
-    const classroom = await db.get<{ id: number; name: string; teacher_id: number }>(
-      "SELECT id, name, teacher_id FROM classrooms WHERE id = ?",
-      classroomId
-    );
+    const isAdmin = isAdminRole(user.role);
+    let classroom: { id: number; name: string } | undefined;
+    let resolvedSubjectId: number | null = null;
+    let resolvedSubjectName = "";
 
-    if (!classroom || (!isAdminRole(user.role) && classroom.teacher_id !== user.id)) {
+    if (isAdmin) {
+      classroom = await db.get<{ id: number; name: string }>(
+        "SELECT id, name FROM classrooms WHERE id = ?",
+        classroomId
+      );
+    } else {
+      const access = await getTeacherClassroomAccess(db, classroomId, user.id);
+      if (access) {
+        classroom = { id: access.id, name: access.name };
+        if (access.class_type === "regular" && access.assigned_subjects.length > 0) {
+          resolvedSubjectId = access.assigned_subjects[0].id;
+          resolvedSubjectName = access.assigned_subjects[0].name;
+        }
+      }
+    }
+
+    if (!classroom) {
       return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
     }
 
     const body = await request.json();
+    if (body.subject_id && Number(body.subject_id) > 0) {
+      resolvedSubjectId = Number(body.subject_id);
+    }
+    if (typeof body.subject_name === "string" && body.subject_name.trim()) {
+      resolvedSubjectName = body.subject_name.trim();
+    }
     const title = String(body.title || "").trim() || `Đấu trường lấy điểm - ${classroom.name}`;
     const durationMinutes = Math.min(180, Math.max(1, Math.round(Number(body.duration_minutes) || 15)));
     const controlMode: "auto" | "teacher" = body.control_mode === "teacher" ? "teacher" : "auto";
@@ -139,10 +195,12 @@ export async function POST(
     const gameId = await db.transaction(async (tx) => {
       const res = await tx.run(
         `INSERT INTO quiz_games
-         (classroom_id, teacher_id, title, code, status, is_published, duration_minutes, shuffle_questions, show_answers, control_mode, current_question_index, freeze_last_n, leaderboard_unfrozen, selected_parts_json, assets_json, started_at, ends_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?)`,
+         (classroom_id, teacher_id, subject_id, subject_name, title, code, status, is_published, duration_minutes, shuffle_questions, show_answers, control_mode, current_question_index, freeze_last_n, leaderboard_unfrozen, selected_parts_json, assets_json, started_at, ends_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?)`,
         classroomId,
         user.id,
+        resolvedSubjectId,
+        resolvedSubjectName,
         title,
         code,
         initialStatus,

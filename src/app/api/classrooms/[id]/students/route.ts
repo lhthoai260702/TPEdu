@@ -1,20 +1,21 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
-import { getCurrentUser, invalidateUserSessions } from "@/lib/auth";
+import { getCurrentUser, invalidateUserSessions, isAdminRole } from "@/lib/auth";
 import { encryptPasswordForVault } from "@/lib/password-vault";
+import { getTeacherClassroomAccess } from "@/lib/classroom-access";
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "teacher") {
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!user.permissions.classes) {
+  if (!isAdminRole(user.role)) {
     return NextResponse.json(
-      { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
+      { error: "Chỉ Quản trị viên mới có quyền thêm học sinh vào lớp." },
       { status: 403 }
     );
   }
@@ -23,10 +24,9 @@ export async function POST(
   const classroomId = Number(id);
   const db = await getDb();
 
-  const classroom = await db.get(
-    "SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?",
-    classroomId,
-    user.id
+  const classroom = await db.get<{ id: number }>(
+    "SELECT id FROM classrooms WHERE id = ?",
+    classroomId
   );
 
   if (!classroom) {
@@ -34,6 +34,104 @@ export async function POST(
   }
 
   const body = await request.json();
+
+  // Mode 1: Bulk add existing students from other classrooms (no new user accounts created)
+  if (Array.isArray(body.existing_student_ids)) {
+    const ids: number[] = body.existing_student_ids
+      .map(Number)
+      .filter((n: number) => Number.isInteger(n) && n > 0);
+
+    if (ids.length === 0) {
+      return NextResponse.json(
+        { error: "Vui lòng chọn ít nhất 1 học sinh để thêm vào lớp." },
+        { status: 400 }
+      );
+    }
+
+    const placeholders = ids.map(() => "?").join(",");
+    const sourceStudents = await db.all<{
+      id: number;
+      user_id: number | null;
+      student_code: string;
+      full_name: string;
+      email: string;
+      phone: string;
+    }>(
+      `SELECT id, user_id, student_code, full_name, email, phone
+       FROM students
+       WHERE id IN (${placeholders})`,
+      ...ids
+    );
+
+    const existingInTarget = await db.all<{
+      user_id: number | null;
+      email: string;
+      full_name: string;
+      student_code: string;
+    }>(
+      "SELECT user_id, email, full_name, student_code FROM students WHERE classroom_id = ?",
+      classroomId
+    );
+
+    const existingUserIds = new Set<number>();
+    const existingEmails = new Set<string>();
+    const existingNameCodes = new Set<string>();
+    for (const ex of existingInTarget) {
+      if (ex.user_id) existingUserIds.add(ex.user_id);
+      if (ex.email?.trim()) existingEmails.add(ex.email.trim().toLowerCase());
+      existingNameCodes.add(
+        `${ex.full_name.trim().toLowerCase()}|${(ex.student_code || "").trim().toLowerCase()}`
+      );
+    }
+
+    let addedCount = 0;
+    let skippedCount = 0;
+
+    await db.transaction(async (tx) => {
+      for (const st of sourceStudents) {
+        const emailLower = (st.email || "").trim().toLowerCase();
+        const nameCodeKey = `${st.full_name.trim().toLowerCase()}|${(st.student_code || "").trim().toLowerCase()}`;
+        const isDup =
+          (st.user_id !== null && existingUserIds.has(st.user_id)) ||
+          (emailLower !== "" && existingEmails.has(emailLower)) ||
+          existingNameCodes.has(nameCodeKey);
+
+        if (isDup) {
+          skippedCount += 1;
+          continue;
+        }
+
+        await tx.run(
+          "INSERT INTO students (classroom_id, user_id, student_code, full_name, email, phone) VALUES (?, ?, ?, ?, ?, ?)",
+          classroomId,
+          st.user_id,
+          st.student_code || "",
+          st.full_name,
+          st.email || "",
+          st.phone || ""
+        );
+        if (st.user_id) existingUserIds.add(st.user_id);
+        if (emailLower) existingEmails.add(emailLower);
+        existingNameCodes.add(nameCodeKey);
+        addedCount += 1;
+      }
+    });
+
+    return NextResponse.json(
+      {
+        ok: true,
+        added_count: addedCount,
+        skipped_count: skippedCount,
+        message:
+          skippedCount > 0
+            ? `Đã thêm ${addedCount} học sinh vào lớp (bỏ qua ${skippedCount} học sinh đã có trong lớp).`
+            : `Đã thêm ${addedCount} học sinh vào lớp.`,
+      },
+      { status: 201 }
+    );
+  }
+
+  // Mode 2: Add a single student manually
   const fullName = String(body.full_name || "").trim();
   const studentCode = String(body.student_code || "").trim();
   const rawEmail = String(body.email || "").trim();
@@ -103,10 +201,10 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "teacher") {
+  if (!user || (!isAdminRole(user.role) && user.role !== "teacher")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!user.permissions.classes) {
+  if (user.role === "teacher" && !user.permissions.classes) {
     return NextResponse.json(
       { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
       { status: 403 }
@@ -117,14 +215,16 @@ export async function PATCH(
   const classroomId = Number(id);
   const db = await getDb();
 
-  const classroom = await db.get(
-    "SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?",
-    classroomId,
-    user.id
-  );
-
-  if (!classroom) {
-    return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
+  if (isAdminRole(user.role)) {
+    const classroom = await db.get("SELECT id FROM classrooms WHERE id = ?", classroomId);
+    if (!classroom) {
+      return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
+    }
+  } else {
+    const access = await getTeacherClassroomAccess(db, classroomId, user.id);
+    if (!access) {
+      return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
+    }
   }
 
   const body = await request.json();
@@ -233,12 +333,12 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "teacher") {
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!user.permissions.classes) {
+  if (!isAdminRole(user.role)) {
     return NextResponse.json(
-      { error: "Tài khoản chưa được cấp quyền Quản lý lớp học." },
+      { error: "Chỉ Quản trị viên mới có quyền xóa học sinh khỏi lớp." },
       { status: 403 }
     );
   }
@@ -248,11 +348,7 @@ export async function DELETE(
   const studentId = Number(url.searchParams.get("studentId"));
 
   const db = await getDb();
-  const classroom = await db.get(
-    "SELECT id FROM classrooms WHERE id = ? AND teacher_id = ?",
-    Number(id),
-    user.id
-  );
+  const classroom = await db.get("SELECT id FROM classrooms WHERE id = ?", Number(id));
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
