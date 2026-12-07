@@ -6,6 +6,7 @@ import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import { useDialog } from "@/components/DialogProvider";
+import TeacherArenaFullscreenStage from "@/components/TeacherArenaFullscreenStage";
 import { createQuizGameSoundEngine, type QuizGameSoundEngine } from "@/lib/quiz-game-sound";
 import {
   ArrowLeft,
@@ -140,11 +141,13 @@ export default function TeacherQuizGameArenaPage() {
   const [copied, setCopied] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
 
-  // Sound & Answer Reveal / Projector Focus / Post-Game Review states
+  // Sound & Answer Reveal / Fullscreen Presentation Stage / Post-Game Review states
   const [soundOn, setSoundOn] = useState<boolean>(true);
   const [answerRevealed, setAnswerRevealed] = useState<boolean>(false);
   const [justRevealed, setJustRevealed] = useState<boolean>(false);
-  const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
+  const [presentationMode, setPresentationMode] = useState<boolean>(false);
+  const [stageView, setStageView] = useState<"question" | "leaderboard">("question");
+  const [isBrowserFullscreen, setIsBrowserFullscreen] = useState<boolean>(false);
   const [reviewOpen, setReviewOpen] = useState<boolean>(false);
   const [reviewIdx, setReviewIdx] = useState<number>(0);
 
@@ -154,6 +157,54 @@ export default function TeacherQuizGameArenaPage() {
   const prevQuestionIdxRef = useRef<number | null>(null);
   const allAnsweredChimedIdxRef = useRef<number | null>(null);
   const revealPulseTimerRef = useRef<number | null>(null);
+  const autoEnteredPresentationRef = useRef<boolean>(false);
+
+  // Track browser native fullscreen state
+  useEffect(() => {
+    function onFsChange() {
+      setIsBrowserFullscreen(Boolean(document.fullscreenElement));
+    }
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  const enterBrowserFullscreen = useCallback(() => {
+    if (typeof document === "undefined") return;
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  }, []);
+
+  const exitBrowserFullscreen = useCallback(() => {
+    if (typeof document === "undefined") return;
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }, []);
+
+  const toggleBrowserFullscreen = useCallback(() => {
+    if (typeof document === "undefined") return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  const enterPresentationMode = useCallback(
+    (view: "question" | "leaderboard" = "question", tryNativeFs = true) => {
+      setStageView(view);
+      setPresentationMode(true);
+      if (tryNativeFs) enterBrowserFullscreen();
+    },
+    [enterBrowserFullscreen]
+  );
+
+  const exitPresentationMode = useCallback(() => {
+    setPresentationMode(false);
+    setReviewOpen(false);
+    exitBrowserFullscreen();
+  }, [exitBrowserFullscreen]);
 
   // Sync sound preference from localStorage
   useEffect(() => {
@@ -285,8 +336,13 @@ export default function TeacherQuizGameArenaPage() {
         prevLobbyCountRef.current = null;
       }
 
-      // Auto-hide revealed answer if active question changed (teacher-paced mode)
+      // Auto-enter fullscreen presentation stage when teacher opens an active teacher-paced arena
       if (nextGame?.control_mode === "teacher" && nextGame.status === "active") {
+        if (!autoEnteredPresentationRef.current) {
+          autoEnteredPresentationRef.current = true;
+          setPresentationMode(true);
+          setStageView("question");
+        }
         if (
           prevQuestionIdxRef.current !== null &&
           prevQuestionIdxRef.current !== nextGame.current_question_index
@@ -365,14 +421,22 @@ export default function TeacherQuizGameArenaPage() {
       if (action === "next_question" || action === "prev_question" || action === "set_question") {
         setAnswerRevealed(false);
         setJustRevealed(false);
+        setStageView("question");
         allAnsweredChimedIdxRef.current = null;
         getSound()?.questionOpen();
       } else if (action === "start") {
         setAnswerRevealed(false);
         setJustRevealed(false);
         allAnsweredChimedIdxRef.current = null;
+        autoEnteredPresentationRef.current = true;
+        if (game?.control_mode === "teacher") {
+          setStageView("question");
+          setPresentationMode(true);
+          enterBrowserFullscreen();
+        }
         getSound()?.questionOpen();
       } else if (action === "finish") {
+        setStageView("leaderboard");
         getSound()?.podiumFanfare();
       }
       await fetch(`/api/quiz-games/${code}`, {
@@ -458,34 +522,76 @@ export default function TeacherQuizGameArenaPage() {
     ? questionStats[String(stageQuestion.id)] ?? null
     : null;
 
-  // Keyboard shortcuts: Space to Reveal/Hide answer, Escape to exit Focus Mode
+  // Helper: clicking "Chuyển câu tiếp" on Question stage -> show Leaderboard stage first
+  const handleShowIntermissionLeaderboard = useCallback(() => {
+    setStageView("leaderboard");
+    getSound()?.replayTick(stageIndex);
+  }, [getSound, stageIndex]);
+
+  // Helper: clicking "Mở Câu tiếp theo" on Leaderboard stage -> advance server question & show Question stage
+  const handleAdvanceFromLeaderboard = useCallback(() => {
+    if (actionBusy) return;
+    sendAction({ action: "next_question" });
+  }, [actionBusy]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keyboard shortcuts in presentation / stage mode
   useEffect(() => {
-    if (!showQuestionStage || !stageQuestion) return;
+    if (!showQuestionStage && !(presentationMode && stageView === "leaderboard")) return;
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
         return;
       }
-      if (e.code === "Escape" && isFocusMode) {
+      if (e.code === "Escape" && presentationMode) {
         e.preventDefault();
-        setIsFocusMode(false);
+        exitPresentationMode();
         return;
       }
-      if (e.code === "Space" && tag !== "button" && tag !== "a") {
-        e.preventDefault();
-        triggerRevealToggle();
+      if (tag === "button" || tag === "a") return;
+
+      if (presentationMode && stageView === "leaderboard") {
+        if ((e.code === "Space" || e.code === "Enter") && isLiveTeacherStage && game && stageIndex < game.total_questions - 1) {
+          e.preventDefault();
+          handleAdvanceFromLeaderboard();
+        }
+        return;
+      }
+
+      if (showQuestionStage && stageQuestion) {
+        if (e.code === "Space") {
+          e.preventDefault();
+          triggerRevealToggle();
+        } else if (e.code === "Enter" && presentationMode && isLiveTeacherStage && game && stageIndex < game.total_questions - 1) {
+          e.preventDefault();
+          handleShowIntermissionLeaderboard();
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showQuestionStage, stageQuestion, isFocusMode, triggerRevealToggle]);
+  }, [
+    showQuestionStage,
+    stageQuestion,
+    presentationMode,
+    stageView,
+    isLiveTeacherStage,
+    game,
+    stageIndex,
+    triggerRevealToggle,
+    exitPresentationMode,
+    handleShowIntermissionLeaderboard,
+    handleAdvanceFromLeaderboard,
+  ]);
 
   function openPostGameReview() {
     setReviewIdx(0);
     setAnswerRevealed(false);
     setJustRevealed(false);
     setReviewOpen(true);
+    setStageView("question");
+    setPresentationMode(true);
+    enterBrowserFullscreen();
     getSound()?.questionOpen();
   }
 
@@ -511,6 +617,17 @@ export default function TeacherQuizGameArenaPage() {
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isLiveTeacherStage && (
+              <button
+                type="button"
+                onClick={() => enterPresentationMode("question", true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>Trình chiếu toàn màn hình</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={toggleSound}
@@ -870,8 +987,61 @@ export default function TeacherQuizGameArenaPage() {
               </div>
             )}
 
-            {/* Teacher Question Stage: Live Teacher-Paced Controller OR Post-Game Review Mode */}
-            {showQuestionStage && stageQuestion && (() => {
+            {/* Fullscreen 1-Screen Presentation Stage (Question <-> Intermission Leaderboard, zero scroll) */}
+            {presentationMode && (showQuestionStage || (game.status === "finished" && stageView === "leaderboard")) && (
+              <TeacherArenaFullscreenStage
+                gameTitle={game.title}
+                classroomName={game.classroom_name}
+                roomCode={game.code}
+                totalQuestions={game.total_questions}
+                totalParticipants={leaderboard.length}
+                isFrozen={game.is_frozen}
+                freezeLastN={game.freeze_last_n}
+                freezeThreshold={game.freeze_threshold}
+                isLiveTeacherStage={isLiveTeacherStage}
+                isPostGameReviewStage={isPostGameReviewStage}
+                stageView={stageView}
+                stageIndex={stageIndex}
+                stageQuestion={stageQuestion}
+                stageStats={stageStats}
+                allQuestions={questions}
+                allQuestionStats={questionStats}
+                assets={assets}
+                answerRevealed={answerRevealed}
+                justRevealed={justRevealed}
+                actionBusy={actionBusy}
+                soundOn={soundOn}
+                isBrowserFullscreen={isBrowserFullscreen}
+                displayedLeaderboard={displayedLeaderboard}
+                prevRankByStudentId={prevRankByStudentId}
+                isReplaying={isReplaying}
+                replayLabel={replayFrames[replayIdx]?.label || ""}
+                replayStep={replayIdx + 1}
+                replayTotal={replayFrames.length}
+                hasReplayFrames={replayFrames.length > 1}
+                onToggleSound={toggleSound}
+                onToggleBrowserFullscreen={toggleBrowserFullscreen}
+                onExitPresentation={exitPresentationMode}
+                onToggleReveal={() => triggerRevealToggle()}
+                onPrevQuestion={() =>
+                  isLiveTeacherStage
+                    ? sendAction({ action: "prev_question" })
+                    : stepReviewQuestion(stageIndex - 1)
+                }
+                onShowLeaderboard={handleShowIntermissionLeaderboard}
+                onBackToQuestion={() => setStageView("question")}
+                onAdvanceNextQuestion={handleAdvanceFromLeaderboard}
+                onFinishGame={handleFinishEarly}
+                onStepReviewQuestion={stepReviewQuestion}
+                onOpenPostGameReview={openPostGameReview}
+                onUnfreezeAndReplay={handleUnfreezeAndReplay}
+                onReplayAgain={() => startReplaySequence(replayFrames)}
+                onStopReplay={stopReplay}
+              />
+            )}
+
+            {/* Compact Inline Question Controller (when teacher exits presentation mode to manage) */}
+            {!presentationMode && showQuestionStage && stageQuestion && (() => {
               const totalAnswered = stageStats?.answered_count ?? (isLiveTeacherStage ? game.current_question_answered_count : 0);
               const totalCorrect = stageStats?.correct_count ?? 0;
               const accuracyPct = totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
@@ -879,14 +1049,12 @@ export default function TeacherQuizGameArenaPage() {
               const normalizedCorrect = String(stageQuestion.correct_option || "").trim().toUpperCase();
               const tfExpected = normalizedCorrect.split(",").map((s) => s.trim());
 
-              const cardContent = (
+              return (
                 <div
                   className={`rounded-3xl bg-white border-2 overflow-hidden transition-all duration-300 ${
-                    isFocusMode
-                      ? "w-full max-w-5xl shadow-2xl border-indigo-400"
-                      : answerRevealed
-                        ? "border-emerald-400 shadow-[0_0_32px_rgba(16,185,129,0.22)]"
-                        : "border-indigo-200 shadow-md"
+                    answerRevealed
+                      ? "border-emerald-400 shadow-[0_0_32px_rgba(16,185,129,0.22)]"
+                      : "border-indigo-200 shadow-md"
                   }`}
                 >
                   {/* Stage Header */}
@@ -954,24 +1122,15 @@ export default function TeacherQuizGameArenaPage() {
                         )}
                       </button>
 
-                      {/* Focus / Projector Mode Toggle */}
+                      {/* Enter Presentation Mode Button */}
                       <button
                         type="button"
-                        onClick={() => setIsFocusMode((v) => !v)}
+                        onClick={() => enterPresentationMode("question", true)}
                         className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold transition cursor-pointer"
-                        title={isFocusMode ? "Thu nhỏ (Esc)" : "Phóng to chiếu cho cả lớp"}
+                        title="Bật trình chiếu toàn màn hình 1 trang"
                       >
-                        {isFocusMode ? (
-                          <>
-                            <Minimize2 className="w-4 h-4" />
-                            <span className="hidden sm:inline">Thu nhỏ</span>
-                          </>
-                        ) : (
-                          <>
-                            <Maximize2 className="w-4 h-4" />
-                            <span className="hidden sm:inline">Chiếu lớn</span>
-                          </>
-                        )}
+                        <Maximize2 className="w-4 h-4" />
+                        <span className="hidden sm:inline">Chiếu toàn màn hình</span>
                       </button>
 
                       {/* Prev Question */}
@@ -1017,10 +1176,7 @@ export default function TeacherQuizGameArenaPage() {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => {
-                            setIsFocusMode(false);
-                            setReviewOpen(false);
-                          }}
+                          onClick={() => setReviewOpen(false)}
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-black transition cursor-pointer"
                         >
                           <span>Xong sửa bài</span>
@@ -1064,7 +1220,7 @@ export default function TeacherQuizGameArenaPage() {
                   )}
 
                   {/* Question Body & Options */}
-                  <div className={isFocusMode ? "p-6 sm:p-8 space-y-5" : "p-5 space-y-4"}>
+                  <div className="p-5 space-y-4">
                     {/* Reveal Attention Banner */}
                     {answerRevealed && (
                       <div
@@ -1084,17 +1240,13 @@ export default function TeacherQuizGameArenaPage() {
                       </div>
                     )}
 
-                    <div
-                      className={`font-semibold text-slate-800 leading-relaxed ${
-                        isFocusMode ? "text-lg sm:text-2xl" : "text-sm sm:text-base"
-                      }`}
-                    >
+                    <div className="font-semibold text-slate-800 leading-relaxed text-sm sm:text-base">
                       <AzotaRichText text={stageQuestion.content} assets={assets} />
                     </div>
 
                     {/* Multiple Choice Options with Reveal Highlight & Distribution Bars */}
                     {stageQuestion.question_type === "multiple_choice" && (
-                      <div className={`grid sm:grid-cols-2 ${isFocusMode ? "gap-3.5" : "gap-2.5"}`}>
+                      <div className="grid sm:grid-cols-2 gap-2.5">
                         {(["A", "B", "C", "D"] as const).map((opt) => {
                           const txt =
                             stageQuestion[`option_${opt.toLowerCase()}` as keyof QuizQuestionItem];
@@ -1108,9 +1260,7 @@ export default function TeacherQuizGameArenaPage() {
                           return (
                             <div
                               key={opt}
-                              className={`relative overflow-hidden rounded-2xl border-2 transition-all duration-500 ${
-                                isFocusMode ? "px-5 py-4 text-base sm:text-lg" : "px-4 py-3 text-xs sm:text-sm"
-                              } ${
+                              className={`relative overflow-hidden rounded-2xl border-2 transition-all duration-500 px-4 py-3 text-xs sm:text-sm ${
                                 answerRevealed && isCorrectOpt
                                   ? `bg-gradient-to-r from-emerald-500 to-teal-500 border-emerald-300 text-white shadow-[0_0_28px_rgba(16,185,129,0.45)] scale-[1.02] z-10 ${
                                       justRevealed ? "ring-4 ring-emerald-300 animate-pulse" : ""
@@ -1133,9 +1283,7 @@ export default function TeacherQuizGameArenaPage() {
                               <div className="relative flex items-start justify-between gap-2.5">
                                 <div className="flex items-start gap-2.5 min-w-0">
                                   <span
-                                    className={`rounded-xl font-black flex items-center justify-center shrink-0 transition-all ${
-                                      isFocusMode ? "w-8 h-8 text-sm" : "w-6 h-6 text-xs"
-                                    } ${
+                                    className={`rounded-xl font-black flex items-center justify-center shrink-0 transition-all w-6 h-6 text-xs ${
                                       answerRevealed && isCorrectOpt
                                         ? "bg-white text-emerald-700 shadow-sm"
                                         : answerRevealed
@@ -1144,7 +1292,7 @@ export default function TeacherQuizGameArenaPage() {
                                     }`}
                                   >
                                     {answerRevealed && isCorrectOpt ? (
-                                      <Check className={isFocusMode ? "w-5 h-5 stroke-[3]" : "w-4 h-4 stroke-[3]"} />
+                                      <Check className="w-4 h-4 stroke-[3]" />
                                     ) : (
                                       opt
                                     )}
@@ -1198,9 +1346,7 @@ export default function TeacherQuizGameArenaPage() {
                           return (
                             <div
                               key={letter}
-                              className={`rounded-2xl border-2 px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-all duration-500 ${
-                                isFocusMode ? "text-base sm:text-lg" : "text-xs sm:text-sm"
-                              } ${
+                              className={`rounded-2xl border-2 px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-all duration-500 text-xs sm:text-sm ${
                                 answerRevealed
                                   ? isTrueAns
                                     ? "bg-emerald-50 border-emerald-400 text-emerald-950 shadow-sm"
@@ -1261,7 +1407,7 @@ export default function TeacherQuizGameArenaPage() {
                             <div className="text-xs font-black uppercase tracking-wider text-emerald-100">
                               ✓ Đáp án chính xác
                             </div>
-                            <div className={`font-black mt-1 tracking-wide ${isFocusMode ? "text-3xl sm:text-4xl" : "text-2xl"}`}>
+                            <div className="font-black mt-1 tracking-wide text-2xl">
                               {stageQuestion.correct_option || "—"}
                             </div>
                             {stageStats?.top_short_answers && stageStats.top_short_answers.length > 0 && (
@@ -1298,24 +1444,10 @@ export default function TeacherQuizGameArenaPage() {
                       <span>
                         Mẹo: Bấm phím <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-slate-600">Space</kbd> để nhanh chóng Hiện / Ẩn đáp án đúng.
                       </span>
-                      {isFocusMode && (
-                        <span>
-                          Nhấn <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-slate-600">Esc</kbd> để thu nhỏ
-                        </span>
-                      )}
                     </div>
                   </div>
                 </div>
               );
-
-              if (isFocusMode) {
-                return (
-                  <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md p-4 sm:p-8 flex items-center justify-center overflow-y-auto">
-                    {cardContent}
-                  </div>
-                );
-              }
-              return cardContent;
             })()}
 
             {/* Freeze / Unfreeze Dramatic Banner */}
