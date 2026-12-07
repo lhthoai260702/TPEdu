@@ -50,6 +50,7 @@ interface QuizGameSummary {
   title: string;
   code: string;
   status: "waiting" | "active" | "finished";
+  control_mode?: "auto" | "teacher";
   duration_minutes: number;
   question_count: number;
   participant_count: number;
@@ -529,7 +530,11 @@ function ClassDetailContent({
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5">
                         Mã phòng: <strong className="font-mono">{g.code}</strong> · {g.question_count}{" "}
-                        câu · {g.duration_minutes} phút · {g.participant_count} HS tham gia
+                        câu ·{" "}
+                        {g.control_mode === "teacher" || g.duration_minutes <= 0
+                          ? "Vô hạn thời gian (GV chuyển câu)"
+                          : `${g.duration_minutes} phút`}{" "}
+                        · {g.participant_count} HS tham gia
                         {g.avg_grade !== null ? ` · TB: ${g.avg_grade}/10` : ""}
                       </div>
                     </div>

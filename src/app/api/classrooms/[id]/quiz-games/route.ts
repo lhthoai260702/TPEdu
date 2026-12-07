@@ -151,8 +151,12 @@ export async function POST(
       resolvedSubjectName = body.subject_name.trim();
     }
     const title = String(body.title || "").trim() || `Đấu trường lấy điểm - ${classroom.name}`;
-    const durationMinutes = Math.min(180, Math.max(1, Math.round(Number(body.duration_minutes) || 15)));
     const controlMode: "auto" | "teacher" = body.control_mode === "teacher" ? "teacher" : "auto";
+    // Teacher-paced mode is unlimited time by default (duration_minutes = 0)
+    const durationMinutes =
+      controlMode === "teacher"
+        ? 0
+        : Math.min(180, Math.max(1, Math.round(Number(body.duration_minutes) || 15)));
     // When teacher controls question transitions, question shuffling is automatically disabled
     const shuffleQuestions =
       controlMode === "teacher"
@@ -190,7 +194,7 @@ export async function POST(
     }
 
     const startedAt = Date.now();
-    const endsAt = startedAt + durationMinutes * 60 * 1000;
+    const endsAt = controlMode === "teacher" ? 0 : startedAt + durationMinutes * 60 * 1000;
 
     const gameId = await db.transaction(async (tx) => {
       const res = await tx.run(

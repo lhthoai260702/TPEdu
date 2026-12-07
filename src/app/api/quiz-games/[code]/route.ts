@@ -373,9 +373,11 @@ export async function GET(
       started_at: game.started_at,
       ends_at: game.ends_at,
       remaining_ms:
-        game.status === "waiting"
-          ? game.duration_minutes * 60 * 1000
-          : Math.max(0, game.ends_at - now),
+        controlMode === "teacher"
+          ? 0
+          : game.status === "waiting"
+            ? game.duration_minutes * 60 * 1000
+            : Math.max(0, game.ends_at - now),
       total_questions: questions.length,
       roster_count: rosterCountRow?.c ?? 0,
     },
@@ -406,9 +408,10 @@ export async function PATCH(
     teacher_id: number;
     status: string;
     duration_minutes: number;
+    control_mode?: string;
     current_question_index: number;
   }>(
-    "SELECT id, teacher_id, status, duration_minutes, current_question_index FROM quiz_games WHERE UPPER(code) = UPPER(?)",
+    "SELECT id, teacher_id, status, duration_minutes, control_mode, current_question_index FROM quiz_games WHERE UPPER(code) = UPPER(?)",
     code
   );
 
@@ -430,7 +433,10 @@ export async function PATCH(
       game.id
     );
   } else if (body.action === "start") {
-    const endsAt = now + Math.max(1, Number(game.duration_minutes || 15)) * 60 * 1000;
+    const isTeacherMode = game.control_mode === "teacher";
+    const endsAt = isTeacherMode
+      ? 0
+      : now + Math.max(1, Number(game.duration_minutes || 15)) * 60 * 1000;
     await db.run(
       "UPDATE quiz_games SET is_published = 1, status = 'active', started_at = ?, ends_at = ?, current_question_index = 0 WHERE id = ?",
       now,

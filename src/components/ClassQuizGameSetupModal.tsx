@@ -225,7 +225,7 @@ export default function ClassQuizGameSetupModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: title.trim() || `Đấu trường lấy điểm - ${classroomName}`,
-          duration_minutes: durationMinutes,
+          duration_minutes: controlMode === "teacher" ? 0 : durationMinutes,
           start_immediately: startImmediately,
           control_mode: controlMode,
           shuffle_questions: controlMode === "teacher" ? false : shuffleQuestions,
@@ -534,7 +534,7 @@ export default function ClassQuizGameSetupModal({
             <div className="px-3.5 py-2.5 rounded-xl bg-violet-50 border border-violet-200 text-xs text-violet-800 flex items-center gap-2">
               <Clock className="w-4 h-4 text-violet-600 shrink-0" />
               <span>
-                <strong>Không giới hạn thời gian cuộc thi</strong> — Giáo viên chủ động bấm chuyển
+                <strong>Mặc định vô hạn thời gian (∞)</strong> — Giáo viên chủ động bấm chuyển
                 từng câu và kết thúc khi hoàn thành.
               </span>
             </div>

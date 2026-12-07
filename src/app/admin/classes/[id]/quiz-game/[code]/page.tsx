@@ -336,13 +336,15 @@ export default function TeacherQuizGameArenaPage() {
         prevLobbyCountRef.current = null;
       }
 
-      // Auto-enter fullscreen presentation stage when teacher opens an active teacher-paced arena
-      if (nextGame?.control_mode === "teacher" && nextGame.status === "active") {
+      // Auto-enter fullscreen presentation stage when teacher opens an active arena
+      if (nextGame?.status === "active") {
         if (!autoEnteredPresentationRef.current) {
           autoEnteredPresentationRef.current = true;
           setPresentationMode(true);
-          setStageView("question");
+          setStageView(nextGame.control_mode === "teacher" ? "question" : "leaderboard");
         }
+      }
+      if (nextGame?.control_mode === "teacher" && nextGame.status === "active") {
         if (
           prevQuestionIdxRef.current !== null &&
           prevQuestionIdxRef.current !== nextGame.current_question_index
@@ -429,11 +431,9 @@ export default function TeacherQuizGameArenaPage() {
         setJustRevealed(false);
         allAnsweredChimedIdxRef.current = null;
         autoEnteredPresentationRef.current = true;
-        if (game?.control_mode === "teacher") {
-          setStageView("question");
-          setPresentationMode(true);
-          enterBrowserFullscreen();
-        }
+        setStageView(game?.control_mode === "teacher" ? "question" : "leaderboard");
+        setPresentationMode(true);
+        enterBrowserFullscreen();
         getSound()?.questionOpen();
       } else if (action === "finish") {
         setStageView("leaderboard");
@@ -511,6 +511,8 @@ export default function TeacherQuizGameArenaPage() {
 
   const isLiveTeacherStage =
     Boolean(game) && game?.control_mode === "teacher" && game?.status === "active";
+  const isLiveAutoStage =
+    Boolean(game) && game?.control_mode === "auto" && game?.status === "active";
   const isPostGameReviewStage =
     Boolean(game) && game?.status === "finished" && reviewOpen && questions.length > 0;
   const showQuestionStage = isLiveTeacherStage || isPostGameReviewStage;
@@ -617,14 +619,18 @@ export default function TeacherQuizGameArenaPage() {
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isLiveTeacherStage && (
+            {(isLiveTeacherStage || isLiveAutoStage) && (
               <button
                 type="button"
-                onClick={() => enterPresentationMode("question", true)}
+                onClick={() =>
+                  enterPresentationMode(isLiveTeacherStage ? "question" : "leaderboard", true)
+                }
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
-                <span>Trình chiếu toàn màn hình</span>
+                <span>
+                  {isLiveTeacherStage ? "Trình chiếu toàn màn hình" : "BXH toàn màn hình"}
+                </span>
               </button>
             )}
 
@@ -799,7 +805,9 @@ export default function TeacherQuizGameArenaPage() {
                     </span>
                     <span className="text-xs font-semibold text-indigo-200 bg-white/10 px-2.5 py-1 rounded-full">
                       {game.total_questions} câu ·{" "}
-                      {game.control_mode === "teacher" ? "GV chuyển câu" : `HS tự làm · ${game.duration_minutes}p`}
+                      {game.control_mode === "teacher"
+                        ? "GV chuyển câu · Vô hạn thời gian"
+                        : `HS tự làm · ${game.duration_minutes}p`}
                     </span>
                     {game.freeze_last_n > 0 && (
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-cyan-200 bg-cyan-500/20 border border-cyan-400/30 px-2.5 py-1 rounded-full">
@@ -987,8 +995,11 @@ export default function TeacherQuizGameArenaPage() {
               </div>
             )}
 
-            {/* Fullscreen 1-Screen Presentation Stage (Question <-> Intermission Leaderboard, zero scroll) */}
-            {presentationMode && (showQuestionStage || (game.status === "finished" && stageView === "leaderboard")) && (
+            {/* Fullscreen 1-Screen Presentation Stage (Question <-> Intermission Leaderboard, or Auto-mode Live Leaderboard) */}
+            {presentationMode &&
+              (showQuestionStage ||
+                isLiveAutoStage ||
+                (game.status === "finished" && stageView === "leaderboard")) && (
               <TeacherArenaFullscreenStage
                 gameTitle={game.title}
                 classroomName={game.classroom_name}
@@ -999,8 +1010,13 @@ export default function TeacherQuizGameArenaPage() {
                 freezeLastN={game.freeze_last_n}
                 freezeThreshold={game.freeze_threshold}
                 isLiveTeacherStage={isLiveTeacherStage}
+                isLiveAutoStage={isLiveAutoStage}
                 isPostGameReviewStage={isPostGameReviewStage}
-                stageView={stageView}
+                remainingTimeText={game.status === "finished" ? "00:00" : formatTimer(remainingMs)}
+                isUrgentTime={isLiveAutoStage && remainingMs <= 60_000}
+                rosterCount={game.roster_count}
+                finishedStudents={finishedStudents}
+                stageView={isLiveAutoStage ? "leaderboard" : stageView}
                 stageIndex={stageIndex}
                 stageQuestion={stageQuestion}
                 stageStats={stageStats}

@@ -165,6 +165,7 @@ export async function GET() {
           title: string;
           code: string;
           status: string;
+          control_mode?: string;
           duration_minutes: number;
           ends_at: number;
           classroom_name: string;
@@ -175,7 +176,7 @@ export async function GET() {
           grade_score: number | null;
           finished_at: number | null;
         }>(
-          `SELECT g.id, g.title, g.code, g.status, g.duration_minutes, g.ends_at,
+          `SELECT g.id, g.title, g.code, g.status, COALESCE(g.control_mode, 'auto') as control_mode, g.duration_minutes, g.ends_at,
                   cl.name as classroom_name,
                   (SELECT COUNT(*) FROM quiz_game_questions q WHERE q.game_id = g.id) as question_count,
                   p.answered_count, p.correct_count, p.speed_score, p.grade_score, p.finished_at

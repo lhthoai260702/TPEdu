@@ -89,6 +89,7 @@ interface QuizGameItem {
   title: string;
   code: string;
   status: "waiting" | "active" | "finished";
+  control_mode?: "auto" | "teacher";
   duration_minutes: number;
   remaining_ms: number;
   classroom_name: string;
@@ -909,7 +910,10 @@ export default function StudentPortalPage() {
                       </div>
                       <div className="font-extrabold text-base mt-1.5 truncate">{g.title}</div>
                       <div className="text-xs text-indigo-200/80 mt-1">
-                        {g.question_count} câu · {g.duration_minutes} phút
+                        {g.question_count} câu ·{" "}
+                        {g.control_mode === "teacher" || g.duration_minutes <= 0
+                          ? "GV chuyển câu · Vô hạn thời gian"
+                          : `${g.duration_minutes} phút`}
                         {g.speed_score !== null && g.speed_score !== undefined
                           ? ` · Xếp hạng: ${Math.round(g.speed_score)}đ (${g.correct_count ?? 0}/${g.question_count})`
                           : ""}

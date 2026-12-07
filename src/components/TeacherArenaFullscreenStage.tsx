@@ -7,6 +7,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Crown,
   Eye,
   EyeOff,
@@ -18,6 +19,8 @@ import {
   Sparkles,
   StopCircle,
   Trophy,
+  Users,
+  CheckCircle2,
   Volume2,
   VolumeX,
   X,
@@ -69,7 +72,12 @@ interface TeacherArenaFullscreenStageProps {
   freezeLastN: number;
   freezeThreshold: number;
   isLiveTeacherStage: boolean;
+  isLiveAutoStage: boolean;
   isPostGameReviewStage: boolean;
+  remainingTimeText: string;
+  isUrgentTime: boolean;
+  rosterCount: number;
+  finishedStudents: number;
   stageView: "question" | "leaderboard";
   stageIndex: number;
   stageQuestion: StageQuestionItem | null;
@@ -122,7 +130,12 @@ export default function TeacherArenaFullscreenStage({
   freezeLastN,
   freezeThreshold,
   isLiveTeacherStage,
+  isLiveAutoStage,
   isPostGameReviewStage,
+  remainingTimeText,
+  isUrgentTime,
+  rosterCount,
+  finishedStudents,
   stageView,
   stageIndex,
   stageQuestion,
@@ -176,12 +189,24 @@ export default function TeacherArenaFullscreenStage({
       <header className="h-14 shrink-0 px-4 sm:px-6 bg-slate-950/80 border-b border-white/10 backdrop-blur flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           {stageView === "leaderboard" ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-400 text-slate-950 text-xs font-black shrink-0">
-              <Trophy className="w-3.5 h-3.5" />
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-black shrink-0 ${
+                isLiveAutoStage
+                  ? "bg-emerald-400 text-slate-950"
+                  : "bg-amber-400 text-slate-950"
+              }`}
+            >
+              {isLiveAutoStage ? (
+                <span className="w-2 h-2 rounded-full bg-slate-950 animate-pulse" />
+              ) : (
+                <Trophy className="w-3.5 h-3.5" />
+              )}
               <span>
-                {isLiveTeacherStage
-                  ? `BẢNG XẾP HẠNG · SAU CÂU ${stageIndex + 1}/${totalQuestions}`
-                  : "BẢNG XẾP HẠNG CHUNG CUỘC"}
+                {isLiveAutoStage
+                  ? "BẢNG XẾP HẠNG TRỰC TIẾP"
+                  : isLiveTeacherStage
+                    ? `BẢNG XẾP HẠNG · SAU CÂU ${stageIndex + 1}/${totalQuestions}`
+                    : "BẢNG XẾP HẠNG CHUNG CUỘC"}
               </span>
             </span>
           ) : (
@@ -230,6 +255,31 @@ export default function TeacherArenaFullscreenStage({
                 Đúng {totalCorrect}/{totalAnswered} ({accuracyPct}%)
               </span>
             </span>
+          )}
+
+          {stageView === "leaderboard" && isLiveAutoStage && (
+            <>
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-mono text-xs font-black border shrink-0 ${
+                  isUrgentTime
+                    ? "bg-rose-500/25 border-rose-400/50 text-rose-200 animate-pulse"
+                    : "bg-amber-400/20 border-amber-400/40 text-amber-200"
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>{remainingTimeText}</span>
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/10 text-indigo-100 text-xs font-bold shrink-0">
+                <Users className="w-3.5 h-3.5 text-indigo-300" />
+                <span>
+                  {totalParticipants}/{rosterCount}
+                </span>
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-xs font-bold shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Xong: {finishedStudents}</span>
+              </span>
+            </>
           )}
 
           {isFrozen && (
@@ -545,6 +595,31 @@ export default function TeacherArenaFullscreenStage({
       ) : (
         /* INTERMISSION / FINAL LEADERBOARD 1-SCREEN STAGE (ZERO SCROLL) */
         <main className="flex-1 min-h-0 flex flex-col justify-center gap-4 px-4 sm:px-8 lg:px-12 py-4 max-w-6xl w-full mx-auto overflow-hidden">
+          {stageView === "leaderboard" && isLiveAutoStage && (
+            <>
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-mono text-xs font-black border shrink-0 ${
+                  isUrgentTime
+                    ? "bg-rose-500/25 border-rose-400/50 text-rose-200 animate-pulse"
+                    : "bg-amber-400/20 border-amber-400/40 text-amber-200"
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>{remainingTimeText}</span>
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/10 text-indigo-100 text-xs font-bold shrink-0">
+                <Users className="w-3.5 h-3.5 text-indigo-300" />
+                <span>
+                  {totalParticipants}/{rosterCount}
+                </span>
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-xs font-bold shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Xong: {finishedStudents}</span>
+              </span>
+            </>
+          )}
+
           {isFrozen && (
             <div className="shrink-0 rounded-2xl bg-cyan-950/80 border border-cyan-400/50 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-xs sm:text-sm text-cyan-100">
@@ -845,6 +920,14 @@ export default function TeacherArenaFullscreenStage({
                   <ChevronLeft className="w-4 h-4" />
                   <span>Quay lại Câu {stageIndex + 1}</span>
                 </button>
+              ) : isLiveAutoStage ? (
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-300">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>Đang cập nhật trực tiếp · Mã phòng:</span>
+                  <code className="px-2 py-0.5 rounded bg-white/10 font-mono font-bold text-amber-300">
+                    {roomCode}
+                  </code>
+                </div>
               ) : (
                 <>
                   <button
@@ -881,6 +964,16 @@ export default function TeacherArenaFullscreenStage({
                     Mở Câu {stageIndex + 2} / {totalQuestions}
                   </span>
                   <ChevronRight className="w-5 h-5" />
+                </button>
+              ) : isLiveAutoStage ? (
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={onFinishGame}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-sm font-black shadow-lg transition cursor-pointer"
+                >
+                  <StopCircle className="w-4 h-4" />
+                  <span>Kết thúc vòng đấu</span>
                 </button>
               ) : (
                 <button
