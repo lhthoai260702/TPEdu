@@ -35,33 +35,73 @@ export async function POST(
 
   const body = await request.json();
 
-  // Mode 1: Bulk add existing students from other classrooms (no new user accounts created)
-  if (Array.isArray(body.existing_student_ids)) {
-    const ids: number[] = body.existing_student_ids
-      .map(Number)
-      .filter((n: number) => Number.isInteger(n) && n > 0);
+  // Mode 1: Bulk add existing students from other classrooms and/or unassigned student user accounts
+  if (Array.isArray(body.existing_student_ids) || Array.isArray(body.existing_user_ids)) {
+    const studentIds: number[] = Array.isArray(body.existing_student_ids)
+      ? body.existing_student_ids
+          .map(Number)
+          .filter((n: number) => Number.isInteger(n) && n > 0)
+      : [];
+    const userIds: number[] = Array.isArray(body.existing_user_ids)
+      ? body.existing_user_ids
+          .map(Number)
+          .filter((n: number) => Number.isInteger(n) && n > 0)
+      : [];
 
-    if (ids.length === 0) {
+    if (studentIds.length === 0 && userIds.length === 0) {
       return NextResponse.json(
         { error: "Vui lòng chọn ít nhất 1 học sinh để thêm vào lớp." },
         { status: 400 }
       );
     }
 
-    const placeholders = ids.map(() => "?").join(",");
-    const sourceStudents = await db.all<{
-      id: number;
+    const candidates: Array<{
       user_id: number | null;
       student_code: string;
       full_name: string;
       email: string;
       phone: string;
-    }>(
-      `SELECT id, user_id, student_code, full_name, email, phone
-       FROM students
-       WHERE id IN (${placeholders})`,
-      ...ids
-    );
+    }> = [];
+
+    if (studentIds.length > 0) {
+      const placeholders = studentIds.map(() => "?").join(",");
+      const sourceStudents = await db.all<{
+        user_id: number | null;
+        student_code: string;
+        full_name: string;
+        email: string;
+        phone: string;
+      }>(
+        `SELECT user_id, student_code, full_name, email, phone
+         FROM students
+         WHERE id IN (${placeholders})`,
+        ...studentIds
+      );
+      candidates.push(...sourceStudents);
+    }
+
+    if (userIds.length > 0) {
+      const placeholders = userIds.map(() => "?").join(",");
+      const sourceUsers = await db.all<{
+        id: number;
+        name: string;
+        email: string;
+      }>(
+        `SELECT id, name, email
+         FROM users
+         WHERE id IN (${placeholders}) AND role = 'student'`,
+        ...userIds
+      );
+      for (const u of sourceUsers) {
+        candidates.push({
+          user_id: u.id,
+          student_code: "",
+          full_name: u.name,
+          email: u.email || "",
+          phone: "",
+        });
+      }
+    }
 
     const existingInTarget = await db.all<{
       user_id: number | null;
@@ -88,7 +128,7 @@ export async function POST(
     let skippedCount = 0;
 
     await db.transaction(async (tx) => {
-      for (const st of sourceStudents) {
+      for (const st of candidates) {
         const emailLower = (st.email || "").trim().toLowerCase();
         const nameCodeKey = `${st.full_name.trim().toLowerCase()}|${(st.student_code || "").trim().toLowerCase()}`;
         const isDup =

@@ -73,10 +73,14 @@ interface StudentRow {
 }
 
 interface ExistingStudentOption {
+  selection_key: string;
+  source_type: "student" | "user";
   id: number;
+  student_id: number | null;
   classroom_id: number;
   classroom_name: string;
   classroom_grade: string;
+  is_unassigned: boolean;
   user_id: number | null;
   student_code: string;
   full_name: string;
@@ -89,6 +93,7 @@ interface SourceClassroomOption {
   name: string;
   grade: string;
   academic_year: string;
+  class_type?: string;
 }
 
 export default function AdminClassroomsPanel({
@@ -150,10 +155,11 @@ export default function AdminClassroomsPanel({
   const [showPickerModal, setShowPickerModal] = useState(false);
   const [pickerStudents, setPickerStudents] = useState<ExistingStudentOption[]>([]);
   const [pickerSources, setPickerSources] = useState<SourceClassroomOption[]>([]);
+  const [pickerUnassignedCount, setPickerUnassignedCount] = useState<number>(0);
   const [pickerSourceId, setPickerSourceId] = useState<number>(0);
   const [pickerGrade, setPickerGrade] = useState<string>("");
   const [pickerSearch, setPickerSearch] = useState("");
-  const [pickerSelectedIds, setPickerSelectedIds] = useState<number[]>([]);
+  const [pickerSelectedKeys, setPickerSelectedKeys] = useState<string[]>([]);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [pickerSaving, setPickerSaving] = useState(false);
 
@@ -234,14 +240,15 @@ export default function AdminClassroomsPanel({
       try {
         const params = new URLSearchParams();
         params.set("excludeClassroomId", String(targetClassId));
-        if (srcClassId > 0) params.set("sourceClassroomId", String(srcClassId));
-        if (grade) params.set("grade", grade);
+        if (srcClassId !== 0) params.set("sourceClassroomId", String(srcClassId));
+        if (grade && srcClassId !== -1) params.set("grade", grade);
         if (q.trim()) params.set("q", q.trim());
         const res = await fetch(`/api/classrooms/existing-students?${params.toString()}`);
         if (res.ok) {
           const data = await res.json();
           setPickerStudents(data.students || []);
           setPickerSources(data.sourceClassrooms || []);
+          setPickerUnassignedCount(Number(data.unassigned_count || 0));
         }
       } finally {
         setPickerLoading(false);
@@ -429,14 +436,29 @@ export default function AdminClassroomsPanel({
   }
 
   async function handleAddPickedStudents() {
-    if (!selectedId || pickerSelectedIds.length === 0) return;
+    if (!selectedId || pickerSelectedKeys.length === 0) return;
     setPickerSaving(true);
     setErrorMsg("");
     try {
+      const existingStudentIds: number[] = [];
+      const existingUserIds: number[] = [];
+      for (const key of pickerSelectedKeys) {
+        if (key.startsWith("student:")) {
+          const sid = Number(key.slice("student:".length));
+          if (Number.isInteger(sid) && sid > 0) existingStudentIds.push(sid);
+        } else if (key.startsWith("user:")) {
+          const uid = Number(key.slice("user:".length));
+          if (Number.isInteger(uid) && uid > 0) existingUserIds.push(uid);
+        }
+      }
+
       const res = await fetch(`/api/classrooms/${selectedId}/students`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ existing_student_ids: pickerSelectedIds }),
+        body: JSON.stringify({
+          existing_student_ids: existingStudentIds,
+          existing_user_ids: existingUserIds,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -444,7 +466,7 @@ export default function AdminClassroomsPanel({
         return;
       }
       setShowPickerModal(false);
-      setPickerSelectedIds([]);
+      setPickerSelectedKeys([]);
       await Promise.all([loadDetail(selectedId), loadClassrooms()]);
       showToast(data.message || `Đã thêm ${data.added_count} học sinh vào lớp.`);
     } finally {
@@ -771,9 +793,9 @@ export default function AdminClassroomsPanel({
                 <button
                   type="button"
                   onClick={() => {
-                    setPickerSelectedIds([]);
+                    setPickerSelectedKeys([]);
                     setPickerSourceId(0);
-                    setPickerGrade(isReview ? detailClassroom.grade : "");
+                    setPickerGrade("");
                     setPickerSearch("");
                     setShowPickerModal(true);
                   }}
@@ -784,7 +806,7 @@ export default function AdminClassroomsPanel({
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
-                  <span>Chọn HS từ các lớp hiện có</span>
+                  <span>Chọn HS từ hệ thống</span>
                 </button>
                 <button
                   type="button"
@@ -1136,7 +1158,7 @@ export default function AdminClassroomsPanel({
                     Chọn học sinh hiện có vào lớp {detailClassroom.name}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Lấy học sinh từ các lớp chính khóa mà không tạo mới tài khoản. Học sinh vẫn giữ nguyên lớp chính khóa.
+                    Chọn từ tất cả học sinh trong hệ thống (bao gồm học sinh ở lớp khác và học sinh chưa thuộc lớp nào) mà không tạo mới tài khoản.
                   </p>
                 </div>
                 <button
@@ -1151,12 +1173,35 @@ export default function AdminClassroomsPanel({
               {/* Filters */}
               <div className="p-4 bg-slate-50 border-b border-slate-200 grid sm:grid-cols-3 gap-2.5">
                 <select
-                  value={pickerGrade}
+                  value={pickerSourceId}
                   onChange={(e) => {
-                    setPickerGrade(e.target.value);
-                    setPickerSourceId(0);
+                    const nextVal = Number(e.target.value);
+                    setPickerSourceId(nextVal);
+                    if (nextVal === -1) setPickerGrade("");
                   }}
                   className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+                >
+                  <option value={0}>Tất cả học sinh (gồm chưa có lớp)</option>
+                  <option value={-1}>
+                    Chưa thuộc lớp nào ({pickerUnassignedCount} HS)
+                  </option>
+                  {pickerSources
+                    .filter((c) => !pickerGrade || c.grade === pickerGrade)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.grade}
+                        {c.class_type === "review" ? " · Ôn TN" : ""} · {c.academic_year})
+                      </option>
+                    ))}
+                </select>
+                <select
+                  value={pickerGrade}
+                  disabled={pickerSourceId === -1}
+                  onChange={(e) => {
+                    setPickerGrade(e.target.value);
+                    if (pickerSourceId > 0) setPickerSourceId(0);
+                  }}
+                  className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl disabled:opacity-50"
                 >
                   <option value="">Tất cả khối</option>
                   {GRADE_OPTIONS.map((g) => (
@@ -1165,26 +1210,12 @@ export default function AdminClassroomsPanel({
                     </option>
                   ))}
                 </select>
-                <select
-                  value={pickerSourceId}
-                  onChange={(e) => setPickerSourceId(Number(e.target.value))}
-                  className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
-                >
-                  <option value={0}>Tất cả lớp chính khóa</option>
-                  {pickerSources
-                    .filter((c) => !pickerGrade || c.grade === pickerGrade)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.grade} · {c.academic_year})
-                      </option>
-                    ))}
-                </select>
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     value={pickerSearch}
                     onChange={(e) => setPickerSearch(e.target.value)}
-                    placeholder="Tìm tên, mã HS..."
+                    placeholder="Tìm tên, mã HS, tài khoản..."
                     className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
                   />
                 </div>
@@ -1199,7 +1230,7 @@ export default function AdminClassroomsPanel({
                   <button
                     type="button"
                     onClick={() =>
-                      setPickerSelectedIds(selectablePickerStudents.map((s) => s.id))
+                      setPickerSelectedKeys(selectablePickerStudents.map((s) => s.selection_key))
                     }
                     className="font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
                   >
@@ -1207,7 +1238,7 @@ export default function AdminClassroomsPanel({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPickerSelectedIds([])}
+                    onClick={() => setPickerSelectedKeys([])}
                     className="font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
                   >
                     Bỏ chọn
@@ -1225,10 +1256,10 @@ export default function AdminClassroomsPanel({
                   </div>
                 ) : (
                   pickerStudents.map((st) => {
-                    const checked = pickerSelectedIds.includes(st.id);
+                    const checked = pickerSelectedKeys.includes(st.selection_key);
                     return (
                       <label
-                        key={st.id}
+                        key={st.selection_key}
                         className={`flex items-center justify-between gap-3 px-4 py-2.5 text-sm transition ${
                           st.already_in_target
                             ? "bg-slate-50 opacity-60 cursor-not-allowed"
@@ -1244,10 +1275,10 @@ export default function AdminClassroomsPanel({
                             checked={checked || st.already_in_target}
                             onChange={() => {
                               if (st.already_in_target) return;
-                              setPickerSelectedIds((prev) =>
-                                prev.includes(st.id)
-                                  ? prev.filter((x) => x !== st.id)
-                                  : [...prev, st.id]
+                              setPickerSelectedKeys((prev) =>
+                                prev.includes(st.selection_key)
+                                  ? prev.filter((x) => x !== st.selection_key)
+                                  : [...prev, st.selection_key]
                               );
                             }}
                             className="w-4 h-4 rounded border-slate-300 text-blue-600"
@@ -1267,7 +1298,13 @@ export default function AdminClassroomsPanel({
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                              st.is_unassigned
+                                ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
                             {st.classroom_name}
                           </span>
                           {st.already_in_target && (
@@ -1284,7 +1321,7 @@ export default function AdminClassroomsPanel({
 
               <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-600">
-                  Đã chọn: <strong className="text-blue-700">{pickerSelectedIds.length}</strong> học sinh
+                  Đã chọn: <strong className="text-blue-700">{pickerSelectedKeys.length}</strong> học sinh
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -1296,7 +1333,7 @@ export default function AdminClassroomsPanel({
                   </button>
                   <button
                     type="button"
-                    disabled={pickerSelectedIds.length === 0 || pickerSaving}
+                    disabled={pickerSelectedKeys.length === 0 || pickerSaving}
                     onClick={handleAddPickedStudents}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                   >
@@ -1304,7 +1341,7 @@ export default function AdminClassroomsPanel({
                     <span>
                       {pickerSaving
                         ? "Đang thêm..."
-                        : `Thêm ${pickerSelectedIds.length} học sinh vào lớp`}
+                        : `Thêm ${pickerSelectedKeys.length} học sinh vào lớp`}
                     </span>
                   </button>
                 </div>
