@@ -229,7 +229,7 @@ export default function ClassQuizGameSetupModal({
           start_immediately: startImmediately,
           control_mode: controlMode,
           shuffle_questions: controlMode === "teacher" ? false : shuffleQuestions,
-          show_answers: showAnswers,
+          show_answers: controlMode === "teacher" ? false : showAnswers,
           freeze_last_n: freezeLastN,
           selected_parts: selectedParts,
           assets,
@@ -684,6 +684,7 @@ export default function ClassQuizGameSetupModal({
                   onClick={() => {
                     setControlMode("teacher");
                     setShuffleQuestions(false);
+                    setShowAnswers(false);
                   }}
                   className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                     controlMode === "teacher"
@@ -693,7 +694,7 @@ export default function ClassQuizGameSetupModal({
                 >
                   <div className="text-xs font-bold">Giáo viên chuyển câu</div>
                   <div className="text-[11px] opacity-80 mt-0.5">
-                    Cả lớp làm cùng 1 câu (tự động tắt trộn câu)
+                    Cả lớp làm cùng 1 câu (tự động tắt trộn câu &amp; hiện đáp án)
                   </div>
                 </button>
               </div>
@@ -769,16 +770,23 @@ export default function ClassQuizGameSetupModal({
                 </div>
               </label>
 
-              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-indigo-300 transition cursor-pointer select-none">
+              <label
+                className={`flex items-start gap-2.5 p-3 rounded-xl border transition select-none ${
+                  controlMode === "teacher"
+                    ? "border-slate-200 bg-slate-100/80 opacity-60 cursor-not-allowed"
+                    : "border-slate-200 bg-slate-50/70 hover:border-indigo-300 cursor-pointer"
+                }`}
+              >
                 <input
                   type="checkbox"
-                  checked={showAnswers}
+                  disabled={controlMode === "teacher"}
+                  checked={controlMode === "teacher" ? false : showAnswers}
                   onChange={(e) => setShowAnswers(e.target.checked)}
-                  className="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer"
+                  className="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer disabled:cursor-not-allowed"
                 />
                 <div>
                   <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    {showAnswers ? (
+                    {controlMode !== "teacher" && showAnswers ? (
                       <Eye className="w-3.5 h-3.5 text-emerald-600" />
                     ) : (
                       <EyeOff className="w-3.5 h-3.5 text-slate-500" />
@@ -786,9 +794,11 @@ export default function ClassQuizGameSetupModal({
                     <span>Hiện đáp án sau mỗi câu</span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    {showAnswers
-                      ? "Học sinh thấy ngay đúng/sai & đáp án đúng"
-                      : "Ẩn đáp án để tránh lộ đáp án (Mặc định: Ẩn)"}
+                    {controlMode === "teacher"
+                      ? "Tự động tắt khi GV chuyển câu (GV công bố đáp án trên màn chiếu)"
+                      : showAnswers
+                        ? "Học sinh thấy ngay đúng/sai & đáp án đúng"
+                        : "Ẩn đáp án để tránh lộ đáp án (Mặc định: Ẩn)"}
                   </div>
                 </div>
               </label>

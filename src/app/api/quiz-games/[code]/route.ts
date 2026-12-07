@@ -362,7 +362,7 @@ export async function GET(
       is_published: game.is_published === undefined ? true : Boolean(game.is_published),
       duration_minutes: game.duration_minutes,
       shuffle_questions: controlMode !== "teacher" && Boolean(game.shuffle_questions),
-      show_answers: Boolean(game.show_answers),
+      show_answers: controlMode !== "teacher" && Boolean(game.show_answers),
       control_mode: controlMode,
       current_question_index: currentQuestionIndex,
       current_question_answered_count: currentQuestionAnsweredCount,

@@ -262,7 +262,7 @@ export async function POST(
     participant.id
   );
 
-  const showAnswers = Boolean(game.show_answers);
+  const showAnswers = game.control_mode !== "teacher" && Boolean(game.show_answers);
 
   // Compute student's live rank (respecting freeze setting)
   const allParticipants = await db.all<RawParticipantRow>(

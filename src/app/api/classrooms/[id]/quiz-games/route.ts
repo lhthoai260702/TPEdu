@@ -166,7 +166,8 @@ export async function POST(
           : body.shuffle_questions
             ? 1
             : 0;
-    const showAnswers = body.show_answers ? 1 : 0;
+    // When teacher controls question transitions, per-question student answer reveal is also disabled
+    const showAnswers = controlMode === "teacher" ? 0 : body.show_answers ? 1 : 0;
     const startImmediately =
       body.start_immediately === undefined ? true : Boolean(body.start_immediately);
     // Always start in 'waiting' (Lobby) so students can join first before teacher clicks Start.
