@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useEffect, useRef, useState } from "react";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import {
   BarChart3,
@@ -111,6 +112,11 @@ interface TeacherArenaFullscreenStageProps {
   onUnfreezeAndReplay: () => void;
   onReplayAgain: () => void;
   onStopReplay: () => void;
+  ceremonyTrigger: number;
+  onTriggerCeremony: () => void;
+  onPlayDrumroll: () => void;
+  onPlayPodiumRank: (rank: 2 | 3) => void;
+  onPlayVictoryCeremony: () => void;
 }
 
 function getInitials(name: string): string {
@@ -169,6 +175,11 @@ export default function TeacherArenaFullscreenStage({
   onUnfreezeAndReplay,
   onReplayAgain,
   onStopReplay,
+  ceremonyTrigger,
+  onTriggerCeremony,
+  onPlayDrumroll,
+  onPlayPodiumRank,
+  onPlayVictoryCeremony,
 }: TeacherArenaFullscreenStageProps) {
   const totalAnswered = stageStats?.answered_count ?? 0;
   const totalCorrect = stageStats?.correct_count ?? 0;
@@ -183,8 +194,203 @@ export default function TeacherArenaFullscreenStage({
   const runnersUp = displayedLeaderboard.slice(3, 9);
   const remainingCount = Math.max(0, displayedLeaderboard.length - 9);
 
+  // Top 3 Victory Ceremony state ("idle" | "drumroll" | "rank3" | "rank2" | "rank1" | "done")
+  const [ceremonyStage, setCeremonyStage] = useState<
+    "idle" | "drumroll" | "rank3" | "rank2" | "rank1" | "done"
+  >("idle");
+  const ceremonyTimersRef = useRef<number[]>([]);
+  const confettiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const confettiRafRef = useRef<number | null>(null);
+
+  const clearCeremonyTimers = useCallback(() => {
+    for (const id of ceremonyTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    ceremonyTimersRef.current = [];
+  }, []);
+
+  const stopConfetti = useCallback(() => {
+    if (confettiRafRef.current !== null) {
+      window.cancelAnimationFrame(confettiRafRef.current);
+      confettiRafRef.current = null;
+    }
+    const canvas = confettiCanvasRef.current;
+    if (canvas) {
+      const ctx = canvas.getContext("2d");
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }, []);
+
+  const launchConfetti = useCallback(() => {
+    const canvas = confettiCanvasRef.current;
+    if (!canvas) return;
+    stopConfetti();
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const colors = ["#fbbf24", "#f59e0b", "#34d399", "#60a5fa", "#a78bfa", "#fb7185", "#ffffff"];
+    const particles: Array<{
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      w: number;
+      h: number;
+      color: string;
+      rot: number;
+      vRot: number;
+      life: number;
+    }> = [];
+
+    // Two celebratory cannons from bottom-left and bottom-right + top shower
+    for (let i = 0; i < 150; i++) {
+      const side = i % 3;
+      const x =
+        side === 0
+          ? canvas.width * 0.08
+          : side === 1
+            ? canvas.width * 0.92
+            : Math.random() * canvas.width;
+      const y = side === 2 ? -20 - Math.random() * 140 : canvas.height * 0.82;
+      const vx =
+        side === 0
+          ? 4 + Math.random() * 9
+          : side === 1
+            ? -(4 + Math.random() * 9)
+            : (Math.random() - 0.5) * 4;
+      const vy = side === 2 ? 2 + Math.random() * 4 : -(10 + Math.random() * 11);
+      particles.push({
+        x,
+        y,
+        vx,
+        vy,
+        w: 6 + Math.random() * 7,
+        h: 4 + Math.random() * 5,
+        color: colors[i % colors.length],
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 0.25,
+        life: 1,
+      });
+    }
+
+    const tick = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      let alive = false;
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.22; // gravity
+        p.vx *= 0.992;
+        p.rot += p.vRot;
+        p.life -= 0.0055;
+        if (p.life > 0 && p.y < canvas.height + 40) {
+          alive = true;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx.restore();
+        }
+      }
+      if (alive) {
+        confettiRafRef.current = window.requestAnimationFrame(tick);
+      } else {
+        confettiRafRef.current = null;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    };
+    confettiRafRef.current = window.requestAnimationFrame(tick);
+  }, [stopConfetti]);
+
+  const skipCeremony = useCallback(() => {
+    clearCeremonyTimers();
+    setCeremonyStage("done");
+  }, [clearCeremonyTimers]);
+
+  // Run Top 3 Ceremony sequence whenever ceremonyTrigger increments
+  useEffect(() => {
+    if (ceremonyTrigger <= 0 || stageView !== "leaderboard" || displayedLeaderboard.length === 0) {
+      return;
+    }
+    clearCeremonyTimers();
+    setCeremonyStage("drumroll");
+    onPlayDrumroll();
+
+    let t = 1400;
+    if (displayedLeaderboard.length >= 3) {
+      ceremonyTimersRef.current.push(
+        window.setTimeout(() => {
+          setCeremonyStage("rank3");
+          onPlayPodiumRank(3);
+        }, t)
+      );
+      t += 1400;
+    }
+    if (displayedLeaderboard.length >= 2) {
+      ceremonyTimersRef.current.push(
+        window.setTimeout(() => {
+          setCeremonyStage("rank2");
+          onPlayPodiumRank(2);
+        }, t)
+      );
+      t += 1500;
+    }
+    ceremonyTimersRef.current.push(
+      window.setTimeout(() => {
+        setCeremonyStage("rank1");
+        onPlayVictoryCeremony();
+        launchConfetti();
+      }, t)
+    );
+    ceremonyTimersRef.current.push(
+      window.setTimeout(() => {
+        setCeremonyStage("done");
+      }, t + 2600)
+    );
+
+    return () => {
+      clearCeremonyTimers();
+    };
+  }, [ceremonyTrigger]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    return () => {
+      clearCeremonyTimers();
+      stopConfetti();
+    };
+  }, [clearCeremonyTimers, stopConfetti]);
+
+  const isCeremonyActive =
+    ceremonyStage === "drumroll" ||
+    ceremonyStage === "rank3" ||
+    ceremonyStage === "rank2" ||
+    ceremonyStage === "rank1";
+  const showRank3 =
+    ceremonyStage === "idle" ||
+    ceremonyStage === "done" ||
+    ceremonyStage === "rank3" ||
+    ceremonyStage === "rank2" ||
+    ceremonyStage === "rank1";
+  const showRank2 =
+    ceremonyStage === "idle" ||
+    ceremonyStage === "done" ||
+    ceremonyStage === "rank2" ||
+    ceremonyStage === "rank1";
+  const showRank1 =
+    ceremonyStage === "idle" || ceremonyStage === "done" || ceremonyStage === "rank1";
+  const showRunnersUp = ceremonyStage === "idle" || ceremonyStage === "done";
+
   return (
     <div className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-white flex flex-col select-none">
+      {/* Confetti overlay canvas */}
+      <canvas
+        ref={confettiCanvasRef}
+        className="pointer-events-none fixed inset-0 z-20"
+      />
       {/* Compact Top Bar (fits in 56px, zero scroll) */}
       <header className="h-14 shrink-0 px-4 sm:px-6 bg-slate-950/80 border-b border-white/10 backdrop-blur flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -667,12 +873,47 @@ export default function TeacherArenaFullscreenStage({
             </div>
           ) : (
             <>
-              {/* Top 3 Elevated Podium (Compact, fits 1 screen) */}
+              {/* Ceremony Banner */}
+              {isCeremonyActive && (
+                <div className="shrink-0 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 text-slate-950 px-5 py-2.5 flex items-center justify-between gap-3 shadow-[0_0_30px_rgba(251,191,36,0.45)]">
+                  <div className="flex items-center gap-2 font-black text-sm sm:text-base tracking-wide">
+                    <Sparkles className="w-5 h-5 animate-spin" />
+                    <span>
+                      {ceremonyStage === "drumroll"
+                        ? "🥁 CÔNG BỐ BẢNG VÀNG TOP 3 XUẤT SẮC NHẤT..."
+                        : ceremonyStage === "rank3"
+                          ? "🥉 VINH DANH HẠNG 3!"
+                          : ceremonyStage === "rank2"
+                            ? "🥈 VINH DANH HẠNG 2!"
+                            : "👑 CHÚC MỪNG QUÁN QUÂN VÒNG ĐẤU!"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={skipCeremony}
+                    className="text-xs font-bold px-3 py-1 rounded-lg bg-slate-950 text-white hover:bg-slate-800 cursor-pointer shrink-0"
+                  >
+                    Bỏ qua
+                  </button>
+                </div>
+              )}
+
+              {/* Top 3 Elevated Podium (Compact, fits 1 screen, animated during ceremony) */}
               <div className="grid grid-cols-3 gap-3 sm:gap-5 items-end shrink-0">
                 {/* #2 Silver */}
-                <div>
+                <div
+                  className={`transition-all duration-700 ${
+                    showRank2
+                      ? "opacity-100 translate-y-0 scale-100"
+                      : "opacity-0 translate-y-10 scale-90 pointer-events-none"
+                  }`}
+                >
                   {top2 ? (
-                    <div className="rounded-2xl bg-gradient-to-b from-slate-700/70 to-slate-800/90 border border-slate-400/40 p-4 sm:p-5 text-center space-y-1.5 shadow-xl">
+                    <div
+                      className={`rounded-2xl bg-gradient-to-b from-slate-700/70 to-slate-800/90 border border-slate-400/40 p-4 sm:p-5 text-center space-y-1.5 shadow-xl ${
+                        ceremonyStage === "rank2" ? "ring-4 ring-slate-300/70" : ""
+                      }`}
+                    >
                       <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-slate-200 to-slate-400 text-slate-900 font-black text-sm flex items-center justify-center mx-auto">
                         {getInitials(top2.student_name)}
                       </div>
@@ -697,9 +938,21 @@ export default function TeacherArenaFullscreenStage({
                 </div>
 
                 {/* #1 Gold */}
-                <div>
+                <div
+                  className={`transition-all duration-700 ${
+                    showRank1
+                      ? "opacity-100 translate-y-0 scale-100"
+                      : "opacity-0 translate-y-12 scale-75 pointer-events-none"
+                  }`}
+                >
                   {top1 && (
-                    <div className="rounded-3xl bg-gradient-to-b from-amber-400/30 via-amber-500/15 to-slate-900/90 border-2 border-amber-400 p-5 sm:p-6 text-center space-y-2 shadow-[0_0_40px_rgba(251,191,36,0.35)]">
+                    <div
+                      className={`rounded-3xl bg-gradient-to-b from-amber-400/30 via-amber-500/15 to-slate-900/90 border-2 border-amber-400 p-5 sm:p-6 text-center space-y-2 shadow-[0_0_40px_rgba(251,191,36,0.35)] ${
+                        ceremonyStage === "rank1"
+                          ? "ring-4 ring-amber-300 shadow-[0_0_65px_rgba(251,191,36,0.65)] scale-[1.03]"
+                          : ""
+                      }`}
+                    >
                       <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-300 via-yellow-400 to-orange-500 text-slate-950 font-black text-lg flex items-center justify-center mx-auto shadow-lg">
                         {getInitials(top1.student_name)}
                       </div>
@@ -727,9 +980,19 @@ export default function TeacherArenaFullscreenStage({
                 </div>
 
                 {/* #3 Bronze */}
-                <div>
+                <div
+                  className={`transition-all duration-700 ${
+                    showRank3
+                      ? "opacity-100 translate-y-0 scale-100"
+                      : "opacity-0 translate-y-10 scale-90 pointer-events-none"
+                  }`}
+                >
                   {top3 ? (
-                    <div className="rounded-2xl bg-gradient-to-b from-orange-900/50 to-slate-800/90 border border-orange-400/40 p-4 sm:p-5 text-center space-y-1.5 shadow-xl">
+                    <div
+                      className={`rounded-2xl bg-gradient-to-b from-orange-900/50 to-slate-800/90 border border-orange-400/40 p-4 sm:p-5 text-center space-y-1.5 shadow-xl ${
+                        ceremonyStage === "rank3" ? "ring-4 ring-orange-300/70" : ""
+                      }`}
+                    >
                       <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-300 to-amber-600 text-slate-950 font-black text-sm flex items-center justify-center mx-auto">
                         {getInitials(top3.student_name)}
                       </div>
@@ -755,7 +1018,7 @@ export default function TeacherArenaFullscreenStage({
               </div>
 
               {/* Ranks 4..9 Compact 2-Column Grid */}
-              {runnersUp.length > 0 && (
+              {runnersUp.length > 0 && showRunnersUp && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
                   {runnersUp.map((p) => {
                     const prevRank = prevRankByStudentId.get(p.student_user_id);
@@ -807,7 +1070,7 @@ export default function TeacherArenaFullscreenStage({
                 </div>
               )}
 
-              {remainingCount > 0 && (
+              {remainingCount > 0 && showRunnersUp && (
                 <div className="text-center text-xs text-indigo-200/70 shrink-0">
                   Và {remainingCount} học sinh khác đang tham gia thi đấu...
                 </div>
@@ -938,6 +1201,16 @@ export default function TeacherArenaFullscreenStage({
                     <BookOpenCheck className="w-4 h-4" />
                     <span>Sửa bài từng câu</span>
                   </button>
+                  {displayedLeaderboard.length > 0 && !isFrozen && !isReplaying && (
+                    <button
+                      type="button"
+                      onClick={onTriggerCeremony}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400/25 to-orange-400/25 hover:from-amber-400/35 hover:to-orange-400/35 border border-amber-400/45 text-amber-200 text-xs font-bold transition cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Vinh danh Top 3</span>
+                    </button>
+                  )}
                   {!isReplaying && hasReplayFrames && (
                     <button
                       type="button"

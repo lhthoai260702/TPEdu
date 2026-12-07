@@ -7,6 +7,9 @@ export interface QuizGameSoundEngine {
   revealCorrect: () => void;
   replayTick: (stepIndex?: number) => void;
   podiumFanfare: () => void;
+  drumroll: (durationSec?: number) => void;
+  podiumRankReveal: (rank: 2 | 3) => void;
+  victoryCeremony: () => void;
   studentCorrect: (streak?: number) => void;
   studentWrong: () => void;
   close: () => void;
@@ -112,6 +115,109 @@ export function createQuizGameSoundEngine(): QuizGameSoundEngine {
       const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
       notes.forEach((freq, i) => {
         playTone(c, freq, i * 0.085, i === notes.length - 1 ? 0.65 : 0.28, "triangle", 0.15);
+      });
+    },
+
+    // Suspenseful snare drumroll crescendo before revealing Top 3
+    drumroll(durationSec = 1.35) {
+      const c = getCtx();
+      if (!c) return;
+      const sampleRate = c.sampleRate;
+      const hitLen = Math.floor(sampleRate * 0.045);
+      const buffer = c.createBuffer(1, hitLen, sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < hitLen; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (hitLen * 0.35));
+      }
+
+      const hits = Math.max(10, Math.floor(durationSec * 16));
+      for (let i = 0; i < hits; i++) {
+        const progress = i / Math.max(1, hits - 1);
+        const start = c.currentTime + progress * durationSec;
+        const src = c.createBufferSource();
+        src.buffer = buffer;
+
+        const filter = c.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(900 + progress * 550, start);
+        filter.Q.setValueAtTime(1.4, start);
+
+        const gain = c.createGain();
+        const vol = 0.04 + progress * 0.14;
+        gain.gain.setValueAtTime(vol, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.045);
+
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(c.destination);
+        src.start(start);
+        src.stop(start + 0.05);
+      }
+    },
+
+    // Bright reveal chord for Rank 3 (Bronze) and Rank 2 (Silver)
+    podiumRankReveal(rank: 2 | 3) {
+      const c = getCtx();
+      if (!c) return;
+      // Rank 3: G major (G4-B4-D5-G5), Rank 2: A major (A4-C#5-E5-A5)
+      const chord =
+        rank === 3
+          ? [392.0, 493.88, 587.33, 783.99]
+          : [440.0, 554.37, 659.25, 880.0];
+      chord.forEach((freq, i) => {
+        playTone(c, freq, i * 0.06, 0.55, "triangle", 0.15);
+      });
+    },
+
+    // Full ~5.2s celebratory Victory Ceremony music (2-voice brass fanfare + bass + sparkle chord)
+    victoryCeremony() {
+      const c = getCtx();
+      if (!c) return;
+      // Melody (Heroic Victory Fanfare in C Major): [freq, startSec, durSec]
+      const melody: Array<[number, number, number]> = [
+        [523.25, 0.0, 0.14], // C5
+        [523.25, 0.15, 0.14], // C5
+        [523.25, 0.3, 0.14], // C5
+        [659.25, 0.45, 0.38], // E5
+        [587.33, 0.85, 0.22], // D5
+        [659.25, 1.1, 0.22], // E5
+        [783.99, 1.35, 0.52], // G5
+        // Phrase 2 (ascending climax)
+        [659.25, 1.95, 0.18], // E5
+        [783.99, 2.15, 0.18], // G5
+        [880.0, 2.35, 0.34], // A5
+        [783.99, 2.72, 0.22], // G5
+        [880.0, 2.97, 0.22], // A5
+        [987.77, 3.22, 0.26], // B5
+        [1046.5, 3.52, 1.35], // C6 triumphant hold!
+      ];
+
+      // Warm bass harmony
+      const bass: Array<[number, number, number]> = [
+        [261.63, 0.0, 0.8], // C4
+        [196.0, 0.85, 0.48], // G3
+        [261.63, 1.35, 0.55], // C4
+        [220.0, 1.95, 0.72], // A3
+        [246.94, 2.72, 0.72], // B3
+        [261.63, 3.52, 1.4], // C4
+        [329.63, 3.52, 1.4], // E4
+        [392.0, 3.52, 1.4], // G4
+      ];
+
+      for (const [freq, start, dur] of melody) {
+        playTone(c, freq, start, dur, "triangle", 0.17);
+        // Subtle bright harmonic layer
+        playTone(c, freq * 2, start, dur * 0.7, "sine", 0.045);
+      }
+
+      for (const [freq, start, dur] of bass) {
+        playTone(c, freq, start, dur, "sine", 0.11);
+      }
+
+      // Final celebratory sparkle arpeggio on the C6 climax
+      const sparkle = [1046.5, 1318.51, 1567.98, 2093.0];
+      sparkle.forEach((freq, i) => {
+        playTone(c, freq, 3.6 + i * 0.09, 0.75, "sine", 0.07);
       });
     },
 

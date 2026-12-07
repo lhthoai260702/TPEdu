@@ -150,6 +150,7 @@ export default function TeacherQuizGameArenaPage() {
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState<boolean>(false);
   const [reviewOpen, setReviewOpen] = useState<boolean>(false);
   const [reviewIdx, setReviewIdx] = useState<number>(0);
+  const [ceremonyTrigger, setCeremonyTrigger] = useState<number>(0);
 
   const soundRef = useRef<QuizGameSoundEngine | null>(null);
   const soundOnRef = useRef<boolean>(true);
@@ -305,7 +306,7 @@ export default function TeacherQuizGameArenaPage() {
           }
           setIsReplaying(false);
           setReplayIdx(frames.length - 1);
-          getSound()?.podiumFanfare();
+          setCeremonyTrigger((c) => c + 1);
           return;
         }
         setReplayIdx(idx);
@@ -437,7 +438,7 @@ export default function TeacherQuizGameArenaPage() {
         getSound()?.questionOpen();
       } else if (action === "finish") {
         setStageView("leaderboard");
-        getSound()?.podiumFanfare();
+        setPresentationMode(true);
       }
       await fetch(`/api/quiz-games/${code}`, {
         method: "PATCH",
@@ -467,7 +468,12 @@ export default function TeacherQuizGameArenaPage() {
       variant: "danger",
     });
     if (!ok) return;
-    await sendAction({ action: "finish" });
+    const fresh = await sendAction({ action: "finish" });
+    if (fresh && !fresh.game?.is_frozen && (fresh.leaderboard?.length || 0) > 0) {
+      setCeremonyTrigger((c) => c + 1);
+    } else {
+      getSound()?.podiumFanfare();
+    }
   }
 
   async function handleDeleteGame() {
@@ -647,6 +653,20 @@ export default function TeacherQuizGameArenaPage() {
               {soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
               <span>{soundOn ? "Âm thanh" : "Đã tắt tiếng"}</span>
             </button>
+
+            {game?.status === "finished" && leaderboard.length > 0 && !game.is_frozen && (
+              <button
+                type="button"
+                onClick={() => {
+                  enterPresentationMode("leaderboard", true);
+                  setCeremonyTrigger((c) => c + 1);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 text-xs font-black shadow-sm transition cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Vinh danh Top 3</span>
+              </button>
+            )}
 
             {game?.status === "finished" && questions.length > 0 && (
               <button
@@ -1053,6 +1073,11 @@ export default function TeacherQuizGameArenaPage() {
                 onUnfreezeAndReplay={handleUnfreezeAndReplay}
                 onReplayAgain={() => startReplaySequence(replayFrames)}
                 onStopReplay={stopReplay}
+                ceremonyTrigger={ceremonyTrigger}
+                onTriggerCeremony={() => setCeremonyTrigger((c) => c + 1)}
+                onPlayDrumroll={() => getSound()?.drumroll(1.35)}
+                onPlayPodiumRank={(rank) => getSound()?.podiumRankReveal(rank)}
+                onPlayVictoryCeremony={() => getSound()?.victoryCeremony()}
               />
             )}
 
