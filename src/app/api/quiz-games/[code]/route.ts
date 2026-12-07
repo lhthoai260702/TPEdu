@@ -181,8 +181,112 @@ export async function GET(
   });
 
   // Count how many students answered the currently active question (for teacher-paced mode)
+  // and build per-question answer distribution stats for the teacher screen
   let currentQuestionAnsweredCount = 0;
-  if (controlMode === "teacher" && rawQuestions[currentQuestionIndex]) {
+  const questionStats: Record<
+    string,
+    {
+      answered_count: number;
+      correct_count: number;
+      option_counts: Record<string, number>;
+      tf_item_correct?: number[];
+      top_short_answers?: Array<{ answer: string; count: number; is_correct: boolean }>;
+    }
+  > = {};
+
+  if (isTeacherOwner) {
+    const qById = new Map(rawQuestions.map((q) => [String(q.id), q]));
+    const shortMaps = new Map<
+      string,
+      Map<string, { display: string; count: number; is_correct: boolean }>
+    >();
+
+    for (const q of rawQuestions) {
+      const qKey = String(q.id);
+      questionStats[qKey] = {
+        answered_count: 0,
+        correct_count: 0,
+        option_counts:
+          q.question_type === "multiple_choice" ? { A: 0, B: 0, C: 0, D: 0 } : {},
+        ...(q.question_type === "true_false" ? { tf_item_correct: [0, 0, 0, 0] } : {}),
+      };
+    }
+
+    for (const p of participants) {
+      let parsed: Record<
+        string,
+        { answer?: string; is_correct?: boolean; accuracy_ratio?: number }
+      > = {};
+      try {
+        parsed = JSON.parse(p.answers_json || "{}");
+      } catch {
+        parsed = {};
+      }
+      if (!parsed || typeof parsed !== "object") continue;
+
+      for (const [qKey, rec] of Object.entries(parsed)) {
+        const q = qById.get(qKey);
+        const st = questionStats[qKey];
+        if (!q || !st || !rec) continue;
+
+        st.answered_count += 1;
+        if (rec.is_correct) st.correct_count += 1;
+
+        const ansStr = String(rec.answer || "").trim();
+        if (q.question_type === "multiple_choice") {
+          const letter = ansStr.toUpperCase();
+          if (letter === "A" || letter === "B" || letter === "C" || letter === "D") {
+            st.option_counts[letter] = (st.option_counts[letter] || 0) + 1;
+          }
+        } else if (q.question_type === "true_false" && st.tf_item_correct) {
+          const expected = String(q.correct_option || "")
+            .split(",")
+            .map((s) => s.trim().toUpperCase());
+          const given = ansStr.split(",").map((s) => s.trim().toUpperCase());
+          for (let i = 0; i < 4; i++) {
+            if (given[i] && expected[i] && given[i] === expected[i]) {
+              st.tf_item_correct[i] += 1;
+            }
+          }
+        } else if (q.question_type === "short_answer" && ansStr) {
+          let m = shortMaps.get(qKey);
+          if (!m) {
+            m = new Map();
+            shortMaps.set(qKey, m);
+          }
+          const normKey = ansStr.toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
+          const prev = m.get(normKey);
+          if (prev) {
+            prev.count += 1;
+          } else {
+            m.set(normKey, {
+              display: ansStr,
+              count: 1,
+              is_correct: Boolean(rec.is_correct),
+            });
+          }
+        }
+      }
+    }
+
+    for (const [qKey, m] of shortMaps.entries()) {
+      const st = questionStats[qKey];
+      if (!st) continue;
+      st.top_short_answers = Array.from(m.values())
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 6)
+        .map((item) => ({
+          answer: item.display,
+          count: item.count,
+          is_correct: item.is_correct,
+        }));
+    }
+
+    if (controlMode === "teacher" && rawQuestions[currentQuestionIndex]) {
+      const activeQId = String(rawQuestions[currentQuestionIndex].id);
+      currentQuestionAnsweredCount = questionStats[activeQId]?.answered_count ?? 0;
+    }
+  } else if (controlMode === "teacher" && rawQuestions[currentQuestionIndex]) {
     const activeQId = String(rawQuestions[currentQuestionIndex].id);
     for (const p of participants) {
       try {
@@ -279,6 +383,7 @@ export async function GET(
     questions: !isTeacherOwner && game.status === "waiting" ? [] : questions,
     leaderboard: lbState.leaderboard,
     replay_frames: lbState.replay_frames,
+    question_stats: isTeacherOwner ? questionStats : undefined,
     myProgress,
     isTeacher: isTeacherOwner,
   });

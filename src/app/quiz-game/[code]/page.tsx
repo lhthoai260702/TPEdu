@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
+import { createQuizGameSoundEngine, type QuizGameSoundEngine } from "@/lib/quiz-game-sound";
 import {
   Trophy,
   Clock,
@@ -18,6 +19,8 @@ import {
   Medal,
   Snowflake,
   Users,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 
 interface QuizQuestion {
@@ -109,6 +112,54 @@ export default function StudentQuizGamePage() {
   const questionStartRef = useRef<number>(Date.now());
   const advanceTimerRef = useRef<number | null>(null);
 
+  const [soundOn, setSoundOn] = useState<boolean>(true);
+  const soundRef = useRef<QuizGameSoundEngine | null>(null);
+  const soundOnRef = useRef<boolean>(true);
+  const finishFanfarePlayedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("quiz_arena_student_sound");
+      if (saved === "0") {
+        setSoundOn(false);
+        soundOnRef.current = false;
+      }
+    } catch {
+      // ignore
+    }
+    return () => {
+      soundRef.current?.close();
+      soundRef.current = null;
+    };
+  }, []);
+
+  const getSound = useCallback((): QuizGameSoundEngine | null => {
+    if (!soundOnRef.current) return null;
+    if (!soundRef.current) {
+      soundRef.current = createQuizGameSoundEngine();
+    }
+    return soundRef.current;
+  }, []);
+
+  function toggleSound() {
+    setSoundOn((prev) => {
+      const next = !prev;
+      soundOnRef.current = next;
+      try {
+        window.localStorage.setItem("quiz_arena_student_sound", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      if (next) {
+        if (!soundRef.current) {
+          soundRef.current = createQuizGameSoundEngine();
+        }
+        soundRef.current.studentJoin();
+      }
+      return next;
+    });
+  }
+
   const loadGame = useCallback(
     async (isInitial = false) => {
       const res = await fetch(`/api/quiz-games/${code}`);
@@ -144,6 +195,10 @@ export default function StudentQuizGamePage() {
 
         if (allDone || data.game.status === "finished") {
           setFinished(true);
+          if (!isInitial && !finishFanfarePlayedRef.current) {
+            finishFanfarePlayedRef.current = true;
+            getSound()?.podiumFanfare();
+          }
         } else if (isTeacherPaced) {
           const teacherIdx = Number(data.game?.current_question_index || 0);
           setCurrentIdx((prev) => {
@@ -152,6 +207,9 @@ export default function StudentQuizGamePage() {
               setTfSelection(["", "", "", ""]);
               setShortInput("");
               questionStartRef.current = Date.now();
+              if (!isInitial) {
+                getSound()?.questionOpen();
+              }
             }
             return teacherIdx;
           });
@@ -179,7 +237,7 @@ export default function StudentQuizGamePage() {
 
       setLoading(false);
     },
-    [code]
+    [code, getSound]
   );
 
   useEffect(() => {
@@ -288,9 +346,19 @@ export default function StudentQuizGamePage() {
 
       const revealAnswer = Boolean(data.show_answers);
       const isFrozenNow = Boolean(data.totals?.is_frozen ?? game.is_frozen);
+      const isCorrectNow = Boolean(data.result?.is_correct);
+      if (revealAnswer) {
+        if (isCorrectNow) {
+          getSound()?.studentCorrect(data.totals?.streak ?? 1);
+        } else {
+          getSound()?.studentWrong();
+        }
+      } else {
+        getSound()?.studentJoin();
+      }
       setFeedback({
         show_answers: revealAnswer,
-        is_correct: Boolean(data.result?.is_correct),
+        is_correct: isCorrectNow,
         accuracy_ratio: Number(data.result?.accuracy_ratio ?? 0),
         speed_points: Number(data.result?.speed_points ?? 0),
         correct_option: String(data.result?.correct_option || ""),
@@ -304,6 +372,10 @@ export default function StudentQuizGamePage() {
           if (data.totals?.finished) {
             setFeedback(null);
             setFinished(true);
+            if (!finishFanfarePlayedRef.current) {
+              finishFanfarePlayedRef.current = true;
+              getSound()?.podiumFanfare();
+            }
             loadGame(false);
           } else {
             moveToNext(nextSet);
@@ -371,6 +443,19 @@ export default function StudentQuizGamePage() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={toggleSound}
+              className={`p-2 rounded-xl border transition cursor-pointer ${
+                soundOn
+                  ? "bg-white/10 border-white/20 text-indigo-200 hover:bg-white/20"
+                  : "bg-white/5 border-white/10 text-slate-500 hover:bg-white/10"
+              }`}
+              title={soundOn ? "Đang bật âm thanh (bấm để tắt)" : "Đang tắt tiếng (bấm để bật)"}
+            >
+              {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+
             {streak >= 2 && (
               <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-orange-500/20 border border-orange-400/40 text-orange-300 text-xs font-extrabold">
                 <Flame className="w-3.5 h-3.5" />

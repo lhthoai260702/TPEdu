@@ -6,6 +6,7 @@ import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import { useDialog } from "@/components/DialogProvider";
+import { createQuizGameSoundEngine, type QuizGameSoundEngine } from "@/lib/quiz-game-sound";
 import {
   ArrowLeft,
   Trophy,
@@ -29,6 +30,14 @@ import {
   ArrowDown,
   Power,
   Lock,
+  Volume2,
+  VolumeX,
+  Eye,
+  EyeOff,
+  Maximize2,
+  Minimize2,
+  BarChart3,
+  BookOpenCheck,
 } from "lucide-react";
 
 interface LeaderboardEntry {
@@ -66,6 +75,14 @@ interface QuizQuestionItem {
   option_d: string;
   correct_option?: string;
   points: number;
+}
+
+interface QuestionAnswerStats {
+  answered_count: number;
+  correct_count: number;
+  option_counts: Record<string, number>;
+  tf_item_correct?: number[];
+  top_short_answers?: Array<{ answer: string; count: number; is_correct: boolean }>;
 }
 
 interface GameDetail {
@@ -115,12 +132,91 @@ export default function TeacherQuizGameArenaPage() {
   const [game, setGame] = useState<GameDetail | null>(null);
   const [assets, setAssets] = useState<Record<string, AssetItem>>({});
   const [questions, setQuestions] = useState<QuizQuestionItem[]>([]);
+  const [questionStats, setQuestionStats] = useState<Record<string, QuestionAnswerStats>>({});
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [replayFrames, setReplayFrames] = useState<ReplayFrame[]>([]);
   const [remainingMs, setRemainingMs] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+
+  // Sound & Answer Reveal / Projector Focus / Post-Game Review states
+  const [soundOn, setSoundOn] = useState<boolean>(true);
+  const [answerRevealed, setAnswerRevealed] = useState<boolean>(false);
+  const [justRevealed, setJustRevealed] = useState<boolean>(false);
+  const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
+  const [reviewOpen, setReviewOpen] = useState<boolean>(false);
+  const [reviewIdx, setReviewIdx] = useState<number>(0);
+
+  const soundRef = useRef<QuizGameSoundEngine | null>(null);
+  const soundOnRef = useRef<boolean>(true);
+  const prevLobbyCountRef = useRef<number | null>(null);
+  const prevQuestionIdxRef = useRef<number | null>(null);
+  const allAnsweredChimedIdxRef = useRef<number | null>(null);
+  const revealPulseTimerRef = useRef<number | null>(null);
+
+  // Sync sound preference from localStorage
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("quiz_arena_sound");
+      if (saved === "0") {
+        setSoundOn(false);
+        soundOnRef.current = false;
+      }
+    } catch {
+      // ignore
+    }
+    return () => {
+      soundRef.current?.close();
+      soundRef.current = null;
+      if (revealPulseTimerRef.current) window.clearTimeout(revealPulseTimerRef.current);
+    };
+  }, []);
+
+  const getSound = useCallback((): QuizGameSoundEngine | null => {
+    if (!soundOnRef.current) return null;
+    if (!soundRef.current) {
+      soundRef.current = createQuizGameSoundEngine();
+    }
+    return soundRef.current;
+  }, []);
+
+  function toggleSound() {
+    setSoundOn((prev) => {
+      const next = !prev;
+      soundOnRef.current = next;
+      try {
+        window.localStorage.setItem("quiz_arena_sound", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      if (next) {
+        if (!soundRef.current) {
+          soundRef.current = createQuizGameSoundEngine();
+        }
+        soundRef.current.studentJoin();
+      }
+      return next;
+    });
+  }
+
+  const triggerRevealToggle = useCallback(
+    (forceState?: boolean) => {
+      setAnswerRevealed((prev) => {
+        const next = forceState !== undefined ? forceState : !prev;
+        if (next && !prev) {
+          getSound()?.revealCorrect();
+          setJustRevealed(true);
+          if (revealPulseTimerRef.current) window.clearTimeout(revealPulseTimerRef.current);
+          revealPulseTimerRef.current = window.setTimeout(() => setJustRevealed(false), 1200);
+        } else if (!next) {
+          setJustRevealed(false);
+        }
+        return next;
+      });
+    },
+    [getSound]
+  );
 
   // Unfreeze step-by-step replay animation state
   const [isReplaying, setIsReplaying] = useState(false);
@@ -147,6 +243,7 @@ export default function TeacherQuizGameArenaPage() {
       stopReplay();
       setIsReplaying(true);
       setReplayIdx(0);
+      getSound()?.replayTick(0);
       let idx = 0;
       replayTimerRef.current = window.setInterval(() => {
         idx += 1;
@@ -157,30 +254,73 @@ export default function TeacherQuizGameArenaPage() {
           }
           setIsReplaying(false);
           setReplayIdx(frames.length - 1);
+          getSound()?.podiumFanfare();
           return;
         }
         setReplayIdx(idx);
+        if (idx === frames.length - 1) {
+          getSound()?.podiumFanfare();
+        } else {
+          getSound()?.replayTick(idx);
+        }
       }, 1350);
     },
-    [stopReplay]
+    [stopReplay, getSound]
   );
 
   const loadState = useCallback(async () => {
     const res = await fetch(`/api/quiz-games/${code}`);
     if (res.ok) {
       const data = await res.json();
-      setGame(data.game);
+      const nextGame: GameDetail | null = data.game ?? null;
+      const nextLb: LeaderboardEntry[] = data.leaderboard || [];
+
+      // Sound: new student joined waiting lobby
+      if (nextGame?.status === "waiting" && nextGame.is_published !== false) {
+        if (prevLobbyCountRef.current !== null && nextLb.length > prevLobbyCountRef.current) {
+          getSound()?.studentJoin();
+        }
+        prevLobbyCountRef.current = nextLb.length;
+      } else {
+        prevLobbyCountRef.current = null;
+      }
+
+      // Auto-hide revealed answer if active question changed (teacher-paced mode)
+      if (nextGame?.control_mode === "teacher" && nextGame.status === "active") {
+        if (
+          prevQuestionIdxRef.current !== null &&
+          prevQuestionIdxRef.current !== nextGame.current_question_index
+        ) {
+          setAnswerRevealed(false);
+          setJustRevealed(false);
+          allAnsweredChimedIdxRef.current = null;
+        }
+        prevQuestionIdxRef.current = nextGame.current_question_index;
+
+        // Sound: 100% of students answered current question
+        if (
+          nextLb.length > 0 &&
+          nextGame.current_question_answered_count >= nextLb.length &&
+          allAnsweredChimedIdxRef.current !== nextGame.current_question_index
+        ) {
+          allAnsweredChimedIdxRef.current = nextGame.current_question_index;
+          getSound()?.allAnswered();
+        }
+      }
+
+      setGame(nextGame);
       setAssets(data.assets || {});
       setQuestions(data.questions || []);
-      setLeaderboard(data.leaderboard || []);
+      setQuestionStats(data.question_stats || {});
+      setLeaderboard(nextLb);
       setReplayFrames(data.replay_frames || []);
-      setRemainingMs(data.game?.remaining_ms ?? 0);
+      setRemainingMs(nextGame?.remaining_ms ?? 0);
       setLoading(false);
       return data;
     }
     setLoading(false);
     return null;
-  }, [code]);
+  }, [code, getSound]);
 
   useEffect(() => {
     loadState();
@@ -221,6 +361,20 @@ export default function TeacherQuizGameArenaPage() {
   async function sendAction(payload: Record<string, unknown>) {
     setActionBusy(true);
     try {
+      const action = String(payload.action || "");
+      if (action === "next_question" || action === "prev_question" || action === "set_question") {
+        setAnswerRevealed(false);
+        setJustRevealed(false);
+        allAnsweredChimedIdxRef.current = null;
+        getSound()?.questionOpen();
+      } else if (action === "start") {
+        setAnswerRevealed(false);
+        setJustRevealed(false);
+        allAnsweredChimedIdxRef.current = null;
+        getSound()?.questionOpen();
+      } else if (action === "finish") {
+        getSound()?.podiumFanfare();
+      }
       await fetch(`/api/quiz-games/${code}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -290,8 +444,58 @@ export default function TeacherQuizGameArenaPage() {
   const top2 = displayedLeaderboard[1] ?? null;
   const top3 = displayedLeaderboard[2] ?? null;
   const finishedStudents = leaderboard.filter((p) => p.finished_at !== null).length;
-  const activeQuestion =
-    game?.control_mode === "teacher" ? questions[game.current_question_index] ?? null : null;
+
+  const isLiveTeacherStage =
+    Boolean(game) && game?.control_mode === "teacher" && game?.status === "active";
+  const isPostGameReviewStage =
+    Boolean(game) && game?.status === "finished" && reviewOpen && questions.length > 0;
+  const showQuestionStage = isLiveTeacherStage || isPostGameReviewStage;
+  const stageIndex = isLiveTeacherStage
+    ? game?.current_question_index ?? 0
+    : Math.max(0, Math.min(reviewIdx, Math.max(0, questions.length - 1)));
+  const stageQuestion = showQuestionStage ? questions[stageIndex] ?? null : null;
+  const stageStats: QuestionAnswerStats | null = stageQuestion
+    ? questionStats[String(stageQuestion.id)] ?? null
+    : null;
+
+  // Keyboard shortcuts: Space to Reveal/Hide answer, Escape to exit Focus Mode
+  useEffect(() => {
+    if (!showQuestionStage || !stageQuestion) return;
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      if (e.code === "Escape" && isFocusMode) {
+        e.preventDefault();
+        setIsFocusMode(false);
+        return;
+      }
+      if (e.code === "Space" && tag !== "button" && tag !== "a") {
+        e.preventDefault();
+        triggerRevealToggle();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showQuestionStage, stageQuestion, isFocusMode, triggerRevealToggle]);
+
+  function openPostGameReview() {
+    setReviewIdx(0);
+    setAnswerRevealed(false);
+    setJustRevealed(false);
+    setReviewOpen(true);
+    getSound()?.questionOpen();
+  }
+
+  function stepReviewQuestion(nextIdx: number) {
+    const clamped = Math.max(0, Math.min(questions.length - 1, nextIdx));
+    setReviewIdx(clamped);
+    setAnswerRevealed(false);
+    setJustRevealed(false);
+    getSound()?.questionOpen();
+  }
 
   return (
     <AdminShell title={game ? `Đấu trường · ${game.classroom_name}` : "Đấu trường lấy điểm"}>
@@ -307,6 +511,35 @@ export default function TeacherQuizGameArenaPage() {
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleSound}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                soundOn
+                  ? "bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100"
+                  : "bg-slate-100 border-slate-200 text-slate-500 hover:bg-slate-200"
+              }`}
+              title={soundOn ? "Đang bật hiệu ứng âm thanh (bấm để tắt)" : "Đang tắt tiếng (bấm để bật)"}
+            >
+              {soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              <span>{soundOn ? "Âm thanh" : "Đã tắt tiếng"}</span>
+            </button>
+
+            {game?.status === "finished" && questions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => (reviewOpen ? setReviewOpen(false) : openPostGameReview())}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
+                  reviewOpen
+                    ? "bg-indigo-600 border-indigo-600 text-white shadow-sm"
+                    : "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100"
+                }`}
+              >
+                <BookOpenCheck className="w-3.5 h-3.5" />
+                <span>{reviewOpen ? "Đóng sửa bài" : "Sửa bài từng câu"}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={loadState}
@@ -637,87 +870,453 @@ export default function TeacherQuizGameArenaPage() {
               </div>
             )}
 
-            {/* Teacher Manual Question Controller (when control_mode === "teacher" && status === "active") */}
-            {game.control_mode === "teacher" && game.status === "active" && activeQuestion && (
-              <div className="rounded-3xl bg-white border-2 border-indigo-200 shadow-md overflow-hidden">
-                <div className="px-5 py-3.5 bg-gradient-to-r from-indigo-600 to-violet-600 text-white flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <span className="px-3 py-1 rounded-xl bg-white/20 text-xs font-black">
-                      ĐANG MỞ CÂU {game.current_question_index + 1} / {game.total_questions}
-                    </span>
-                    <span className="text-xs font-semibold text-indigo-100">
-                      Đã trả lời câu này:{" "}
-                      <strong className="text-amber-300">
-                        {game.current_question_answered_count} / {leaderboard.length}
-                      </strong>{" "}
-                      học sinh
-                    </span>
-                  </div>
+            {/* Teacher Question Stage: Live Teacher-Paced Controller OR Post-Game Review Mode */}
+            {showQuestionStage && stageQuestion && (() => {
+              const totalAnswered = stageStats?.answered_count ?? (isLiveTeacherStage ? game.current_question_answered_count : 0);
+              const totalCorrect = stageStats?.correct_count ?? 0;
+              const accuracyPct = totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
+              const allDoneNow = isLiveTeacherStage && leaderboard.length > 0 && totalAnswered >= leaderboard.length;
+              const normalizedCorrect = String(stageQuestion.correct_option || "").trim().toUpperCase();
+              const tfExpected = normalizedCorrect.split(",").map((s) => s.trim());
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={actionBusy || game.current_question_index <= 0}
-                      onClick={() => sendAction({ action: "prev_question" })}
-                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-40 text-xs font-bold transition cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                      <span>Câu trước</span>
-                    </button>
+              const cardContent = (
+                <div
+                  className={`rounded-3xl bg-white border-2 overflow-hidden transition-all duration-300 ${
+                    isFocusMode
+                      ? "w-full max-w-5xl shadow-2xl border-indigo-400"
+                      : answerRevealed
+                        ? "border-emerald-400 shadow-[0_0_32px_rgba(16,185,129,0.22)]"
+                        : "border-indigo-200 shadow-md"
+                  }`}
+                >
+                  {/* Stage Header */}
+                  <div
+                    className={`px-5 py-3.5 text-white flex flex-wrap items-center justify-between gap-3 transition-colors duration-300 ${
+                      answerRevealed
+                        ? "bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700"
+                        : isPostGameReviewStage
+                          ? "bg-gradient-to-r from-slate-800 via-indigo-900 to-violet-900"
+                          : "bg-gradient-to-r from-indigo-600 to-violet-600"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="px-3 py-1 rounded-xl bg-white/20 text-xs font-black tracking-wide">
+                        {isPostGameReviewStage ? "SỬA BÀI · " : "ĐANG MỞ "}
+                        CÂU {stageIndex + 1} / {game.total_questions}
+                      </span>
 
-                    {game.current_question_index < game.total_questions - 1 ? (
+                      <span
+                        className={`text-xs font-semibold px-2.5 py-1 rounded-xl ${
+                          allDoneNow
+                            ? "bg-emerald-400/25 text-emerald-100 border border-emerald-300/40"
+                            : "text-indigo-100"
+                        }`}
+                      >
+                        Đã trả lời:{" "}
+                        <strong className="text-amber-300">
+                          {totalAnswered} / {leaderboard.length}
+                        </strong>{" "}
+                        học sinh{allDoneNow ? " ✓" : ""}
+                      </span>
+
+                      {answerRevealed && totalAnswered > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/20 border border-white/30 text-xs font-extrabold text-white">
+                          <BarChart3 className="w-3.5 h-3.5 text-amber-300" />
+                          <span>
+                            Đúng: {totalCorrect}/{totalAnswered} ({accuracyPct}%)
+                          </span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Reveal / Hide Answer CTA */}
                       <button
                         type="button"
-                        disabled={actionBusy}
-                        onClick={() => sendAction({ action: "next_question" })}
-                        className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-black shadow transition cursor-pointer"
+                        onClick={() => triggerRevealToggle()}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black shadow transition cursor-pointer ${
+                          answerRevealed
+                            ? "bg-white text-emerald-700 hover:bg-emerald-50"
+                            : "bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-[0_0_18px_rgba(52,211,153,0.45)]"
+                        }`}
+                        title="Phím tắt: Space"
                       >
-                        <span>Chuyển câu tiếp theo</span>
-                        <ChevronRight className="w-4 h-4" />
+                        {answerRevealed ? (
+                          <>
+                            <EyeOff className="w-4 h-4" />
+                            <span>Ẩn đáp án</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-4 h-4" />
+                            <span>Hiện đáp án</span>
+                          </>
+                        )}
                       </button>
-                    ) : (
+
+                      {/* Focus / Projector Mode Toggle */}
                       <button
                         type="button"
-                        disabled={actionBusy}
-                        onClick={handleFinishEarly}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-xs font-black shadow transition cursor-pointer"
+                        onClick={() => setIsFocusMode((v) => !v)}
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold transition cursor-pointer"
+                        title={isFocusMode ? "Thu nhỏ (Esc)" : "Phóng to chiếu cho cả lớp"}
                       >
-                        <StopCircle className="w-4 h-4" />
-                        <span>Kết thúc vòng đấu</span>
+                        {isFocusMode ? (
+                          <>
+                            <Minimize2 className="w-4 h-4" />
+                            <span className="hidden sm:inline">Thu nhỏ</span>
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="w-4 h-4" />
+                            <span className="hidden sm:inline">Chiếu lớn</span>
+                          </>
+                        )}
                       </button>
-                    )}
-                  </div>
-                </div>
 
-                <div className="p-5 space-y-3">
-                  <div className="text-sm sm:text-base font-semibold text-slate-800 leading-relaxed">
-                    <AzotaRichText text={activeQuestion.content} assets={assets} />
+                      {/* Prev Question */}
+                      <button
+                        type="button"
+                        disabled={(isLiveTeacherStage && actionBusy) || stageIndex <= 0}
+                        onClick={() =>
+                          isLiveTeacherStage
+                            ? sendAction({ action: "prev_question" })
+                            : stepReviewQuestion(stageIndex - 1)
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-40 text-xs font-bold transition cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        <span>Câu trước</span>
+                      </button>
+
+                      {/* Next Question or Finish */}
+                      {stageIndex < game.total_questions - 1 ? (
+                        <button
+                          type="button"
+                          disabled={isLiveTeacherStage && actionBusy}
+                          onClick={() =>
+                            isLiveTeacherStage
+                              ? sendAction({ action: "next_question" })
+                              : stepReviewQuestion(stageIndex + 1)
+                          }
+                          className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-black shadow transition cursor-pointer"
+                        >
+                          <span>{isLiveTeacherStage ? "Chuyển câu tiếp" : "Câu tiếp theo"}</span>
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      ) : isLiveTeacherStage ? (
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={handleFinishEarly}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-xs font-black shadow transition cursor-pointer"
+                        >
+                          <StopCircle className="w-4 h-4" />
+                          <span>Kết thúc vòng đấu</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsFocusMode(false);
+                            setReviewOpen(false);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-black transition cursor-pointer"
+                        >
+                          <span>Xong sửa bài</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {activeQuestion.question_type === "multiple_choice" && (
-                    <div className="grid sm:grid-cols-2 gap-2">
-                      {(["A", "B", "C", "D"] as const).map((opt) => {
-                        const txt =
-                          activeQuestion[`option_${opt.toLowerCase()}` as keyof QuizQuestionItem];
-                        if (!txt || typeof txt !== "string") return null;
+
+                  {/* Quick Question Navigator in Post-Game Review Mode */}
+                  {isPostGameReviewStage && questions.length > 1 && (
+                    <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto">
+                      <span className="text-[11px] font-bold text-slate-500 uppercase mr-1 shrink-0">
+                        Chọn câu:
+                      </span>
+                      {questions.map((q, idx) => {
+                        const qSt = questionStats[String(q.id)];
+                        const qAcc =
+                          qSt && qSt.answered_count > 0
+                            ? Math.round((qSt.correct_count / qSt.answered_count) * 100)
+                            : null;
+                        const active = idx === stageIndex;
                         return (
-                          <div
-                            key={opt}
-                            className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 flex items-start gap-2"
+                          <button
+                            key={q.id}
+                            type="button"
+                            onClick={() => stepReviewQuestion(idx)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ${
+                              active
+                                ? "bg-indigo-600 text-white shadow-xs"
+                                : qAcc !== null && qAcc < 50
+                                  ? "bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100"
+                                  : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                            }`}
+                            title={qAcc !== null ? `Tỉ lệ đúng: ${qAcc}%` : undefined}
                           >
-                            <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
-                              {opt}
-                            </span>
-                            <span className="pt-0.5">
-                              <AzotaRichText text={txt} assets={assets} />
-                            </span>
-                          </div>
+                            {idx + 1}
+                          </button>
                         );
                       })}
                     </div>
                   )}
+
+                  {/* Question Body & Options */}
+                  <div className={isFocusMode ? "p-6 sm:p-8 space-y-5" : "p-5 space-y-4"}>
+                    {/* Reveal Attention Banner */}
+                    {answerRevealed && (
+                      <div
+                        className={`rounded-2xl px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white flex flex-wrap items-center justify-between gap-2 shadow-md transition-all duration-300 ${
+                          justRevealed ? "ring-4 ring-emerald-300/80 scale-[1.01]" : ""
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 font-black text-xs sm:text-sm tracking-wide">
+                          <Sparkles className={`w-4 h-4 text-amber-200 ${justRevealed ? "animate-spin" : ""}`} />
+                          <span>ĐÃ CÔNG BỐ ĐÁP ÁN ĐÚNG — CẢ LỚP CHÚ Ý SỬA BÀI!</span>
+                        </div>
+                        {totalAnswered > 0 && (
+                          <span className="text-xs font-extrabold bg-white/20 px-2.5 py-0.5 rounded-full">
+                            {accuracyPct}% học sinh trả lời đúng ({totalCorrect}/{totalAnswered})
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <div
+                      className={`font-semibold text-slate-800 leading-relaxed ${
+                        isFocusMode ? "text-lg sm:text-2xl" : "text-sm sm:text-base"
+                      }`}
+                    >
+                      <AzotaRichText text={stageQuestion.content} assets={assets} />
+                    </div>
+
+                    {/* Multiple Choice Options with Reveal Highlight & Distribution Bars */}
+                    {stageQuestion.question_type === "multiple_choice" && (
+                      <div className={`grid sm:grid-cols-2 ${isFocusMode ? "gap-3.5" : "gap-2.5"}`}>
+                        {(["A", "B", "C", "D"] as const).map((opt) => {
+                          const txt =
+                            stageQuestion[`option_${opt.toLowerCase()}` as keyof QuizQuestionItem];
+                          if (!txt || typeof txt !== "string") return null;
+
+                          const isCorrectOpt = normalizedCorrect === opt;
+                          const optCount = stageStats?.option_counts?.[opt] ?? 0;
+                          const optPct =
+                            totalAnswered > 0 ? Math.round((optCount / totalAnswered) * 100) : 0;
+
+                          return (
+                            <div
+                              key={opt}
+                              className={`relative overflow-hidden rounded-2xl border-2 transition-all duration-500 ${
+                                isFocusMode ? "px-5 py-4 text-base sm:text-lg" : "px-4 py-3 text-xs sm:text-sm"
+                              } ${
+                                answerRevealed && isCorrectOpt
+                                  ? `bg-gradient-to-r from-emerald-500 to-teal-500 border-emerald-300 text-white shadow-[0_0_28px_rgba(16,185,129,0.45)] scale-[1.02] z-10 ${
+                                      justRevealed ? "ring-4 ring-emerald-300 animate-pulse" : ""
+                                    }`
+                                  : answerRevealed
+                                    ? "bg-slate-50 border-slate-200 text-slate-500 opacity-55"
+                                    : "bg-slate-50 border-slate-200 text-slate-700"
+                              }`}
+                            >
+                              {/* Background percentage bar when revealed */}
+                              {answerRevealed && totalAnswered > 0 && (
+                                <div
+                                  className={`pointer-events-none absolute inset-y-0 left-0 transition-all duration-700 ${
+                                    isCorrectOpt ? "bg-white/15" : "bg-rose-200/45"
+                                  }`}
+                                  style={{ width: `${optPct}%` }}
+                                />
+                              )}
+
+                              <div className="relative flex items-start justify-between gap-2.5">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  <span
+                                    className={`rounded-xl font-black flex items-center justify-center shrink-0 transition-all ${
+                                      isFocusMode ? "w-8 h-8 text-sm" : "w-6 h-6 text-xs"
+                                    } ${
+                                      answerRevealed && isCorrectOpt
+                                        ? "bg-white text-emerald-700 shadow-sm"
+                                        : answerRevealed
+                                          ? "bg-slate-200 text-slate-500"
+                                          : "bg-indigo-100 text-indigo-700"
+                                    }`}
+                                  >
+                                    {answerRevealed && isCorrectOpt ? (
+                                      <Check className={isFocusMode ? "w-5 h-5 stroke-[3]" : "w-4 h-4 stroke-[3]"} />
+                                    ) : (
+                                      opt
+                                    )}
+                                  </span>
+                                  <div className="pt-0.5 min-w-0">
+                                    {answerRevealed && isCorrectOpt && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/25 text-white mb-1">
+                                        ✓ ĐÁP ÁN ĐÚNG ({opt})
+                                      </span>
+                                    )}
+                                    <div className={answerRevealed && isCorrectOpt ? "font-bold text-white" : ""}>
+                                      <AzotaRichText text={txt} assets={assets} />
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {answerRevealed && totalAnswered > 0 && (
+                                  <div
+                                    className={`shrink-0 text-right font-extrabold text-xs px-2 py-1 rounded-lg ${
+                                      isCorrectOpt
+                                        ? "bg-white/25 text-white"
+                                        : optCount > 0
+                                          ? "bg-rose-100 text-rose-700"
+                                          : "bg-slate-200/70 text-slate-500"
+                                    }`}
+                                  >
+                                    <div>{optPct}%</div>
+                                    <div className="text-[10px] font-semibold opacity-90">{optCount} HS</div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* True / False Statements with Reveal Highlight */}
+                    {stageQuestion.question_type === "true_false" && (
+                      <div className="space-y-2.5">
+                        {(["a", "b", "c", "d"] as const).map((letter, idx) => {
+                          const txt =
+                            stageQuestion[`option_${letter}` as keyof QuizQuestionItem];
+                          if (!txt || typeof txt !== "string") return null;
+                          const expectedVal = tfExpected[idx] || "";
+                          const isTrueAns = expectedVal === "Đ" || expectedVal === "D" || expectedVal === "T" || expectedVal === "TRUE";
+                          const itemCorrectCount = stageStats?.tf_item_correct?.[idx] ?? 0;
+                          const itemAccPct =
+                            totalAnswered > 0 ? Math.round((itemCorrectCount / totalAnswered) * 100) : 0;
+
+                          return (
+                            <div
+                              key={letter}
+                              className={`rounded-2xl border-2 px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-all duration-500 ${
+                                isFocusMode ? "text-base sm:text-lg" : "text-xs sm:text-sm"
+                              } ${
+                                answerRevealed
+                                  ? isTrueAns
+                                    ? "bg-emerald-50 border-emerald-400 text-emerald-950 shadow-sm"
+                                    : "bg-rose-50 border-rose-300 text-rose-950 shadow-sm"
+                                  : "bg-slate-50 border-slate-200 text-slate-700"
+                              }`}
+                            >
+                              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                <span
+                                  className={`w-6 h-6 rounded-lg font-black text-xs flex items-center justify-center shrink-0 uppercase ${
+                                    answerRevealed
+                                      ? isTrueAns
+                                        ? "bg-emerald-600 text-white"
+                                        : "bg-rose-600 text-white"
+                                      : "bg-indigo-100 text-indigo-700"
+                                  }`}
+                                >
+                                  {letter}
+                                </span>
+                                <span className="pt-0.5">
+                                  <AzotaRichText text={txt} assets={assets} />
+                                </span>
+                              </div>
+
+                              {answerRevealed && (
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {totalAnswered > 0 && (
+                                    <span className="text-[11px] font-bold text-slate-600 bg-white/80 border border-slate-200 px-2 py-0.5 rounded-lg">
+                                      {itemAccPct}% HS đúng
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`px-3 py-1 rounded-xl text-xs font-black tracking-wide shadow-xs ${
+                                      isTrueAns
+                                        ? "bg-emerald-600 text-white"
+                                        : "bg-rose-600 text-white"
+                                    }`}
+                                  >
+                                    {isTrueAns ? "✓ ĐÚNG" : "✕ SAI"}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Short Answer with Reveal Highlight */}
+                    {stageQuestion.question_type === "short_answer" && (
+                      <div className="space-y-3">
+                        {answerRevealed ? (
+                          <div
+                            className={`rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white p-5 border-2 border-emerald-300 shadow-[0_0_28px_rgba(16,185,129,0.4)] transition-all duration-300 ${
+                              justRevealed ? "ring-4 ring-emerald-300 scale-[1.01]" : ""
+                            }`}
+                          >
+                            <div className="text-xs font-black uppercase tracking-wider text-emerald-100">
+                              ✓ Đáp án chính xác
+                            </div>
+                            <div className={`font-black mt-1 tracking-wide ${isFocusMode ? "text-3xl sm:text-4xl" : "text-2xl"}`}>
+                              {stageQuestion.correct_option || "—"}
+                            </div>
+                            {stageStats?.top_short_answers && stageStats.top_short_answers.length > 0 && (
+                              <div className="mt-3 pt-3 border-t border-white/25 flex flex-wrap items-center gap-2">
+                                <span className="text-[11px] font-bold text-emerald-100">
+                                  HS trả lời nhiều nhất:
+                                </span>
+                                {stageStats.top_short_answers.map((item, i) => (
+                                  <span
+                                    key={`${item.answer}-${i}`}
+                                    className={`inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-lg ${
+                                      item.is_correct
+                                        ? "bg-white text-emerald-700"
+                                        : "bg-slate-950/30 text-white/90"
+                                    }`}
+                                  >
+                                    <span>{item.answer}</span>
+                                    <span className="opacity-75">({item.count})</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-xs text-slate-500 flex items-center justify-between gap-2">
+                            <span>Câu hỏi trả lời ngắn — bấm <strong>Hiện đáp án</strong> (hoặc phím Space) để công bố kết quả.</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Subtle shortcut hint */}
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+                      <span>
+                        Mẹo: Bấm phím <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-slate-600">Space</kbd> để nhanh chóng Hiện / Ẩn đáp án đúng.
+                      </span>
+                      {isFocusMode && (
+                        <span>
+                          Nhấn <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-slate-600">Esc</kbd> để thu nhỏ
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+
+              if (isFocusMode) {
+                return (
+                  <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md p-4 sm:p-8 flex items-center justify-center overflow-y-auto">
+                    {cardContent}
+                  </div>
+                );
+              }
+              return cardContent;
+            })()}
 
             {/* Freeze / Unfreeze Dramatic Banner */}
             {game.is_frozen && (
