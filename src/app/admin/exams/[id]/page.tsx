@@ -28,6 +28,7 @@ import {
   Repeat,
   Save,
   RotateCcw,
+  Pencil,
 } from "lucide-react";
 
 interface ExamDetail {
@@ -130,6 +131,18 @@ export default function AdminExamDetailPage() {
     qId: number;
     text: string;
   } | null>(null);
+  const [editingQuestionId, setEditingQuestionId] = useState<number | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    content: string;
+    option_a: string;
+    option_b: string;
+    option_c: string;
+    option_d: string;
+    correct_option: string;
+    explanation: string;
+    points: string;
+  } | null>(null);
+  const [editError, setEditError] = useState("");
 
   const assets = useMemo<Record<string, AssetItem>>(() => {
     if (!exam?.assets_json) return {};
@@ -325,6 +338,92 @@ export default function AdminExamDetailPage() {
               : "Đã cập nhật đáp án mới.",
         });
       }
+    } finally {
+      setSavingQuestionId(null);
+    }
+  }
+
+  function startEditingQuestion(q: Question) {
+    cancelQuestionDraft(q.id);
+    setEditError("");
+    setEditingQuestionId(q.id);
+    setEditDraft({
+      content: q.content || "",
+      option_a: q.option_a || "",
+      option_b: q.option_b || "",
+      option_c: q.option_c || "",
+      option_d: q.option_d || "",
+      correct_option: q.correct_option || "",
+      explanation: q.explanation || "",
+      points: String(q.points ?? 0.25),
+    });
+  }
+
+  function cancelEditingQuestion() {
+    setEditingQuestionId(null);
+    setEditDraft(null);
+    setEditError("");
+  }
+
+  function toggleEditDraftTf(subIdx: number) {
+    setEditDraft((prev) => {
+      if (!prev) return prev;
+      const parts = (prev.correct_option || "Đ,Đ,Đ,Đ")
+        .split(",")
+        .map((s) => s.trim().toUpperCase() || "Đ");
+      while (parts.length < 4) parts.push("Đ");
+      parts[subIdx] = parts[subIdx] === "Đ" ? "S" : "Đ";
+      return { ...prev, correct_option: parts.join(",") };
+    });
+  }
+
+  async function handleSaveEditedQuestion(q: Question) {
+    if (!exam || !editDraft || savingQuestionId !== null) return;
+    const trimmedContent = editDraft.content.trim();
+    if (!trimmedContent) {
+      setEditError("Nội dung câu hỏi không được để trống.");
+      return;
+    }
+    const parsedPoints = Number(editDraft.points);
+    if (!Number.isFinite(parsedPoints) || parsedPoints <= 0) {
+      setEditError("Điểm câu hỏi phải lớn hơn 0.");
+      return;
+    }
+
+    setEditError("");
+    setSavingQuestionId(q.id);
+    try {
+      const res = await fetch(`/api/exams/${exam.id}/questions/${q.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: trimmedContent,
+          option_a: editDraft.option_a.trim(),
+          option_b: editDraft.option_b.trim(),
+          option_c: editDraft.option_c.trim(),
+          option_d: editDraft.option_d.trim(),
+          correct_option: editDraft.correct_option.trim(),
+          explanation: editDraft.explanation.trim(),
+          points: parsedPoints,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error || "Không thể lưu câu hỏi. Vui lòng thử lại.");
+        return;
+      }
+      if (Array.isArray(data.questions)) setQuestions(data.questions);
+      if (Array.isArray(data.submissions)) setSubmissions(data.submissions);
+      cancelEditingQuestion();
+      setSavedQuestionNotice({
+        qId: q.id,
+        text:
+          data.regradedSubmissionCount > 0
+            ? `Đã lưu câu hỏi và chấm lại ${data.regradedSubmissionCount} bài nộp.`
+            : "Đã lưu thay đổi câu hỏi.",
+      });
+    } catch {
+      setEditError("Lỗi kết nối khi lưu câu hỏi.");
     } finally {
       setSavingQuestionId(null);
     }
@@ -1420,8 +1519,8 @@ export default function AdminExamDetailPage() {
           <div className="space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200/80 px-5 py-3 text-xs text-slate-600">
               Nhấn trực tiếp vào đáp án (<strong>A/B/C/D</strong>, <strong>Đúng/Sai</strong> hoặc ô{" "}
-              <strong>Trả lời ngắn</strong>) trên từng câu để chỉnh sửa và xác nhận chấm lại điểm
-              ngay tại câu đó.
+              <strong>Trả lời ngắn</strong>) để đổi nhanh đáp án đúng, hoặc nhấn{" "}
+              <strong>Chỉnh sửa</strong> để sửa nội dung câu hỏi, các phương án, điểm số và hướng dẫn giải.
             </div>
 
             <div className="space-y-3">
@@ -1429,6 +1528,7 @@ export default function AdminExamDetailPage() {
               const qType = q.question_type || "multiple_choice";
               const effectiveCorrect = answerDrafts[q.id] ?? q.correct_option;
               const isModified = answerDrafts[q.id] !== undefined;
+              const isEditingThis = editingQuestionId === q.id && editDraft !== null;
               const isSavingThis = savingQuestionId === q.id;
               const savedNotice =
                 savedQuestionNotice?.qId === q.id ? savedQuestionNotice.text : null;
@@ -1436,7 +1536,11 @@ export default function AdminExamDetailPage() {
                 <div
                   key={q.id}
                   className={`bg-white rounded-2xl border p-5 space-y-3 shadow-2xs transition ${
-                    isModified ? "border-amber-300 ring-1 ring-amber-200" : "border-slate-200/80"
+                    isEditingThis
+                      ? "border-blue-300 ring-1 ring-blue-200"
+                      : isModified
+                      ? "border-amber-300 ring-1 ring-amber-200"
+                      : "border-slate-200/80"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -1444,168 +1548,450 @@ export default function AdminExamDetailPage() {
                       <span className="text-xs font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700">
                         Câu {q.order_index} · Phần {q.part || "I"} ({q.points}đ)
                       </span>
-                      {isModified && (
+                      {isEditingThis && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-100 text-blue-800">
+                          Đang chỉnh sửa
+                        </span>
+                      )}
+                      {!isEditingThis && isModified && (
                         <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-800">
                           Đã sửa (gốc: {q.correct_option})
                         </span>
                       )}
                     </div>
-                    <span className="text-xs text-slate-400">
-                      {qType === "true_false"
-                        ? "Trắc nghiệm Đúng/Sai"
-                        : qType === "short_answer"
-                        ? "Trả lời ngắn"
-                        : qType === "essay"
-                        ? "Tự luận"
-                        : "Trắc nghiệm"}
-                    </span>
-                  </div>
-
-                  <div className="font-semibold text-slate-800 text-sm leading-relaxed">
-                    <AzotaRichText text={q.content} assets={assets} />
-                  </div>
-
-                  {qType === "multiple_choice" && (
-                    <div className="grid sm:grid-cols-2 gap-2 text-sm">
-                      {(["A", "B", "C", "D"] as const).map((opt) => {
-                        const text = q[`option_${opt.toLowerCase()}` as keyof Question] as string;
-                        if (!text) return null;
-                        const isRight = effectiveCorrect.trim().toUpperCase() === opt;
-                        return (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() => setQuestionDraft(q.id, q.correct_option, opt)}
-                            title="Nhấn để chọn làm đáp án đúng"
-                            className={`text-left px-3 py-2 rounded-xl border flex items-start gap-2 transition cursor-pointer ${
-                              isRight
-                                ? "border-emerald-300 bg-emerald-50 text-emerald-900 font-medium"
-                                : "border-slate-200/80 bg-slate-50/70 hover:border-blue-300 hover:bg-blue-50/40 text-slate-700"
-                            }`}
-                          >
-                            <span className="font-bold">{opt}.</span>
-                            <span className="flex-1">
-                              <AzotaRichText text={text} assets={assets} />
-                            </span>
-                            {isRight && (
-                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                            )}
-                          </button>
-                        );
-                      })}
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-slate-400">
+                        {qType === "true_false"
+                          ? "Trắc nghiệm Đúng/Sai"
+                          : qType === "short_answer"
+                          ? "Trả lời ngắn"
+                          : qType === "essay"
+                          ? "Tự luận"
+                          : "Trắc nghiệm"}
+                      </span>
+                      {!isEditingThis && (
+                        <button
+                          type="button"
+                          onClick={() => startEditingQuestion(q)}
+                          disabled={savingQuestionId !== null}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 text-slate-600 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Chỉnh sửa</span>
+                        </button>
+                      )}
                     </div>
-                  )}
+                  </div>
 
-                  {qType === "true_false" && (
-                    <div className="space-y-1.5 text-sm">
-                      {(["A", "B", "C", "D"] as const).map((opt, idx) => {
-                        const text = q[`option_${opt.toLowerCase()}` as keyof Question] as string;
-                        if (!text) return null;
-                        const tfVal = (effectiveCorrect.split(",")[idx] || "Đ")
-                          .trim()
-                          .toUpperCase();
-                        return (
-                          <div
-                            key={opt}
-                            className="px-3 py-2 rounded-xl border border-slate-100 bg-slate-50/70 flex items-start gap-2"
+                  {isEditingThis && editDraft ? (
+                    <div className="space-y-4 pt-1">
+                      <div className="grid sm:grid-cols-[1fr_130px] gap-3">
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold text-slate-700 block">
+                            Nội dung câu hỏi
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={editDraft.content}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, content: e.target.value })
+                            }
+                            placeholder="Nhập nội dung câu hỏi..."
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 resize-y"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold text-slate-700 block">
+                            Điểm số
+                          </label>
+                          <input
+                            type="number"
+                            step="0.05"
+                            min="0.05"
+                            value={editDraft.points}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, points: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      </div>
+
+                      {qType === "multiple_choice" && (
+                        <div className="space-y-2">
+                          <div className="text-xs font-semibold text-slate-700">
+                            Các phương án (nhấn vào chữ cái A/B/C/D để chọn đáp án đúng)
+                          </div>
+                          <div className="grid sm:grid-cols-2 gap-2.5">
+                            {(["A", "B", "C", "D"] as const).map((opt) => {
+                              const key = `option_${opt.toLowerCase()}` as
+                                | "option_a"
+                                | "option_b"
+                                | "option_c"
+                                | "option_d";
+                              const isRight =
+                                editDraft.correct_option.trim().toUpperCase() === opt;
+                              return (
+                                <div
+                                  key={opt}
+                                  className={`flex items-center gap-2 p-1.5 rounded-xl border transition ${
+                                    isRight
+                                      ? "border-emerald-300 bg-emerald-50/60"
+                                      : "border-slate-200 bg-slate-50/40"
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditDraft({ ...editDraft, correct_option: opt })
+                                    }
+                                    title={`Chọn ${opt} là đáp án đúng`}
+                                    className={`w-8 h-8 rounded-lg font-bold text-xs shrink-0 flex items-center justify-center transition cursor-pointer ${
+                                      isRight
+                                        ? "bg-emerald-600 text-white shadow-xs"
+                                        : "bg-white border border-slate-200 text-slate-700 hover:border-blue-300 hover:text-blue-700"
+                                    }`}
+                                  >
+                                    {opt}
+                                  </button>
+                                  <input
+                                    type="text"
+                                    value={editDraft[key]}
+                                    onChange={(e) =>
+                                      setEditDraft({ ...editDraft, [key]: e.target.value })
+                                    }
+                                    placeholder={`Nội dung phương án ${opt}...`}
+                                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200/80 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {qType === "true_false" && (
+                        <div className="space-y-2">
+                          <div className="text-xs font-semibold text-slate-700">
+                            Các mệnh đề (nhấn Đúng / Sai để đổi đáp án)
+                          </div>
+                          <div className="space-y-2">
+                            {(["A", "B", "C", "D"] as const).map((opt, idx) => {
+                              const key = `option_${opt.toLowerCase()}` as
+                                | "option_a"
+                                | "option_b"
+                                | "option_c"
+                                | "option_d";
+                              const tfVal = (editDraft.correct_option.split(",")[idx] || "Đ")
+                                .trim()
+                                .toUpperCase();
+                              return (
+                                <div
+                                  key={opt}
+                                  className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-200 bg-slate-50/40"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleEditDraftTf(idx)}
+                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold shrink-0 transition cursor-pointer ${
+                                      tfVal === "Đ"
+                                        ? "bg-emerald-100 hover:bg-emerald-200 text-emerald-800"
+                                        : "bg-rose-100 hover:bg-rose-200 text-rose-800"
+                                    }`}
+                                  >
+                                    {tfVal === "Đ" ? "Đúng" : "Sai"}
+                                  </button>
+                                  <span className="font-bold text-xs text-blue-700 shrink-0">
+                                    {["a)", "b)", "c)", "d)"][idx]}
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={editDraft[key]}
+                                    onChange={(e) =>
+                                      setEditDraft({ ...editDraft, [key]: e.target.value })
+                                    }
+                                    placeholder={`Nội dung ý ${["a", "b", "c", "d"][idx]}...`}
+                                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200/80 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {qType === "short_answer" && (
+                        <div className="space-y-1 max-w-sm">
+                          <label className="text-xs font-semibold text-slate-700 block">
+                            Đáp án đúng
+                          </label>
+                          <input
+                            type="text"
+                            value={editDraft.correct_option}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, correct_option: e.target.value })
+                            }
+                            placeholder="Nhập đáp án trả lời ngắn..."
+                            className="w-full px-3 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-emerald-900 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      )}
+
+                      {qType === "essay" && (
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold text-amber-800 block">
+                            Gợi ý đáp án / Hướng dẫn chấm tự luận
+                          </label>
+                          <input
+                            type="text"
+                            value={editDraft.correct_option}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, correct_option: e.target.value })
+                            }
+                            placeholder="Nhập gợi ý đáp án (tùy chọn)..."
+                            className="w-full px-3 py-1.5 rounded-lg bg-amber-50/70 border border-amber-200 text-amber-950 text-xs outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      )}
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold text-slate-700 block">
+                          Hướng dẫn giải (tùy chọn)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={editDraft.explanation}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, explanation: e.target.value })
+                          }
+                          placeholder="Nhập hướng dẫn giải (nếu có)..."
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-xs text-slate-700 outline-none focus:ring-2 focus:ring-blue-500 resize-y"
+                        />
+                      </div>
+
+                      {(editDraft.content.includes("[!") ||
+                        editDraft.content.includes("[img:") ||
+                        editDraft.option_a.includes("[!") ||
+                        editDraft.option_b.includes("[!") ||
+                        editDraft.option_c.includes("[!") ||
+                        editDraft.option_d.includes("[!")) && (
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                          <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                            Xem trước hiển thị
+                          </div>
+                          <div className="text-sm font-semibold text-slate-800">
+                            <AzotaRichText text={editDraft.content} assets={assets} />
+                          </div>
+                          {(qType === "multiple_choice" || qType === "true_false") && (
+                            <div className="grid sm:grid-cols-2 gap-1.5 text-xs text-slate-700">
+                              {(["A", "B", "C", "D"] as const).map((opt, idx) => {
+                                const key = `option_${opt.toLowerCase()}` as
+                                  | "option_a"
+                                  | "option_b"
+                                  | "option_c"
+                                  | "option_d";
+                                if (!editDraft[key].trim()) return null;
+                                return (
+                                  <div key={opt} className="flex items-start gap-1.5">
+                                    <span className="font-bold">
+                                      {qType === "true_false"
+                                        ? ["a)", "b)", "c)", "d)"][idx]
+                                        : `${opt}.`}
+                                    </span>
+                                    <AzotaRichText text={editDraft[key]} assets={assets} />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {editError && (
+                        <div className="text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                          {editError}
+                        </div>
+                      )}
+
+                      <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-500">
+                          {submissions.length > 0 &&
+                          (editDraft.correct_option.trim() !== q.correct_option ||
+                            Number(editDraft.points) !== q.points)
+                            ? `Thay đổi đáp án/điểm sẽ tự động chấm lại ${submissions.length} bài nộp.`
+                            : "Giữ nguyên các thẻ định dạng [!b:$...$], [!sub:$...$], [img:$...$] nếu có."}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isSavingThis}
+                            onClick={cancelEditingQuestion}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition cursor-pointer"
                           >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Hủy</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSavingThis || !editDraft.content.trim()}
+                            onClick={() => handleSaveEditedQuestion(q)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>{isSavingThis ? "Đang lưu..." : "Lưu câu hỏi"}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="font-semibold text-slate-800 text-sm leading-relaxed">
+                        <AzotaRichText text={q.content} assets={assets} />
+                      </div>
+
+                      {qType === "multiple_choice" && (
+                        <div className="grid sm:grid-cols-2 gap-2 text-sm">
+                          {(["A", "B", "C", "D"] as const).map((opt) => {
+                            const text = q[`option_${opt.toLowerCase()}` as keyof Question] as string;
+                            if (!text) return null;
+                            const isRight = effectiveCorrect.trim().toUpperCase() === opt;
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() => setQuestionDraft(q.id, q.correct_option, opt)}
+                                title="Nhấn để chọn làm đáp án đúng"
+                                className={`text-left px-3 py-2 rounded-xl border flex items-start gap-2 transition cursor-pointer ${
+                                  isRight
+                                    ? "border-emerald-300 bg-emerald-50 text-emerald-900 font-medium"
+                                    : "border-slate-200/80 bg-slate-50/70 hover:border-blue-300 hover:bg-blue-50/40 text-slate-700"
+                                }`}
+                              >
+                                <span className="font-bold">{opt}.</span>
+                                <span className="flex-1">
+                                  <AzotaRichText text={text} assets={assets} />
+                                </span>
+                                {isRight && (
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {qType === "true_false" && (
+                        <div className="space-y-1.5 text-sm">
+                          {(["A", "B", "C", "D"] as const).map((opt, idx) => {
+                            const text = q[`option_${opt.toLowerCase()}` as keyof Question] as string;
+                            if (!text) return null;
+                            const tfVal = (effectiveCorrect.split(",")[idx] || "Đ")
+                              .trim()
+                              .toUpperCase();
+                            return (
+                              <div
+                                key={opt}
+                                className="px-3 py-2 rounded-xl border border-slate-100 bg-slate-50/70 flex items-start gap-2"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTfDraft(q, idx)}
+                                  title="Nhấn để đổi Đúng / Sai"
+                                  className={`px-2 py-0.5 rounded text-xs font-bold shrink-0 transition cursor-pointer ${
+                                    tfVal === "Đ"
+                                      ? "bg-emerald-100 hover:bg-emerald-200 text-emerald-800"
+                                      : "bg-rose-100 hover:bg-rose-200 text-rose-800"
+                                  }`}
+                                >
+                                  {tfVal === "Đ" ? "Đúng" : "Sai"}
+                                </button>
+                                <span className="font-bold text-blue-700">
+                                  {["a)", "b)", "c)", "d)"][idx]}
+                                </span>
+                                <span className="flex-1">
+                                  <AzotaRichText text={text} assets={assets} />
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {qType === "short_answer" && (
+                        <div className="flex items-center gap-2 max-w-xs">
+                          <span className="text-xs font-semibold text-slate-600 shrink-0">
+                            Đáp án đúng:
+                          </span>
+                          <input
+                            type="text"
+                            value={effectiveCorrect}
+                            onChange={(e) => setQuestionDraft(q.id, q.correct_option, e.target.value)}
+                            className="flex-1 px-3 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-emerald-900 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      )}
+
+                      {qType === "essay" && (
+                        <div className="space-y-1.5 max-w-xl">
+                          <span className="text-xs font-semibold text-amber-800 block">
+                            Gợi ý đáp án / Hướng dẫn chấm tự luận:
+                          </span>
+                          <input
+                            type="text"
+                            value={effectiveCorrect}
+                            onChange={(e) => setQuestionDraft(q.id, q.correct_option, e.target.value)}
+                            placeholder="Nhập gợi ý đáp án (tùy chọn)..."
+                            className="w-full px-3 py-1.5 rounded-lg bg-amber-50/70 border border-amber-200 text-amber-950 text-xs outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      )}
+
+                      {q.explanation && (
+                        <div className="pt-2 border-t border-slate-100 text-xs text-slate-600">
+                          <span className="font-bold text-amber-700">Hướng dẫn giải: </span>
+                          <AzotaRichText text={q.explanation} assets={assets} />
+                        </div>
+                      )}
+
+                      {isModified && (
+                        <div className="pt-3 border-t border-amber-200/80 flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs text-amber-900">
+                            Đổi đáp án từ <strong>{q.correct_option || "—"}</strong> thành{" "}
+                            <strong className="text-emerald-700">{effectiveCorrect}</strong>
+                            {submissions.length > 0
+                              ? ` (sẽ chấm lại ${submissions.length} bài nộp)`
+                              : ""}
+                          </div>
+                          <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => toggleTfDraft(q, idx)}
-                              title="Nhấn để đổi Đúng / Sai"
-                              className={`px-2 py-0.5 rounded text-xs font-bold shrink-0 transition cursor-pointer ${
-                                tfVal === "Đ"
-                                  ? "bg-emerald-100 hover:bg-emerald-200 text-emerald-800"
-                                  : "bg-rose-100 hover:bg-rose-200 text-rose-800"
-                              }`}
+                              disabled={isSavingThis}
+                              onClick={() => cancelQuestionDraft(q.id)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition cursor-pointer"
                             >
-                              {tfVal === "Đ" ? "Đúng" : "Sai"}
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Hủy</span>
                             </button>
-                            <span className="font-bold text-blue-700">
-                              {["a)", "b)", "c)", "d)"][idx]}
-                            </span>
-                            <span className="flex-1">
-                              <AzotaRichText text={text} assets={assets} />
-                            </span>
+                            <button
+                              type="button"
+                              disabled={isSavingThis || !effectiveCorrect.trim()}
+                              onClick={() => handleSaveSingleQuestion(q)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                              <span>{isSavingThis ? "Đang lưu..." : "Xác nhận & Chấm lại"}</span>
+                            </button>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                        </div>
+                      )}
 
-                  {qType === "short_answer" && (
-                    <div className="flex items-center gap-2 max-w-xs">
-                      <span className="text-xs font-semibold text-slate-600 shrink-0">
-                        Đáp án đúng:
-                      </span>
-                      <input
-                        type="text"
-                        value={effectiveCorrect}
-                        onChange={(e) => setQuestionDraft(q.id, q.correct_option, e.target.value)}
-                        className="flex-1 px-3 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-emerald-900 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-                  )}
-
-                  {qType === "essay" && (
-                    <div className="space-y-1.5 max-w-xl">
-                      <span className="text-xs font-semibold text-amber-800 block">
-                        Gợi ý đáp án / Hướng dẫn chấm tự luận:
-                      </span>
-                      <input
-                        type="text"
-                        value={effectiveCorrect}
-                        onChange={(e) => setQuestionDraft(q.id, q.correct_option, e.target.value)}
-                        placeholder="Nhập gợi ý đáp án (tùy chọn)..."
-                        className="w-full px-3 py-1.5 rounded-lg bg-amber-50/70 border border-amber-200 text-amber-950 text-xs outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-                  )}
-
-                  {q.explanation && (
-                    <div className="pt-2 border-t border-slate-100 text-xs text-slate-600">
-                      <span className="font-bold text-amber-700">Hướng dẫn giải: </span>
-                      <AzotaRichText text={q.explanation} assets={assets} />
-                    </div>
-                  )}
-
-                  {isModified && (
-                    <div className="pt-3 border-t border-amber-200/80 flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-xs text-amber-900">
-                        Đổi đáp án từ <strong>{q.correct_option || "—"}</strong> thành{" "}
-                        <strong className="text-emerald-700">{effectiveCorrect}</strong>
-                        {submissions.length > 0
-                          ? ` (sẽ chấm lại ${submissions.length} bài nộp)`
-                          : ""}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={isSavingThis}
-                          onClick={() => cancelQuestionDraft(q.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition cursor-pointer"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Hủy</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isSavingThis || !effectiveCorrect.trim()}
-                          onClick={() => handleSaveSingleQuestion(q)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
-                        >
-                          <Save className="w-3.5 h-3.5" />
-                          <span>{isSavingThis ? "Đang lưu..." : "Xác nhận & Chấm lại"}</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {savedNotice && !isModified && (
-                    <div className="pt-2 border-t border-emerald-100 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>{savedNotice}</span>
-                    </div>
+                      {savedNotice && !isModified && (
+                        <div className="pt-2 border-t border-emerald-100 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>{savedNotice}</span>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               );
