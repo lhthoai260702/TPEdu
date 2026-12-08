@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser, isAdminRole } from "@/lib/auth";
 import { encryptPasswordForVault } from "@/lib/password-vault";
 import {
@@ -297,6 +298,16 @@ export async function POST(
         imported++;
       }
     }
+  });
+
+  await recordAuditLog(db, {
+    actor: user,
+    action: "student.import",
+    entityType: "student",
+    entityId: classroomId,
+    entityTitle: classroom.name,
+    summary: `Nhập Excel ${imported} học sinh vào lớp ${classroom.name} (tạo mới ${accountsCreated} tài khoản).`,
+    details: { classroom_id: classroomId, imported, accountsCreated, linkedExisting, skipped },
   });
 
   return NextResponse.json(

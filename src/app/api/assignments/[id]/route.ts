@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser } from "@/lib/auth";
 
 export async function GET(
@@ -59,15 +60,27 @@ export async function DELETE(
 
   const { id } = await context.params;
   const db = await getDb();
-  const res = await db.run(
+  const existing = await db.get<{ id: number; title: string }>(
+    "SELECT id, title FROM assignments WHERE id = ? AND teacher_id = ?",
+    Number(id),
+    user.id
+  );
+  if (!existing) {
+    return NextResponse.json({ error: "Không tìm thấy bài tập." }, { status: 404 });
+  }
+  await db.run(
     "DELETE FROM assignments WHERE id = ? AND teacher_id = ?",
     Number(id),
     user.id
   );
-
-  if (res.changes === 0) {
-    return NextResponse.json({ error: "Không tìm thấy bài tập." }, { status: 404 });
-  }
+  await recordAuditLog(db, {
+    actor: user,
+    action: "assignment.delete",
+    entityType: "assignment",
+    entityId: existing.id,
+    entityTitle: existing.title,
+    summary: `Xóa bài tập "${existing.title}".`,
+  });
 
   return NextResponse.json({ ok: true });
 }

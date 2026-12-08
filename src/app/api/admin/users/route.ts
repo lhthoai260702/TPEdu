@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import {
   getCurrentUser,
   invalidateUserSessions,
@@ -138,6 +139,18 @@ export async function POST(request: Request) {
     Number(res.lastInsertRowid)
   );
 
+  if (created) {
+    await recordAuditLog(db, {
+      actor: currentUser,
+      action: "user.create",
+      entityType: "user",
+      entityId: created.id,
+      entityTitle: `${created.name} (${created.email})`,
+      summary: `Tạo tài khoản ${created.role} "${created.name}" (${created.email}).`,
+      details: { role: created.role, email: created.email },
+    });
+  }
+
   return NextResponse.json(
     { user: created ? serializeUser(created, isSuperAdmin) : null },
     { status: 201 }
@@ -220,6 +233,15 @@ export async function PATCH(request: Request) {
       await db.run("UPDATE students SET full_name = ? WHERE user_id = ?", trimmedName, targetUser.id);
     }
     clearUserSessionCache(targetUser.id);
+    await recordAuditLog(db, {
+      actor: currentUser,
+      action: "user.update",
+      entityType: "user",
+      entityId: targetUser.id,
+      entityTitle: trimmedName,
+      summary: `Đổi tên tài khoản "${targetUser.name}" thành "${trimmedName}".`,
+      details: { role: targetUser.role, old_name: targetUser.name, new_name: trimmedName },
+    });
 
     if (!hasPermissionsUpdate && !hasPasswordUpdate) {
       return NextResponse.json({
@@ -244,6 +266,15 @@ export async function PATCH(request: Request) {
       targetUser.id
     );
     clearUserSessionCache(targetUser.id);
+    await recordAuditLog(db, {
+      actor: currentUser,
+      action: "user.update",
+      entityType: "user",
+      entityId: targetUser.id,
+      entityTitle: targetUser.name,
+      summary: `Cập nhật phân quyền cho giáo viên "${targetUser.name}".`,
+      details: { role: targetUser.role, permissions: normalized },
+    });
 
     if (!hasPasswordUpdate) {
       return NextResponse.json({
@@ -271,6 +302,15 @@ export async function PATCH(request: Request) {
       targetUser.id
     );
     await invalidateUserSessions(targetUser.id, targetUser.id === currentUser.id);
+    await recordAuditLog(db, {
+      actor: currentUser,
+      action: "user.reset_password",
+      entityType: "user",
+      entityId: targetUser.id,
+      entityTitle: targetUser.name,
+      summary: `Đổi mật khẩu cho tài khoản ${targetUser.role} "${targetUser.name}".`,
+      details: { role: targetUser.role },
+    });
 
     const roleLabel =
       targetUser.role === "admin"
@@ -305,13 +345,27 @@ export async function DELETE(request: Request) {
   }
 
   const db = await getDb();
-  if (currentUser.role === "superadmin") {
-    await db.run("DELETE FROM users WHERE id = ? AND role != 'superadmin'", targetId);
-  } else {
-    await db.run(
-      "DELETE FROM users WHERE id = ? AND role NOT IN ('admin', 'superadmin')",
-      targetId
-    );
+  const targetUser = await db.get<{ id: number; name: string; email: string; role: string }>(
+    "SELECT id, name, email, role FROM users WHERE id = ?",
+    targetId
+  );
+  const res =
+    currentUser.role === "superadmin"
+      ? await db.run("DELETE FROM users WHERE id = ? AND role != 'superadmin'", targetId)
+      : await db.run(
+          "DELETE FROM users WHERE id = ? AND role NOT IN ('admin', 'superadmin')",
+          targetId
+        );
+  if (res.changes > 0 && targetUser) {
+    await recordAuditLog(db, {
+      actor: currentUser,
+      action: "user.delete",
+      entityType: "user",
+      entityId: targetUser.id,
+      entityTitle: `${targetUser.name} (${targetUser.email})`,
+      summary: `Xóa tài khoản ${targetUser.role} "${targetUser.name}" (${targetUser.email}).`,
+      details: { role: targetUser.role, email: targetUser.email },
+    });
   }
   return NextResponse.json({ ok: true });
 }

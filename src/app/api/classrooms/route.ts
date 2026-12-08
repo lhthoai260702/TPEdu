@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import { generateCode, getCurrentUser, isAdminRole } from "@/lib/auth";
 import {
   DEFAULT_ACADEMIC_YEAR,
@@ -342,6 +343,16 @@ export async function POST(request: Request) {
           createdId
         )
       : [];
+
+  await recordAuditLog(db, {
+    actor: user,
+    action: "classroom.create",
+    entityType: "classroom",
+    entityId: createdId,
+    entityTitle: name,
+    summary: `Tạo lớp học "${name}" (${grade} · ${academicYear}).`,
+    details: { class_type: classType, grade, academic_year: academicYear },
+  });
 
   return NextResponse.json(
     {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import { generateCode, getCurrentUser, isAdminRole } from "@/lib/auth";
 import {
   buildTeacherSubjectFilterSql,
@@ -254,6 +255,22 @@ export async function POST(
     });
 
     const created = await db.get("SELECT * FROM quiz_games WHERE id = ?", gameId);
+
+    await recordAuditLog(db, {
+      actor: user,
+      action: "quiz_game.create",
+      entityType: "quiz_game",
+      entityId: code,
+      entityTitle: title,
+      summary: `Tạo đấu trường "${title}" cho lớp ${classroom.name} (${questions.length} câu, mã ${code}).`,
+      details: {
+        classroom_id: classroomId,
+        classroom_name: classroom.name,
+        code,
+        control_mode: controlMode,
+        question_count: questions.length,
+      },
+    });
 
     return NextResponse.json({ game: created }, { status: 201 });
   } catch (err) {

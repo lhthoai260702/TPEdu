@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser, invalidateUserSessions, isAdminRole } from "@/lib/auth";
 import { encryptPasswordForVault } from "@/lib/password-vault";
 import { getTeacherClassroomAccess } from "@/lib/classroom-access";
@@ -24,8 +25,8 @@ export async function POST(
   const classroomId = Number(id);
   const db = await getDb();
 
-  const classroom = await db.get<{ id: number }>(
-    "SELECT id FROM classrooms WHERE id = ?",
+  const classroom = await db.get<{ id: number; name: string }>(
+    "SELECT id, name FROM classrooms WHERE id = ?",
     classroomId
   );
 
@@ -157,6 +158,16 @@ export async function POST(
       }
     });
 
+    await recordAuditLog(db, {
+      actor: user,
+      action: "student.add",
+      entityType: "student",
+      entityId: classroomId,
+      entityTitle: classroom.name,
+      summary: `Thêm ${addedCount} học sinh có sẵn vào lớp ${classroom.name}.`,
+      details: { classroom_id: classroomId, added_count: addedCount, skipped_count: skippedCount },
+    });
+
     return NextResponse.json(
       {
         ok: true,
@@ -233,6 +244,15 @@ export async function POST(
     "SELECT * FROM students WHERE id = ?",
     Number(res.lastInsertRowid)
   );
+  await recordAuditLog(db, {
+    actor: user,
+    action: "student.add",
+    entityType: "student",
+    entityId: Number(res.lastInsertRowid),
+    entityTitle: fullName,
+    summary: `Thêm học sinh "${fullName}" vào lớp ${classroom.name}.`,
+    details: { classroom_id: classroomId, classroom_name: classroom.name, account_created: accountCreated },
+  });
   return NextResponse.json({ student, account_created: accountCreated }, { status: 201 });
 }
 
@@ -339,6 +359,16 @@ export async function PATCH(
       student.id
     );
 
+    await recordAuditLog(db, {
+      actor: user,
+      action: "student.reset_password",
+      entityType: "student",
+      entityId: student.id,
+      entityTitle: student.full_name,
+      summary: `Tạo tài khoản và đặt mật khẩu cho học sinh "${student.full_name}".`,
+      details: { classroom_id: classroomId },
+    });
+
     return NextResponse.json({
       ok: true,
       message: `Đã tạo tài khoản và cập nhật mật khẩu mới cho học sinh ${student.full_name}.`,
@@ -361,6 +391,15 @@ export async function PATCH(
     targetUser.id
   );
   await invalidateUserSessions(targetUser.id);
+  await recordAuditLog(db, {
+    actor: user,
+    action: "student.reset_password",
+    entityType: "student",
+    entityId: student.id,
+    entityTitle: student.full_name,
+    summary: `Đổi mật khẩu cho học sinh "${student.full_name}".`,
+    details: { classroom_id: classroomId },
+  });
 
   return NextResponse.json({
     ok: true,
@@ -388,12 +427,31 @@ export async function DELETE(
   const studentId = Number(url.searchParams.get("studentId"));
 
   const db = await getDb();
-  const classroom = await db.get("SELECT id FROM classrooms WHERE id = ?", Number(id));
+  const classroom = await db.get<{ id: number; name: string }>(
+    "SELECT id, name FROM classrooms WHERE id = ?",
+    Number(id)
+  );
 
   if (!classroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
   }
 
+  const targetStudent = await db.get<{ id: number; full_name: string }>(
+    "SELECT id, full_name FROM students WHERE id = ? AND classroom_id = ?",
+    studentId,
+    Number(id)
+  );
   await db.run("DELETE FROM students WHERE id = ? AND classroom_id = ?", studentId, Number(id));
+  if (targetStudent) {
+    await recordAuditLog(db, {
+      actor: user,
+      action: "student.remove",
+      entityType: "student",
+      entityId: targetStudent.id,
+      entityTitle: targetStudent.full_name,
+      summary: `Xóa học sinh "${targetStudent.full_name}" khỏi lớp ${classroom.name}.`,
+      details: { classroom_id: Number(id), classroom_name: classroom.name },
+    });
+  }
   return NextResponse.json({ ok: true });
 }

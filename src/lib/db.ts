@@ -8,7 +8,7 @@ import { DEFAULT_THPT_SUBJECTS, GRADE_OPTIONS } from "./classroom-constants";
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 
 export interface RunResult {
   changes: number;
@@ -315,6 +315,26 @@ async function initSchema(db: DbClient) {
       joined_at INTEGER NOT NULL,
       UNIQUE(game_id, student_user_id)
     );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      actor_name TEXT NOT NULL DEFAULT '',
+      actor_email TEXT NOT NULL DEFAULT '',
+      actor_role TEXT NOT NULL DEFAULT '',
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL DEFAULT '',
+      entity_title TEXT NOT NULL DEFAULT '',
+      summary TEXT NOT NULL DEFAULT '',
+      details_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_id ON audit_logs(actor_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_entity_type ON audit_logs(entity_type);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
 
     INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id)
     SELECT id, classroom_id FROM exams WHERE classroom_id IS NOT NULL;

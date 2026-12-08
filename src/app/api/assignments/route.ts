@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import { generateCode, getCurrentUser } from "@/lib/auth";
 import {
   getTeacherAccessibleClassrooms,
@@ -116,6 +117,16 @@ export async function POST(request: Request) {
     "SELECT * FROM assignments WHERE id = ?",
     Number(res.lastInsertRowid)
   );
+
+  await recordAuditLog(db, {
+    actor: user,
+    action: "assignment.create",
+    entityType: "assignment",
+    entityId: Number(res.lastInsertRowid),
+    entityTitle: title,
+    summary: `Tạo bài tập "${title}" (mã ${shareCode}).`,
+    details: { classroom_id: classroomId, share_code: shareCode, max_score: maxScore },
+  });
 
   return NextResponse.json({ assignment }, { status: 201 });
 }

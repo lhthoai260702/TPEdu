@@ -11,6 +11,7 @@ import SuperAdminResourcesPanel, {
   type SuperAdminAssignment,
 } from "@/components/SuperAdminResourcesPanel";
 import AdminClassroomsPanel from "@/components/AdminClassroomsPanel";
+import SuperAdminAuditLogsPanel from "@/components/SuperAdminAuditLogsPanel";
 import {
   ALL_TEACHER_PERMISSIONS,
   EMPTY_TEACHER_PERMISSIONS,
@@ -40,6 +41,7 @@ import {
   FileText,
   ClipboardList,
   Pencil,
+  Activity,
 } from "lucide-react";
 
 interface UserRecord {
@@ -167,7 +169,10 @@ export default function AdminUsersPage() {
   const dialog = useDialog();
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<UserRecord | null>(null);
-  const [mainTab, setMainTab] = useState<"users" | "classrooms" | "exams" | "assignments">("users");
+  const [mainTab, setMainTab] = useState<
+    "users" | "classrooms" | "exams" | "assignments" | "audit_logs"
+  >("users");
+  const [auditLogCount, setAuditLogCount] = useState<number | null>(null);
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [allClassrooms, setAllClassrooms] = useState<SuperAdminClassroom[]>([]);
   const [classroomCount, setClassroomCount] = useState<number>(0);
@@ -519,6 +524,12 @@ export default function AdminUsersPage() {
                       count: allAssignments.length,
                       icon: ClipboardList,
                     },
+                    {
+                      id: "audit_logs" as const,
+                      label: "Nhật ký hoạt động",
+                      count: auditLogCount,
+                      icon: Activity,
+                    },
                   ]
                 : []),
             ].map((item) => {
@@ -537,13 +548,15 @@ export default function AdminUsersPage() {
                 >
                   <Icon className="w-4 h-4" />
                   <span>{item.label}</span>
-                  <span
-                    className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                      active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {item.count}
-                  </span>
+                  {item.count !== null && (
+                    <span
+                      className={`text-xs px-2 py-0.5 rounded-full font-bold ${
+                        active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -553,7 +566,16 @@ export default function AdminUsersPage() {
         {mainTab === "classrooms" &&
         (currentUser?.role === "superadmin" || currentUser?.role === "admin") ? (
           <AdminClassroomsPanel onCountChange={setClassroomCount} />
-        ) : mainTab !== "users" && currentUser?.role === "superadmin" ? (
+        ) : mainTab === "audit_logs" && currentUser?.role === "superadmin" ? (
+          <SuperAdminAuditLogsPanel
+            onCountChange={setAuditLogCount}
+            onToast={(msg) => {
+              setToastMsg(msg);
+              setTimeout(() => setToastMsg(""), 4000);
+            }}
+          />
+        ) : (mainTab === "exams" || mainTab === "assignments") &&
+          currentUser?.role === "superadmin" ? (
           <SuperAdminResourcesPanel
             activeTab={mainTab}
             classrooms={allClassrooms}

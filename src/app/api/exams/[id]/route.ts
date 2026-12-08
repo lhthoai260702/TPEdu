@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser } from "@/lib/auth";
 import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
 import { getTeacherAccessibleClassrooms } from "@/lib/classroom-access";
@@ -297,6 +298,20 @@ export async function PATCH(
     updated.classroom_id
   );
 
+  await recordAuditLog(db, {
+    actor: user,
+    action: "exam.update",
+    entityType: "exam",
+    entityId: examId,
+    entityTitle: String(updated.title || ""),
+    summary: `Cập nhật cấu hình đề thi "${String(updated.title || "")}".`,
+    details: {
+      is_published: Boolean(updated.is_published),
+      duration_minutes: updated.duration_minutes,
+      classroom_count: assignedClassrooms.length,
+    },
+  });
+
   return NextResponse.json({
     exam: {
       ...updated,
@@ -324,15 +339,27 @@ export async function DELETE(
 
   const { id } = await context.params;
   const db = await getDb();
-  const res = await db.run(
+  const existingExam = await db.get<{ id: number; title: string }>(
+    "SELECT id, title FROM exams WHERE id = ? AND teacher_id = ?",
+    Number(id),
+    user.id
+  );
+  if (!existingExam) {
+    return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
+  }
+  await db.run(
     "DELETE FROM exams WHERE id = ? AND teacher_id = ?",
     Number(id),
     user.id
   );
-
-  if (res.changes === 0) {
-    return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
-  }
+  await recordAuditLog(db, {
+    actor: user,
+    action: "exam.delete",
+    entityType: "exam",
+    entityId: existingExam.id,
+    entityTitle: existingExam.title,
+    summary: `Xóa đề thi "${existingExam.title}".`,
+  });
 
   return NextResponse.json({ ok: true });
 }

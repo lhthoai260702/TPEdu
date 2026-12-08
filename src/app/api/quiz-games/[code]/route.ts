@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser, isAdminRole } from "@/lib/auth";
 import { shuffleArray } from "@/lib/exam-shuffle";
 import {
@@ -406,12 +407,13 @@ export async function PATCH(
   const game = await db.get<{
     id: number;
     teacher_id: number;
+    title: string;
     status: string;
     duration_minutes: number;
     control_mode?: string;
     current_question_index: number;
   }>(
-    "SELECT id, teacher_id, status, duration_minutes, control_mode, current_question_index FROM quiz_games WHERE UPPER(code) = UPPER(?)",
+    "SELECT id, teacher_id, title, status, duration_minutes, control_mode, current_question_index FROM quiz_games WHERE UPPER(code) = UPPER(?)",
     code
   );
 
@@ -478,6 +480,26 @@ export async function PATCH(
     );
   }
 
+  const statusActionLabels: Record<string, string> = {
+    open_lobby: "Mở phòng chờ đấu trường",
+    hide: "Ẩn phòng chờ đấu trường",
+    start: "Bắt đầu đấu trường",
+    pause: "Tạm tắt đấu trường",
+    finish: "Kết thúc đấu trường",
+    unfreeze: "Giải băng bảng xếp hạng đấu trường",
+  };
+  if (typeof body.action === "string" && statusActionLabels[body.action]) {
+    await recordAuditLog(db, {
+      actor: user,
+      action: "quiz_game.status",
+      entityType: "quiz_game",
+      entityId: code,
+      entityTitle: game.title,
+      summary: `${statusActionLabels[body.action]} "${game.title}" (${code}).`,
+      details: { sub_action: body.action, code },
+    });
+  }
+
   return NextResponse.json({ ok: true });
 }
 
@@ -493,8 +515,8 @@ export async function DELETE(
   const { code } = await context.params;
   const db = await getDb();
 
-  const game = await db.get<{ id: number; teacher_id: number }>(
-    "SELECT id, teacher_id FROM quiz_games WHERE UPPER(code) = UPPER(?)",
+  const game = await db.get<{ id: number; teacher_id: number; title: string }>(
+    "SELECT id, teacher_id, title FROM quiz_games WHERE UPPER(code) = UPPER(?)",
     code
   );
 
@@ -503,5 +525,14 @@ export async function DELETE(
   }
 
   await db.run("DELETE FROM quiz_games WHERE id = ?", game.id);
+  await recordAuditLog(db, {
+    actor: user,
+    action: "quiz_game.delete",
+    entityType: "quiz_game",
+    entityId: code,
+    entityTitle: game.title,
+    summary: `Xóa đấu trường "${game.title}" (${code}).`,
+    details: { code },
+  });
   return NextResponse.json({ ok: true });
 }

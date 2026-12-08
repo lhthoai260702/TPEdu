@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import { generateCode, getCurrentUser } from "@/lib/auth";
 import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
 import { getTeacherAccessibleClassrooms } from "@/lib/classroom-access";
@@ -268,5 +269,14 @@ export async function POST(request: Request) {
   });
 
   const exam = await db.get("SELECT * FROM exams WHERE id = ?", examId);
+  await recordAuditLog(db, {
+    actor: user,
+    action: "exam.create",
+    entityType: "exam",
+    entityId: examId,
+    entityTitle: title,
+    summary: `Tạo đề thi "${title}" (${questions.length} câu, ${durationMinutes} phút).`,
+    details: { question_count: questions.length, duration_minutes: durationMinutes },
+  });
   return NextResponse.json({ exam }, { status: 201 });
 }

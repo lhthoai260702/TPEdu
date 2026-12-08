@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser, isAdminRole } from "@/lib/auth";
 import { getTeacherClassroomAccess } from "@/lib/classroom-access";
 import { isValidAcademicYear, isValidGrade } from "@/lib/classroom-constants";
@@ -195,6 +196,15 @@ export async function PATCH(
   }
 
   const updated = await db.get("SELECT * FROM classrooms WHERE id = ?", classroomId);
+  await recordAuditLog(db, {
+    actor: user,
+    action: "classroom.update",
+    entityType: "classroom",
+    entityId: classroomId,
+    entityTitle: name,
+    summary: `Cập nhật thông tin lớp học "${name}".`,
+    details: { grade, academic_year: academicYear },
+  });
   return NextResponse.json({ classroom: updated });
 }
 
@@ -215,11 +225,22 @@ export async function DELETE(
 
   const { id } = await context.params;
   const db = await getDb();
-  const res = await db.run("DELETE FROM classrooms WHERE id = ?", Number(id));
-
-  if (res.changes === 0) {
+  const targetClassroom = await db.get<{ id: number; name: string }>(
+    "SELECT id, name FROM classrooms WHERE id = ?",
+    Number(id)
+  );
+  if (!targetClassroom) {
     return NextResponse.json({ error: "Không tìm thấy lớp học." }, { status: 404 });
   }
+  await db.run("DELETE FROM classrooms WHERE id = ?", Number(id));
+  await recordAuditLog(db, {
+    actor: user,
+    action: "classroom.delete",
+    entityType: "classroom",
+    entityId: targetClassroom.id,
+    entityTitle: targetClassroom.name,
+    summary: `Xóa lớp học "${targetClassroom.name}".`,
+  });
 
   return NextResponse.json({ ok: true });
 }
