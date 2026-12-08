@@ -31,7 +31,35 @@ import {
   Eye,
   EyeOff,
   Pencil,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  LayoutGrid,
+  List,
 } from "lucide-react";
+
+function compareAcademicYearsDesc(a: string, b: string): number {
+  const numA = parseInt(a, 10);
+  const numB = parseInt(b, 10);
+  if (!Number.isNaN(numA) && !Number.isNaN(numB) && numA !== numB) {
+    return numB - numA;
+  }
+  return b.localeCompare(a, "vi", { numeric: true });
+}
+
+function compareGradesDesc(a: string, b: string): number {
+  const matchA = a.match(/\d+/);
+  const matchB = b.match(/\d+/);
+  const numA = matchA ? parseInt(matchA[0], 10) : -1;
+  const numB = matchB ? parseInt(matchB[0], 10) : -1;
+  if (numA !== numB) return numB - numA;
+  return a.localeCompare(b, "vi", { numeric: true });
+}
+
+function compareClassNamesAsc(a: string, b: string): number {
+  return a.localeCompare(b, "vi", { numeric: true, sensitivity: "base" });
+}
 
 interface TeacherOption {
   id: number;
@@ -108,10 +136,12 @@ export default function AdminClassroomsPanel({
   const [toastMsg, setToastMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
-  // List filters
+  // List filters & tree view state
   const [typeFilter, setTypeFilter] = useState<"all" | ClassroomType>("all");
   const [gradeFilter, setGradeFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [viewMode, setViewMode] = useState<"grid" | "compact">("grid");
+  const [nodeOpenMap, setNodeOpenMap] = useState<Record<string, boolean>>({});
 
   // Selected classroom detail
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -629,6 +659,85 @@ export default function AdminClassroomsPanel({
       return true;
     });
   }, [classrooms, typeFilter, gradeFilter, searchQuery]);
+
+  const classroomTree = useMemo(() => {
+    const byYear = new Map<string, AdminClassroom[]>();
+    for (const cl of filteredClassrooms) {
+      const yr = (cl.academic_year || "").trim() || "Chưa rõ năm học";
+      if (!byYear.has(yr)) byYear.set(yr, []);
+      byYear.get(yr)!.push(cl);
+    }
+
+    const sortedYears = [...byYear.entries()].sort(([a], [b]) =>
+      compareAcademicYearsDesc(a, b)
+    );
+
+    return sortedYears.map(([year, list]) => {
+      const regularList = list.filter((c) => c.class_type !== "review");
+      const reviewList = list
+        .filter((c) => c.class_type === "review")
+        .sort((a, b) => compareClassNamesAsc(a.name, b.name));
+
+      const byGrade = new Map<string, AdminClassroom[]>();
+      for (const cl of regularList) {
+        const g = (cl.grade || "").trim() || "Khác";
+        if (!byGrade.has(g)) byGrade.set(g, []);
+        byGrade.get(g)!.push(cl);
+      }
+
+      const regularGrades = [...byGrade.entries()]
+        .sort(([a], [b]) => compareGradesDesc(a, b))
+        .map(([grade, gradeClasses]) => {
+          const sorted = [...gradeClasses].sort((a, b) =>
+            compareClassNamesAsc(a.name, b.name)
+          );
+          return {
+            grade,
+            classes: sorted,
+            studentCount: sorted.reduce((sum, c) => sum + (c.student_count || 0), 0),
+          };
+        });
+
+      return {
+        year,
+        totalClasses: list.length,
+        totalStudents: list.reduce((sum, c) => sum + (c.student_count || 0), 0),
+        regularCount: regularList.length,
+        regularStudents: regularList.reduce((sum, c) => sum + (c.student_count || 0), 0),
+        regularGrades,
+        reviewClasses: reviewList,
+        reviewStudents: reviewList.reduce((sum, c) => sum + (c.student_count || 0), 0),
+      };
+    });
+  }, [filteredClassrooms]);
+
+  const isSearching = searchQuery.trim().length > 0;
+
+  function isTreeNodeOpen(key: string, defaultOpen: boolean): boolean {
+    if (isSearching) return true;
+    return nodeOpenMap[key] ?? defaultOpen;
+  }
+
+  function toggleTreeNode(key: string, defaultOpen: boolean) {
+    setNodeOpenMap((prev) => ({
+      ...prev,
+      [key]: !(prev[key] ?? defaultOpen),
+    }));
+  }
+
+  function setAllTreeNodes(open: boolean) {
+    const next: Record<string, boolean> = {};
+    for (const yr of classroomTree) {
+      next[`year:${yr.year}`] = open;
+      for (const gr of yr.regularGrades) {
+        next[`grade:${yr.year}:${gr.grade}`] = open;
+      }
+      if (yr.reviewClasses.length > 0) {
+        next[`review:${yr.year}`] = open;
+      }
+    }
+    setNodeOpenMap(next);
+  }
 
   const filteredDetailStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
@@ -1607,10 +1716,56 @@ export default function AdminClassroomsPanel({
               className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl w-48 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
+          {classroomTree.length > 0 && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setAllTreeNodes(true)}
+                className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer"
+                title="Mở tất cả các nhánh"
+              >
+                Mở tất cả
+              </button>
+              <button
+                type="button"
+                onClick={() => setAllTreeNodes(false)}
+                className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer"
+                title="Thu gọn tất cả các nhánh"
+              >
+                Thu gọn
+              </button>
+            </div>
+          )}
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => setViewMode("grid")}
+              title="Hiển thị dạng thẻ"
+              className={`p-1.5 rounded-md transition cursor-pointer ${
+                viewMode === "grid"
+                  ? "bg-white text-blue-600 shadow-2xs"
+                  : "text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("compact")}
+              title="Hiển thị dạng dòng gọn"
+              className={`p-1.5 rounded-md transition cursor-pointer ${
+                viewMode === "compact"
+                  ? "bg-white text-blue-600 shadow-2xs"
+                  : "text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Classrooms grid */}
+      {/* Classrooms Tree View */}
       {loading ? (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {[1, 2, 3].map((i) => (
@@ -1626,117 +1781,376 @@ export default function AdminClassroomsPanel({
           </p>
         </div>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredClassrooms.map((cl) => {
-            const isReview = cl.class_type === "review";
-            const assignedSubjs = cl.subjects.filter((s) => s.teacher_id !== null);
-            return (
-              <div
-                key={cl.id}
-                onClick={() => {
-                  setSelectedId(cl.id);
-                  setDetailTab("students");
-                }}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedId(cl.id);
-                    setDetailTab("students");
-                  }
-                }}
-                className="group bg-white rounded-2xl border border-slate-200/90 p-5 flex flex-col justify-between hover:shadow-md hover:border-blue-300 transition cursor-pointer"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
+        <div className="space-y-4">
+          {(() => {
+            const renderClassroomItem = (cl: AdminClassroom) => {
+              const isReview = cl.class_type === "review";
+              const assignedSubjs = cl.subjects.filter((s) => s.teacher_id !== null);
+
+              if (viewMode === "compact") {
+                return (
+                  <div
+                    key={cl.id}
+                    onClick={() => {
+                      setSelectedId(cl.id);
+                      setDetailTab("students");
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedId(cl.id);
+                        setDetailTab("students");
+                      }
+                    }}
+                    className={`group bg-white rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 hover:shadow-xs transition cursor-pointer ${
+                      isReview
+                        ? "border-amber-200/80 hover:border-amber-400"
+                        : "border-slate-200/90 hover:border-blue-300"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                        className={`font-bold text-sm shrink-0 ${
                           isReview
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-blue-50 text-blue-700"
+                            ? "text-amber-900 group-hover:text-amber-700"
+                            : "text-slate-900 group-hover:text-blue-700"
                         }`}
                       >
-                        {isReview ? "Ôn tốt nghiệp" : "Chính khóa"}
+                        {cl.name}
                       </span>
-                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                        {cl.grade} · {cl.academic_year}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteClassroom(cl);
-                      }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 opacity-80 group-hover:opacity-100 cursor-pointer"
-                      title="Xóa lớp"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <h3 className="text-base font-bold text-slate-900 mt-2.5 group-hover:text-blue-700 transition">
-                    {cl.name}
-                  </h3>
-
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {isReview ? (
-                      cl.review_teachers.length > 0 ? (
-                        cl.review_teachers.map((t) => (
-                          <span
-                            key={t.id}
-                            className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200"
-                          >
-                            GV: {t.name}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-[11px] text-slate-400 italic">
-                          Chưa phân công giáo viên
-                        </span>
-                      )
-                    ) : assignedSubjs.length > 0 ? (
-                      <>
-                        {assignedSubjs.slice(0, 3).map((s) => (
-                          <span
-                            key={s.id}
-                            className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          >
-                            {s.name}: {s.teacher_name}
-                          </span>
-                        ))}
-                        {assignedSubjs.length > 3 && (
-                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                            +{assignedSubjs.length - 3} môn
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        {isReview ? (
+                          cl.review_teachers.length > 0 ? (
+                            cl.review_teachers.map((t) => (
+                              <span
+                                key={t.id}
+                                className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200"
+                              >
+                                GV: {t.name}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic">
+                              Chưa phân công GV
+                            </span>
+                          )
+                        ) : assignedSubjs.length > 0 ? (
+                          <>
+                            {assignedSubjs.slice(0, 3).map((s) => (
+                              <span
+                                key={s.id}
+                                className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              >
+                                {s.name}: {s.teacher_name}
+                              </span>
+                            ))}
+                            {assignedSubjs.length > 3 && (
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                                +{assignedSubjs.length - 3} môn
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">
+                            Chưa phân công GV
                           </span>
                         )}
-                      </>
-                    ) : (
-                      <span className="text-[11px] text-slate-400 italic">
-                        {cl.subjects.length} môn · Chưa phân công GV
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs text-slate-500 shrink-0">
+                      <span>
+                        <strong className="text-slate-800">{cl.student_count}</strong> HS
                       </span>
-                    )}
+                      <span className="hidden sm:inline text-slate-400">
+                        {isReview
+                          ? `${cl.review_teachers.length} GV`
+                          : `${assignedSubjs.length}/${cl.subjects.length} môn`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteClassroom(cl);
+                        }}
+                        className="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                        title="Xóa lớp"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="font-semibold text-blue-600 group-hover:translate-x-0.5 transition">
+                        Quản lý →
+                      </span>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={cl.id}
+                  onClick={() => {
+                    setSelectedId(cl.id);
+                    setDetailTab("students");
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedId(cl.id);
+                      setDetailTab("students");
+                    }
+                  }}
+                  className={`group bg-white rounded-2xl border p-4 flex flex-col justify-between hover:shadow-md transition cursor-pointer ${
+                    isReview
+                      ? "border-amber-200/90 hover:border-amber-400"
+                      : "border-slate-200/90 hover:border-blue-300"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h3
+                        className={`text-base font-bold transition ${
+                          isReview
+                            ? "text-amber-950 group-hover:text-amber-700"
+                            : "text-slate-900 group-hover:text-blue-700"
+                        }`}
+                      >
+                        {cl.name}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteClassroom(cl);
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 opacity-80 group-hover:opacity-100 cursor-pointer shrink-0"
+                        title="Xóa lớp"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {isReview ? (
+                        cl.review_teachers.length > 0 ? (
+                          cl.review_teachers.map((t) => (
+                            <span
+                              key={t.id}
+                              className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200"
+                            >
+                              GV: {t.name}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">
+                            Chưa phân công giáo viên
+                          </span>
+                        )
+                      ) : assignedSubjs.length > 0 ? (
+                        <>
+                          {assignedSubjs.slice(0, 3).map((s) => (
+                            <span
+                              key={s.id}
+                              className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            >
+                              {s.name}: {s.teacher_name}
+                            </span>
+                          ))}
+                          {assignedSubjs.length > 3 && (
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                              +{assignedSubjs.length - 3} môn
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">
+                          {cl.subjects.length} môn · Chưa phân công GV
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-3.5 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                    <span>
+                      <strong className="text-slate-800">{cl.student_count}</strong> học sinh
+                    </span>
+                    <span>
+                      {isReview
+                        ? `${cl.review_teachers.length} GV`
+                        : `${assignedSubjs.length}/${cl.subjects.length} môn có GV`}
+                    </span>
+                    <span className="font-semibold text-blue-600 group-hover:translate-x-0.5 transition">
+                      Quản lý →
+                    </span>
                   </div>
                 </div>
+              );
+            };
 
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                  <span>
-                    <strong className="text-slate-800">{cl.student_count}</strong> học sinh
-                  </span>
-                  <span>
-                    {isReview
-                      ? `${cl.review_teachers.length} GV`
-                      : `${assignedSubjs.length}/${cl.subjects.length} môn có GV`}
-                  </span>
-                  <span className="font-semibold text-blue-600 group-hover:translate-x-0.5 transition">
-                    Quản lý →
-                  </span>
+            return classroomTree.map((yr, yearIdx) => {
+              const yearKey = `year:${yr.year}`;
+              const yearOpen = isTreeNodeOpen(yearKey, yearIdx === 0);
+
+              return (
+                <div
+                  key={yr.year}
+                  className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden"
+                >
+                  {/* Level 1: Academic Year */}
+                  <button
+                    type="button"
+                    onClick={() => toggleTreeNode(yearKey, yearIdx === 0)}
+                    className="w-full px-5 py-3.5 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-left transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      {yearOpen ? (
+                        <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                      )}
+                      {yearOpen ? (
+                        <FolderOpen className="w-5 h-5 text-blue-600 shrink-0" />
+                      ) : (
+                        <Folder className="w-5 h-5 text-slate-400 shrink-0" />
+                      )}
+                      <span className="font-bold text-slate-900 text-sm sm:text-base">
+                        Năm học {yr.year}
+                      </span>
+                      {yearIdx === 0 && (
+                        <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
+                          Hiện tại
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {yr.regularCount > 0 && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">
+                          {yr.regularCount} lớp chính khóa
+                        </span>
+                      )}
+                      {yr.reviewClasses.length > 0 && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold border border-amber-200/70">
+                          {yr.reviewClasses.length} lớp ôn tốt nghiệp
+                        </span>
+                      )}
+                      <span className="text-slate-500 font-medium">
+                        · {yr.totalStudents} học sinh
+                      </span>
+                    </div>
+                  </button>
+
+                  {yearOpen && (
+                    <div className="p-4 sm:p-5 space-y-5">
+                      {/* Branch A: Regular Classes grouped by Grade (12 -> 11 -> 10) */}
+                      {yr.regularGrades.length > 0 && (
+                        <div className="space-y-3">
+                          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-700">
+                            <BookOpen className="w-3.5 h-3.5" />
+                            <span>
+                              Lớp chính khóa ({yr.regularCount} lớp · {yr.regularStudents} HS)
+                            </span>
+                          </div>
+
+                          <div className="pl-3 sm:pl-4 border-l-2 border-blue-100 space-y-3">
+                            {yr.regularGrades.map((gr) => {
+                              const gradeKey = `grade:${yr.year}:${gr.grade}`;
+                              const gradeOpen = isTreeNodeOpen(gradeKey, true);
+                              return (
+                                <div key={gr.grade} className="space-y-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleTreeNode(gradeKey, true)}
+                                    className="w-full flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-blue-50/60 hover:bg-blue-50 border border-blue-100 text-left transition cursor-pointer"
+                                  >
+                                    <div className="flex items-center gap-2">
+                                      {gradeOpen ? (
+                                        <ChevronDown className="w-4 h-4 text-blue-600 shrink-0" />
+                                      ) : (
+                                        <ChevronRight className="w-4 h-4 text-blue-600 shrink-0" />
+                                      )}
+                                      <span className="font-bold text-sm text-slate-800">
+                                        {gr.grade}
+                                      </span>
+                                    </div>
+                                    <span className="text-xs font-semibold text-blue-700">
+                                      {gr.classes.length} lớp · {gr.studentCount} học sinh
+                                    </span>
+                                  </button>
+
+                                  {gradeOpen && (
+                                    <div
+                                      className={
+                                        viewMode === "compact"
+                                          ? "pl-2 sm:pl-4 space-y-2"
+                                          : "pl-2 sm:pl-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5"
+                                      }
+                                    >
+                                      {gr.classes.map((cl) => renderClassroomItem(cl))}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Branch B: Graduation Review Classes (separate amber branch) */}
+                      {yr.reviewClasses.length > 0 && (
+                        <div className="space-y-2.5">
+                          {(() => {
+                            const reviewKey = `review:${yr.year}`;
+                            const reviewOpen = isTreeNodeOpen(reviewKey, true);
+                            return (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTreeNode(reviewKey, true)}
+                                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-amber-50/80 hover:bg-amber-100/70 border border-amber-200/80 text-left transition cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    {reviewOpen ? (
+                                      <ChevronDown className="w-4 h-4 text-amber-700 shrink-0" />
+                                    ) : (
+                                      <ChevronRight className="w-4 h-4 text-amber-700 shrink-0" />
+                                    )}
+                                    <GraduationCap className="w-4 h-4 text-amber-700 shrink-0" />
+                                    <span className="font-bold text-sm text-amber-900">
+                                      Ôn thi tốt nghiệp
+                                    </span>
+                                  </div>
+                                  <span className="text-xs font-semibold text-amber-800">
+                                    {yr.reviewClasses.length} lớp · {yr.reviewStudents} học sinh
+                                  </span>
+                                </button>
+
+                                {reviewOpen && (
+                                  <div className="pl-3 sm:pl-4 border-l-2 border-amber-200/80">
+                                    <div
+                                      className={
+                                        viewMode === "compact"
+                                          ? "space-y-2"
+                                          : "grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5"
+                                      }
+                                    >
+                                      {yr.reviewClasses.map((cl) => renderClassroomItem(cl))}
+                                    </div>
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
-            );
-          })}
+              );
+            });
+          })()}
         </div>
       )}
 
