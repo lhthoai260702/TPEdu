@@ -105,9 +105,9 @@ function splitMultipleChoiceOptions(rawBlock: string): {
   options: { A: string; B: string; C: string; D: string };
   detectedCorrect: string;
 } {
-  // Find positions of A., B., C., D. (possibly wrapped in [!b!u!cl:$A.$] or inline after space/newline/tab/closing tag "$]")
+  // Find positions of A., B., C., D. (possibly wrapped in [!b!u!cl:$A.$], split across runs like [!b:$A$]. or [!b!u:$C$][!u:$.$], or inline after space/newline/tab/closing tag "$]")
   const optRegex =
-    /(?:^|[\n\t]|\s+|\$\])(\[(?:![a-z]+)+:\$)?([A-D])\.\s*(?:\$\])?\s*/g;
+    /(?:^|[\n\t]|\s+|\$\])(\[(?:![a-z]+)+:\$)?([A-D])(\$\])?(\[(?:![a-z]+)+:\$)?\.\s*(\$\])?\s*/g;
   const matches: Array<{
     letter: "A" | "B" | "C" | "D";
     index: number;
@@ -115,6 +115,7 @@ function splitMultipleChoiceOptions(rawBlock: string): {
     end: number;
     rawMarker: string;
     openTag: string;
+    hasUnclosedTag: boolean;
   }> = [];
   let m: RegExpExecArray | null;
 
@@ -129,6 +130,12 @@ function splitMultipleChoiceOptions(rawBlock: string): {
     const startsWithClosingTag = m[0].startsWith("$]");
     const markerStart = startsWithClosingTag ? m.index + 2 : m.index;
     const openTag = m[1] || "";
+    const letterCloseTag = m[3] || "";
+    const dotOpenTag = m[4] || "";
+    const dotCloseTag = m[5] || "";
+    const hasUnclosedTag = dotOpenTag
+      ? !dotCloseTag
+      : Boolean(openTag && !letterCloseTag && !dotCloseTag);
 
     matches.push({
       letter,
@@ -137,6 +144,7 @@ function splitMultipleChoiceOptions(rawBlock: string): {
       end: m.index + m[0].length,
       rawMarker: m[0],
       openTag,
+      hasUnclosedTag,
     });
   }
 
@@ -157,9 +165,9 @@ function splitMultipleChoiceOptions(rawBlock: string): {
     const next = matches[i + 1];
     let slice = rawBlock.slice(cur.end, next ? next.index : rawBlock.length).trim();
 
-    // If the option marker opened a formatting tag (e.g. "[!b!u!cl:$B. text$]") without closing it right after "B.",
+    // If the option marker opened a formatting tag (e.g. "[!b!u!cl:$B. text$]") without closing it inside the marker,
     // strip the orphan trailing "$]" so the option text stays clean.
-    if (cur.openTag && !cur.rawMarker.endsWith("$]") && slice.endsWith("$]")) {
+    if (cur.hasUnclosedTag && slice.endsWith("$]")) {
       slice = slice.slice(0, -2).trim();
     }
 
@@ -203,17 +211,22 @@ function splitTrueFalseOptions(rawBlock: string): {
     const m = plain.match(/^([a-d])[.)]\s*(.*)$/);
     if (m && letterMap[m[1]]) {
       currentOpt = letterMap[m[1]];
-      const leadMatch = line.match(/^\s*(\[(?:![a-z]+)+:\$)?([a-d])[.)]\s*(\$\])?\s*/);
+      const leadRegex =
+        /^\s*(\[(?:![a-z]+)+:\$)?([a-d])(\$\])?(\[(?:![a-z]+)+:\$)?[.)]\s*(\$\])?\s*/;
+      const leadMatch = line.match(leadRegex);
       const leadTag = leadMatch?.[1] || "";
-      if (leadTag.includes("!u") || leadTag.includes("!hl")) {
+      const punctTag = leadMatch?.[4] || "";
+      const markerTags = `${leadTag}${punctTag}`;
+      if (markerTags.includes("!u") || markerTags.includes("!hl")) {
         tfDetected[currentOpt] = true;
         anyUnderlineDetected = true;
       }
       // Remove the leading a./b./c./d. marker while preserving formatting in the rest of the line
-      let cleaned = line
-        .replace(/^\s*(?:\[(?:![a-z]+)+:\$)?[a-d][.)]\s*(?:\$\])?\s*/, "")
-        .trim();
-      if (leadTag && !leadMatch?.[3] && cleaned.endsWith("$]")) {
+      let cleaned = line.replace(leadRegex, "").trim();
+      const hasUnclosedTag = punctTag
+        ? !leadMatch?.[5]
+        : Boolean(leadTag && !leadMatch?.[3] && !leadMatch?.[5]);
+      if (hasUnclosedTag && cleaned.endsWith("$]")) {
         cleaned = cleaned.slice(0, -2).trim();
       }
       options[currentOpt] = cleaned;
@@ -510,7 +523,10 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
       currentQNum = Number(qMatch[1]);
       // Strip the leading "Câu X." prefix from rawLine while preserving inline formatting tags
       const strippedFirst = rawLine
-        .replace(/^\s*(?:\[(?:![a-z]+)+:\$)?Câu\s+\d+[.:]?\s*(?:\$\])?\s*/i, "")
+        .replace(
+          /^\s*(?:\[(?:![a-z]+)+:\$)?Câu\s+\d+(?:\$\])?(?:\[(?:![a-z]+)+:\$)?[.:]?\s*(?:\$\])?\s*/i,
+          ""
+        )
         .trim();
       currentQRawLines = [strippedFirst];
       continue;
