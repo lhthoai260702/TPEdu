@@ -3,7 +3,10 @@ import { getDb } from "@/lib/db";
 import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser } from "@/lib/auth";
 import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
-import { getTeacherAccessibleClassrooms } from "@/lib/classroom-access";
+import {
+  getSchoolRegularClassrooms,
+  getTeacherAccessibleClassrooms,
+} from "@/lib/classroom-access";
 
 interface AssignedStudentRow {
   id: number;
@@ -98,6 +101,11 @@ export async function GET(
     exam.classroom_id
   );
 
+  const canCreateSchoolExam = Boolean(user.permissions.school_exams);
+  const schoolClassrooms = canCreateSchoolExam
+    ? await getSchoolRegularClassrooms(db)
+    : [];
+
   return NextResponse.json({
     exam: {
       ...exam,
@@ -107,6 +115,8 @@ export async function GET(
     questions,
     submissions,
     assigned_students: assignedStudents,
+    can_create_school_exam: canCreateSchoolExam,
+    school_classrooms: schoolClassrooms,
   });
 }
 
@@ -218,17 +228,23 @@ export async function PATCH(
     : null;
 
   if (targetClassroomIds !== null) {
-    const accessible = await getTeacherAccessibleClassrooms(db, user.id);
+    const canCreateSchoolExam = Boolean(user.permissions.school_exams);
+    const [accessible, schoolRegular] = await Promise.all([
+      getTeacherAccessibleClassrooms(db, user.id),
+      canCreateSchoolExam ? getSchoolRegularClassrooms(db) : Promise.resolve([]),
+    ]);
     const accessibleById = new Map(accessible.map((c) => [c.id, c]));
+    const schoolRegularById = new Map(schoolRegular.map((c) => [c.id, c]));
     for (const cid of targetClassroomIds) {
       const access = accessibleById.get(cid);
-      if (!access) {
+      const regularClass = canCreateSchoolExam ? schoolRegularById.get(cid) : undefined;
+      if (!access && !regularClass) {
         return NextResponse.json(
           { error: "Bạn không được phân công giảng dạy một trong các lớp đã chọn." },
           { status: 403 }
         );
       }
-      if (!subjectName && access.class_type === "regular" && access.assigned_subjects.length > 0) {
+      if (!subjectName && access && access.class_type === "regular" && access.assigned_subjects.length > 0) {
         subjectName = access.assigned_subjects[0].name;
       }
     }

@@ -5,13 +5,12 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import DocxSplitEditor from "@/components/DocxSplitEditor";
+import ExamClassroomScopePicker, {
+  type ExamScope,
+  type PickerClassroomOption,
+} from "@/components/ExamClassroomScopePicker";
 import { ArrowLeft, Award, Eye, EyeOff, Plus, Trash2, Save, CheckCircle2, Upload } from "lucide-react";
 import { type ExamResultMode } from "@/lib/utils";
-
-interface ClassroomOption {
-  id: number;
-  name: string;
-}
 
 interface QuestionDraft {
   content: string;
@@ -36,7 +35,12 @@ function emptyQuestion(): QuestionDraft {
 export default function NewExamPage() {
   const router = useRouter();
   const [mode, setMode] = useState<"docx" | "manual">("docx");
-  const [classrooms, setClassrooms] = useState<ClassroomOption[]>([]);
+  const [classrooms, setClassrooms] = useState<PickerClassroomOption[]>([]);
+  const [schoolClassrooms, setSchoolClassrooms] = useState<PickerClassroomOption[]>([]);
+  const [canCreateSchoolExam, setCanCreateSchoolExam] = useState(false);
+  const [scope, setScope] = useState<ExamScope>("class");
+  const [targetGrade, setTargetGrade] = useState("");
+  const [subjectName, setSubjectName] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [classroomIds, setClassroomIds] = useState<number[]>([]);
@@ -52,9 +56,14 @@ export default function NewExamPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch("/api/classrooms")
+    fetch("/api/exams")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setClassrooms(d.classrooms || []));
+      .then((d) => {
+        if (!d) return;
+        setClassrooms(d.classrooms || []);
+        setCanCreateSchoolExam(Boolean(d.can_create_school_exam));
+        setSchoolClassrooms(d.school_classrooms || []);
+      });
 
     if (typeof window !== "undefined" && window.location.search.includes("mode=manual")) {
       setMode("manual");
@@ -65,6 +74,8 @@ export default function NewExamPage() {
     return (
       <DocxSplitEditor
         classrooms={classrooms}
+        schoolClassrooms={schoolClassrooms}
+        canCreateSchoolExam={canCreateSchoolExam}
         onSwitchManual={() => setMode("manual")}
       />
     );
@@ -103,6 +114,9 @@ export default function NewExamPage() {
         title,
         description,
         classroom_ids: classroomIds,
+        scope,
+        target_grade: targetGrade,
+        subject_name: subjectName,
         duration_minutes: durationMinutes,
         is_published: isPublished,
         show_answers: showAnswers,
@@ -177,34 +191,19 @@ export default function NewExamPage() {
             />
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Giao cho lớp ({classroomIds.length > 0 ? `đã chọn ${classroomIds.length}` : "Giao tự do"})
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {classrooms.map((c) => {
-                const selected = classroomIds.includes(c.id);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() =>
-                      setClassroomIds((prev) =>
-                        prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id]
-                      )
-                    }
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                      selected
-                        ? "bg-blue-600 border-blue-600 text-white"
-                        : "bg-white border-slate-200 text-slate-700 hover:border-blue-300"
-                    }`}
-                  >
-                    {c.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <ExamClassroomScopePicker
+            classrooms={classrooms}
+            schoolClassrooms={schoolClassrooms}
+            canCreateSchoolExam={canCreateSchoolExam}
+            scope={scope}
+            targetGrade={targetGrade}
+            classroomIds={classroomIds}
+            subjectName={subjectName}
+            onChangeScope={setScope}
+            onChangeTargetGrade={setTargetGrade}
+            onChangeClassroomIds={setClassroomIds}
+            onChangeSubjectName={setSubjectName}
+          />
 
           <div className="grid sm:grid-cols-3 gap-4">
             <div>

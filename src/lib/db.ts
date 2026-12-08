@@ -9,7 +9,7 @@ import { splitMultipleChoiceOptions } from "./azota-markup";
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
 
 export interface RunResult {
   changes: number;
@@ -442,6 +442,12 @@ async function initSchema(db: DbClient) {
   }
   if (!examColsV9.some((c) => c.name === "subject_name")) {
     await db.exec("ALTER TABLE exams ADD COLUMN subject_name TEXT DEFAULT ''");
+  }
+  if (!examColsV9.some((c) => c.name === "scope")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN scope TEXT NOT NULL DEFAULT 'class'");
+  }
+  if (!examColsV9.some((c) => c.name === "target_grade")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN target_grade TEXT DEFAULT ''");
   }
 
   const assignColsV9 = await db.all<{ name: string }>("PRAGMA table_info(assignments)");

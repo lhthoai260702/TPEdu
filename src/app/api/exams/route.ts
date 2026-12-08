@@ -3,7 +3,10 @@ import { getDb } from "@/lib/db";
 import { recordAuditLog } from "@/lib/audit-log";
 import { generateCode, getCurrentUser } from "@/lib/auth";
 import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
-import { getTeacherAccessibleClassrooms } from "@/lib/classroom-access";
+import {
+  getSchoolRegularClassrooms,
+  getTeacherAccessibleClassrooms,
+} from "@/lib/classroom-access";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -18,7 +21,8 @@ export async function GET() {
   }
 
   const db = await getDb();
-  const [rawExams, accessibleClassrooms] = await Promise.all([
+  const canCreateSchoolExam = Boolean(user.permissions.school_exams);
+  const [rawExams, accessibleClassrooms, schoolClassrooms] = await Promise.all([
     db.all<
       Record<string, unknown> & {
         classroom_id: number | null;
@@ -27,7 +31,7 @@ export async function GET() {
     >(
       `SELECT e.id, e.teacher_id, e.classroom_id, e.subject_id, e.subject_name, e.title, e.description,
               e.duration_minutes, e.share_code, e.is_published, e.show_answers,
-              e.shuffle_questions, e.max_attempts, e.start_time, e.due_date, e.created_at,
+              e.shuffle_questions, e.max_attempts, e.start_time, e.due_date, e.scope, e.target_grade, e.created_at,
               COALESCE(
                 (SELECT GROUP_CONCAT(cl2.name, ', ')
                  FROM exam_classrooms ec
@@ -48,6 +52,7 @@ export async function GET() {
       user.id
     ),
     getTeacherAccessibleClassrooms(db, user.id),
+    canCreateSchoolExam ? getSchoolRegularClassrooms(db) : Promise.resolve([]),
   ]);
 
   const classrooms = accessibleClassrooms
@@ -80,7 +85,12 @@ export async function GET() {
     };
   });
 
-  return NextResponse.json({ exams, classrooms });
+  return NextResponse.json({
+    exams,
+    classrooms,
+    can_create_school_exam: canCreateSchoolExam,
+    school_classrooms: schoolClassrooms,
+  });
 }
 
 interface QuestionInput {
@@ -169,8 +179,25 @@ export async function POST(request: Request) {
   }
 
   const db = await getDb();
-  const accessible = await getTeacherAccessibleClassrooms(db, user.id);
+  const canCreateSchoolExam = Boolean(user.permissions.school_exams);
+  const rawScope = String(body.scope || "class").trim();
+  const scope: "class" | "grade" | "school" =
+    rawScope === "grade" || rawScope === "school" ? rawScope : "class";
+  const targetGrade = scope === "grade" ? String(body.target_grade || "").trim() : "";
+
+  if (scope !== "class" && !canCreateSchoolExam) {
+    return NextResponse.json(
+      { error: "Tài khoản chưa được cấp quyền tạo đề thi cấp Khối / Toàn trường." },
+      { status: 403 }
+    );
+  }
+
+  const [accessible, schoolRegular] = await Promise.all([
+    getTeacherAccessibleClassrooms(db, user.id),
+    canCreateSchoolExam ? getSchoolRegularClassrooms(db) : Promise.resolve([]),
+  ]);
   const accessibleById = new Map(accessible.map((c) => [c.id, c]));
+  const schoolRegularById = new Map(schoolRegular.map((c) => [c.id, c]));
 
   // Verify teacher has access to every selected classroom & auto-resolve subject
   let resolvedSubjectName = String(body.subject_name || "").trim();
@@ -178,13 +205,14 @@ export async function POST(request: Request) {
 
   for (const cid of rawClassroomIds) {
     const access = accessibleById.get(cid);
-    if (!access) {
+    const regularClass = canCreateSchoolExam ? schoolRegularById.get(cid) : undefined;
+    if (!access && !regularClass) {
       return NextResponse.json(
         { error: "Bạn không được phân công giảng dạy một trong các lớp đã chọn." },
         { status: 403 }
       );
     }
-    if (!resolvedSubjectName && access.class_type === "regular" && access.assigned_subjects.length > 0) {
+    if (!resolvedSubjectName && access && access.class_type === "regular" && access.assigned_subjects.length > 0) {
       resolvedSubjectName = access.assigned_subjects[0].name;
       resolvedSubjectId = access.assigned_subjects[0].id;
     }
@@ -197,8 +225,8 @@ export async function POST(request: Request) {
 
   const examId = await db.transaction(async (tx) => {
     const examRes = await tx.run(
-      `INSERT INTO exams (teacher_id, classroom_id, subject_id, subject_name, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, max_attempts, start_time, due_date, raw_markup, assets_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO exams (teacher_id, classroom_id, subject_id, subject_name, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, max_attempts, start_time, due_date, scope, target_grade, raw_markup, assets_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       user.id,
       classroomId,
       resolvedSubjectId,
@@ -213,6 +241,8 @@ export async function POST(request: Request) {
       maxAttempts,
       startTime,
       dueDate,
+      scope,
+      targetGrade,
       rawMarkup,
       assetsJson
     );

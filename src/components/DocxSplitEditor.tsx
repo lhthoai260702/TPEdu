@@ -23,24 +23,26 @@ import {
   EyeOff,
   X,
   Clock,
-  Users,
   Calculator,
   Shuffle,
   Repeat,
 } from "lucide-react";
-
-interface ClassroomOption {
-  id: number;
-  name: string;
-}
+import ExamClassroomScopePicker, {
+  type ExamScope,
+  type PickerClassroomOption,
+} from "./ExamClassroomScopePicker";
 
 interface DocxSplitEditorProps {
-  classrooms: ClassroomOption[];
+  classrooms: PickerClassroomOption[];
+  schoolClassrooms?: PickerClassroomOption[];
+  canCreateSchoolExam?: boolean;
   onSwitchManual: () => void;
 }
 
 export default function DocxSplitEditor({
   classrooms,
+  schoolClassrooms = [],
+  canCreateSchoolExam = false,
   onSwitchManual,
 }: DocxSplitEditorProps) {
   const router = useRouter();
@@ -48,6 +50,9 @@ export default function DocxSplitEditor({
 
   const [title, setTitle] = useState("Đề thi mới từ file Word");
   const [classroomIds, setClassroomIds] = useState<number[]>([]);
+  const [scope, setScope] = useState<ExamScope>("class");
+  const [targetGrade, setTargetGrade] = useState("");
+  const [subjectName, setSubjectName] = useState("");
   const [durationMinutes, setDurationMinutes] = useState(50);
   const [showAnswers, setShowAnswers] = useState<ExamResultMode>(0);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
@@ -65,12 +70,6 @@ export default function DocxSplitEditor({
     short_answer: 0.25,
     essay: 1.0,
   });
-
-  function toggleClassroom(id: number) {
-    setClassroomIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  }
 
   const [markup, setMarkup] = useState("");
   const [assets, setAssets] = useState<Record<string, AssetItem>>({});
@@ -206,6 +205,9 @@ export default function DocxSplitEditor({
             parsed.summary.part4 > 0 ? `, ${parsed.summary.part4} câu tự luận` : ""
           }.`,
           classroom_ids: classroomIds,
+          scope,
+          target_grade: targetGrade,
+          subject_name: subjectName,
           duration_minutes: durationMinutes,
           is_published: isPublished,
           show_answers: showAnswers,
@@ -942,64 +944,19 @@ export default function DocxSplitEditor({
                     />
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
-                        <Users className="w-4 h-4 text-blue-600" />
-                        <span>
-                          Lớp thi{" "}
-                          {classroomIds.length > 0 ? (
-                            <span className="text-blue-600">({classroomIds.length} lớp)</span>
-                          ) : (
-                            <span className="text-slate-400 font-normal">(Giao tự do)</span>
-                          )}
-                        </span>
-                      </label>
-                      {classrooms.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setClassroomIds(
-                              classroomIds.length === classrooms.length
-                                ? []
-                                : classrooms.map((c) => c.id)
-                            )
-                          }
-                          className="text-xs font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
-                        >
-                          {classroomIds.length === classrooms.length
-                            ? "Bỏ chọn tất cả"
-                            : "Chọn tất cả"}
-                        </button>
-                      )}
-                    </div>
-                    {classrooms.length === 0 ? (
-                      <div className="text-xs text-slate-400 p-3 rounded-xl border border-dashed border-slate-200">
-                        Chưa có lớp học nào. Đề sẽ được giao tự do qua link.
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50/50 max-h-32 overflow-y-auto">
-                        {classrooms.map((c) => {
-                          const selected = classroomIds.includes(c.id);
-                          return (
-                            <button
-                              key={c.id}
-                              type="button"
-                              onClick={() => toggleClassroom(c.id)}
-                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                                selected
-                                  ? "bg-blue-600 border-blue-600 text-white shadow-2xs"
-                                  : "bg-white border-slate-200 text-slate-700 hover:border-blue-300"
-                              }`}
-                            >
-                              {selected && <Check className="w-3.5 h-3.5" />}
-                              <span>{c.name}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                  <ExamClassroomScopePicker
+                    classrooms={classrooms}
+                    schoolClassrooms={schoolClassrooms}
+                    canCreateSchoolExam={canCreateSchoolExam}
+                    scope={scope}
+                    targetGrade={targetGrade}
+                    classroomIds={classroomIds}
+                    subjectName={subjectName}
+                    onChangeScope={setScope}
+                    onChangeTargetGrade={setTargetGrade}
+                    onChangeClassroomIds={setClassroomIds}
+                    onChangeSubjectName={setSubjectName}
+                  />
 
                   <div className="grid sm:grid-cols-2 gap-3.5">
                     <div>

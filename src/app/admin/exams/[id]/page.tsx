@@ -29,6 +29,7 @@ import {
   Save,
   RotateCcw,
   Pencil,
+  Download,
 } from "lucide-react";
 
 interface ExamDetail {
@@ -48,11 +49,15 @@ interface ExamDetail {
   classrooms?: ClassroomOption[];
   assets_json?: string;
   classroom_name: string | null;
+  scope?: "class" | "grade" | "school";
+  target_grade?: string;
 }
 
 interface ClassroomOption {
   id: number;
   name: string;
+  grade?: string;
+  class_type?: "regular" | "review";
 }
 
 interface Question {
@@ -103,6 +108,9 @@ export default function AdminExamDetailPage() {
 
   const [exam, setExam] = useState<ExamDetail | null>(null);
   const [classrooms, setClassrooms] = useState<ClassroomOption[]>([]);
+  const [schoolClassrooms, setSchoolClassrooms] = useState<ClassroomOption[]>([]);
+  const [canCreateSchoolExam, setCanCreateSchoolExam] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [assignedStudents, setAssignedStudents] = useState<AssignedStudent[]>([]);
@@ -163,6 +171,8 @@ export default function AdminExamDetailPage() {
         setQuestions(d.questions || []);
         setSubmissions(d.submissions || []);
         setAssignedStudents(d.assigned_students || []);
+        setCanCreateSchoolExam(Boolean(d.can_create_school_exam));
+        setSchoolClassrooms(d.school_classrooms || []);
       }
       if (c) {
         setClassrooms(c.classrooms || []);
@@ -170,12 +180,8 @@ export default function AdminExamDetailPage() {
     });
   }, [id]);
 
-  async function toggleExamClassroom(cid: number) {
+  async function setExamClassrooms(nextIds: number[]) {
     if (!exam) return;
-    const current = exam.classroom_ids || (exam.classroom_id ? [exam.classroom_id] : []);
-    const nextIds = current.includes(cid)
-      ? current.filter((x) => x !== cid)
-      : [...current, cid];
     const res = await fetch(`/api/exams/${exam.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -187,6 +193,52 @@ export default function AdminExamDetailPage() {
       if (Array.isArray(data.assigned_students)) {
         setAssignedStudents(data.assigned_students);
       }
+    }
+  }
+
+  async function toggleExamClassroom(cid: number) {
+    if (!exam) return;
+    const current = exam.classroom_ids || (exam.classroom_id ? [exam.classroom_id] : []);
+    const nextIds = current.includes(cid)
+      ? current.filter((x) => x !== cid)
+      : [...current, cid];
+    await setExamClassrooms(nextIds);
+  }
+
+  async function toggleExamClassroomGroup(ids: number[]) {
+    if (!exam || ids.length === 0) return;
+    const current = exam.classroom_ids || (exam.classroom_id ? [exam.classroom_id] : []);
+    const allSelected = ids.every((id) => current.includes(id));
+    const nextIds = allSelected
+      ? current.filter((id) => !ids.includes(id))
+      : [...new Set([...current, ...ids])];
+    await setExamClassrooms(nextIds);
+  }
+
+  async function handleExportScoreboard() {
+    if (!exam || exportingExcel) return;
+    setExportingExcel(true);
+    try {
+      const params = new URLSearchParams({
+        attempt: String(attemptTab),
+        class: selectedClassFilter,
+      });
+      const res = await fetch(`/api/exams/${exam.id}/export?${params.toString()}`);
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const nameMatch = disposition.match(/filename="([^"]+)"/);
+      const filename = nameMatch?.[1] || `bang-diem-de-${exam.id}.xlsx`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportingExcel(false);
     }
   }
 
@@ -732,42 +784,121 @@ export default function AdminExamDetailPage() {
                         className="fixed inset-0 z-20"
                         onClick={() => setShowClassDropdown(false)}
                       />
-                      <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-30 space-y-1">
-                        <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 uppercase">
-                          Chọn các lớp thi
+                      <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-30 space-y-1 max-h-80 overflow-y-auto">
+                        <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 uppercase flex items-center justify-between">
+                          <span>Chọn các lớp thi</span>
+                          {canCreateSchoolExam && (
+                            <span className="text-[10px] text-indigo-600 normal-case font-semibold">
+                              Cấp Khối/Trường
+                            </span>
+                          )}
                         </div>
-                        {classrooms.length === 0 ? (
-                          <div className="px-2.5 py-2 text-xs text-slate-400">
-                            Chưa có lớp học nào.
-                          </div>
-                        ) : (
-                          classrooms.map((c) => {
-                            const checked = selectedClassIds.includes(c.id);
+                        {(() => {
+                          const mergedMap = new Map<number, ClassroomOption>();
+                          for (const c of classrooms) mergedMap.set(c.id, c);
+                          if (canCreateSchoolExam) {
+                            for (const c of schoolClassrooms) {
+                              if (!mergedMap.has(c.id)) mergedMap.set(c.id, c);
+                            }
+                          }
+                          const allSelectable = [...mergedMap.values()];
+                          if (allSelectable.length === 0) {
                             return (
-                              <button
-                                key={c.id}
-                                type="button"
-                                onClick={() => toggleExamClassroom(c.id)}
-                                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
-                                  checked
-                                    ? "bg-blue-50 text-blue-800 font-semibold"
-                                    : "text-slate-700 hover:bg-slate-50"
-                                }`}
-                              >
-                                <span className="truncate">{c.name}</span>
-                                <span
-                                  className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                              <div className="px-2.5 py-2 text-xs text-slate-400">
+                                Chưa có lớp học nào.
+                              </div>
+                            );
+                          }
+                          if (!canCreateSchoolExam) {
+                            return allSelectable.map((c) => {
+                              const checked = selectedClassIds.includes(c.id);
+                              return (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  onClick={() => toggleExamClassroom(c.id)}
+                                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                                     checked
-                                      ? "bg-blue-600 border-blue-600 text-white"
-                                      : "border-slate-300 bg-white"
+                                      ? "bg-blue-50 text-blue-800 font-semibold"
+                                      : "text-slate-700 hover:bg-slate-50"
                                   }`}
                                 >
-                                  {checked && <Check className="w-3 h-3" />}
-                                </span>
-                              </button>
+                                  <span className="truncate">{c.name}</span>
+                                  <span
+                                    className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                                      checked
+                                        ? "bg-blue-600 border-blue-600 text-white"
+                                        : "border-slate-300 bg-white"
+                                    }`}
+                                  >
+                                    {checked && <Check className="w-3 h-3" />}
+                                  </span>
+                                </button>
+                              );
+                            });
+                          }
+
+                          const byGrade = new Map<string, ClassroomOption[]>();
+                          for (const c of allSelectable) {
+                            const g = (c.grade || "Khác").trim() || "Khác";
+                            if (!byGrade.has(g)) byGrade.set(g, []);
+                            byGrade.get(g)!.push(c);
+                          }
+                          const sortedGroups = [...byGrade.entries()].sort((a, b) =>
+                            a[0].localeCompare(b[0], "vi")
+                          );
+                          return sortedGroups.map(([gradeName, list]) => {
+                            const groupIds = list.map((c) => c.id);
+                            const allInGroup = groupIds.every((gid) =>
+                              selectedClassIds.includes(gid)
                             );
-                          })
-                        )}
+                            return (
+                              <div key={gradeName} className="pt-1 first:pt-0">
+                                <div className="px-2.5 py-1 flex items-center justify-between">
+                                  <span className="text-[10px] font-bold uppercase text-slate-400">
+                                    {gradeName}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleExamClassroomGroup(groupIds)}
+                                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                                  >
+                                    {allInGroup ? "Bỏ khối" : "Chọn khối"}
+                                  </button>
+                                </div>
+                                {list
+                                  .slice()
+                                  .sort((a, b) => a.name.localeCompare(b.name, "vi"))
+                                  .map((c) => {
+                                    const checked = selectedClassIds.includes(c.id);
+                                    return (
+                                      <button
+                                        key={c.id}
+                                        type="button"
+                                        onClick={() => toggleExamClassroom(c.id)}
+                                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                                          checked
+                                            ? "bg-blue-50 text-blue-800 font-semibold"
+                                            : "text-slate-700 hover:bg-slate-50"
+                                        }`}
+                                      >
+                                        <span className="truncate">{c.name}</span>
+                                        <span
+                                          className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                                            checked
+                                              ? "bg-blue-600 border-blue-600 text-white"
+                                              : "border-slate-300 bg-white"
+                                          }`}
+                                        >
+                                          {checked && <Check className="w-3 h-3" />}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                              </div>
+                            );
+                          });
+                        })()}
                       </div>
                     </>
                   )}
@@ -1317,40 +1448,52 @@ export default function AdminExamDetailPage() {
                     </button>
                   </div>
 
-                  {allClassNames.length > 1 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedClassFilter("ALL")}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                          selectedClassFilter === "ALL"
-                            ? "bg-slate-800 border-slate-800 text-white"
-                            : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
-                        }`}
-                      >
-                        Tất cả lớp ({activeSubmissions.length})
-                      </button>
-                      {allClassNames.map((className) => {
-                        const cnt =
-                          groupedByClass.find(([cls]) => cls === className)?.[1].submissions
-                            .length ?? 0;
-                        return (
-                          <button
-                            key={className}
-                            type="button"
-                            onClick={() => setSelectedClassFilter(className)}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                              selectedClassFilter === className
-                                ? "bg-blue-600 border-blue-600 text-white"
-                                : "bg-white border-slate-200 text-slate-600 hover:border-blue-300"
-                            }`}
-                          >
-                            {className} ({cnt})
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {allClassNames.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedClassFilter("ALL")}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                            selectedClassFilter === "ALL"
+                              ? "bg-slate-800 border-slate-800 text-white"
+                              : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+                          }`}
+                        >
+                          Tất cả lớp ({activeSubmissions.length})
+                        </button>
+                        {allClassNames.map((className) => {
+                          const cnt =
+                            groupedByClass.find(([cls]) => cls === className)?.[1].submissions
+                              .length ?? 0;
+                          return (
+                            <button
+                              key={className}
+                              type="button"
+                              onClick={() => setSelectedClassFilter(className)}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                                selectedClassFilter === className
+                                  ? "bg-blue-600 border-blue-600 text-white"
+                                  : "bg-white border-slate-200 text-slate-600 hover:border-blue-300"
+                              }`}
+                            >
+                              {className} ({cnt})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleExportScoreboard}
+                      disabled={exportingExcel}
+                      title="Xuất bảng điểm Excel (.xlsx) theo bộ lọc hiện tại"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{exportingExcel ? "Đang xuất..." : "Xuất bảng điểm"}</span>
+                    </button>
+                  </div>
                 </div>
               );
             })()}

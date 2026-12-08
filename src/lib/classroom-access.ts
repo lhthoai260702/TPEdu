@@ -80,6 +80,32 @@ export async function getTeacherAccessibleClassrooms(
   }));
 }
 
+export interface SchoolRegularClassroomRow {
+  id: number;
+  name: string;
+  grade: string;
+  academic_year: string;
+  class_type: ClassroomType;
+}
+
+/**
+ * Returns all regular classrooms across the school (for teachers with `school_exams` permission).
+ */
+export async function getSchoolRegularClassrooms(
+  db: DbExecutor
+): Promise<SchoolRegularClassroomRow[]> {
+  const rows = await db.all<SchoolRegularClassroomRow>(
+    `SELECT id, name, grade, academic_year, COALESCE(class_type, 'regular') as class_type
+     FROM classrooms
+     WHERE COALESCE(class_type, 'regular') = 'regular'
+     ORDER BY grade ASC, name ASC`
+  );
+  return rows.sort((a, b) => {
+    const g = (a.grade || "").localeCompare(b.grade || "", "vi");
+    return g !== 0 ? g : a.name.localeCompare(b.name, "vi");
+  });
+}
+
 /**
  * Checks whether a teacher has access to a specific classroom.
  * Returns the classroom row + assigned subjects, or null if not assigned.

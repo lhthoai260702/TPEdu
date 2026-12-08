@@ -2,6 +2,7 @@ export type TeacherPermissionKey =
   | "classes"
   | "classroom_games"
   | "exams"
+  | "school_exams"
   | "assignments"
   | "exam_mixer"
   | "omr_grader";
@@ -41,6 +42,14 @@ export const TEACHER_PERMISSION_LIST: TeacherPermissionMeta[] = [
     group: "Kiểm tra & Đánh giá Online",
   },
   {
+    key: "school_exams",
+    label: "Tạo & giao đề thi cấp Khối / Toàn trường",
+    shortLabel: "Đề cấp Khối/Trường",
+    description: "Chọn giao đề thi chung cho các lớp chính khóa theo khối hoặc toàn trường (tùy chọn từng lớp, VD: ban Tự nhiên / Xã hội).",
+    group: "Kiểm tra & Đánh giá Online",
+    requires: "exams",
+  },
+  {
     key: "assignments",
     label: "Bài tập về nhà (Tự luận / Nộp ảnh)",
     shortLabel: "Bài tập",
@@ -67,6 +76,7 @@ export const EMPTY_TEACHER_PERMISSIONS: TeacherPermissions = {
   classes: false,
   classroom_games: false,
   exams: false,
+  school_exams: false,
   assignments: false,
   exam_mixer: false,
   omr_grader: false,
@@ -76,6 +86,7 @@ export const ALL_TEACHER_PERMISSIONS: TeacherPermissions = {
   classes: true,
   classroom_games: true,
   exams: true,
+  school_exams: true,
   assignments: true,
   exam_mixer: true,
   omr_grader: true,
@@ -103,9 +114,12 @@ export function normalizeTeacherPermissions(
     }
   }
 
-  // Dependency enforcement: classroom_games requires classes
+  // Dependency enforcement
   if (base.classroom_games && !base.classes) {
     base.classes = true;
+  }
+  if (base.school_exams && !base.exams) {
+    base.exams = true;
   }
 
   return base;
