@@ -4,11 +4,12 @@ import fs from "fs";
 import bcrypt from "bcryptjs";
 import { encryptPasswordForVault } from "./password-vault";
 import { DEFAULT_THPT_SUBJECTS, GRADE_OPTIONS } from "./classroom-constants";
+import { splitMultipleChoiceOptions } from "./azota-markup";
 
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 
 export interface RunResult {
   changes: number;
@@ -460,6 +461,57 @@ async function initSchema(db: DbClient) {
   }
 
   await migrateExistingDataToV9(db);
+  await migrateRepairSplitOptionsV11(db);
+}
+
+async function migrateRepairSplitOptionsV11(db: DbClient) {
+  await db.exec(
+    "CREATE TABLE IF NOT EXISTS _app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+  );
+  const doneFlag = await db.get<{ value: string }>(
+    "SELECT value FROM _app_meta WHERE key = 'migrate_v11_repair_split_options_done'"
+  );
+  if (doneFlag?.value === "1") return;
+
+  const tables = ["exam_questions", "quiz_game_questions"] as const;
+  for (const table of tables) {
+    const brokenRows = await db.all<{
+      id: number;
+      content: string;
+      correct_option: string;
+    }>(
+      `SELECT id, content, correct_option
+       FROM ${table}
+       WHERE question_type = 'multiple_choice'
+         AND TRIM(COALESCE(option_a, '')) = ''
+         AND TRIM(COALESCE(option_b, '')) = ''
+         AND TRIM(COALESCE(option_c, '')) = ''
+         AND TRIM(COALESCE(option_d, '')) = ''`
+    );
+
+    for (const row of brokenRows) {
+      if (!row.content) continue;
+      const { stem, options, detectedCorrect } = splitMultipleChoiceOptions(row.content);
+      if (!options.A || !options.B) continue;
+      const nextCorrect = detectedCorrect || (row.correct_option || "").trim() || "A";
+      await db.run(
+        `UPDATE ${table}
+         SET content = ?, option_a = ?, option_b = ?, option_c = ?, option_d = ?, correct_option = ?
+         WHERE id = ?`,
+        stem,
+        options.A,
+        options.B,
+        options.C,
+        options.D,
+        nextCorrect,
+        row.id
+      );
+    }
+  }
+
+  await db.run(
+    "INSERT OR REPLACE INTO _app_meta (key, value) VALUES ('migrate_v11_repair_split_options_done', '1')"
+  );
 }
 
 async function migrateExistingDataToV9(db: DbClient) {

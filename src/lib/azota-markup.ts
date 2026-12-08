@@ -100,7 +100,7 @@ function detectPartHeader(plainLine: string): { part: "I" | "II" | "III" | "IV";
   };
 }
 
-function splitMultipleChoiceOptions(rawBlock: string): {
+export function splitMultipleChoiceOptions(rawBlock: string): {
   stem: string;
   options: { A: string; B: string; C: string; D: string };
   detectedCorrect: string;
