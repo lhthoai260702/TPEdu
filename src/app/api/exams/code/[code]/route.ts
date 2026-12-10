@@ -29,6 +29,7 @@ export async function GET(
     share_code: string;
     show_answers: number;
     shuffle_questions: number;
+    shuffle_parts_json?: string;
     max_attempts: number;
     is_published: number;
     start_time: string;
@@ -37,13 +38,13 @@ export async function GET(
     classroom_name: string | null;
     teacher_name: string;
   }>(
-    `SELECT e.id, e.teacher_id, e.classroom_id, e.title, e.description, e.duration_minutes, e.share_code, e.is_published, e.show_answers, e.shuffle_questions, e.max_attempts, e.start_time, e.due_date, e.assets_json,
+    `SELECT e.id, e.teacher_id, e.classroom_id, e.title, e.description, e.duration_minutes, e.share_code, e.is_published, e.show_answers, e.shuffle_questions, e.shuffle_parts_json, e.max_attempts, e.start_time, e.due_date, e.assets_json,
             cl.name as classroom_name, u.name as teacher_name
      FROM exams e
      LEFT JOIN classrooms cl ON cl.id = e.classroom_id
      LEFT JOIN users u ON u.id = e.teacher_id
-     WHERE UPPER(e.share_code) = UPPER(?)`,
-    code
+     WHERE e.share_code = ?`,
+    code.trim().toUpperCase()
   );
 
   if (!exam) {
@@ -136,6 +137,7 @@ export async function GET(
       share_code: exam.share_code,
       show_answers: exam.show_answers,
       shuffle_questions: exam.shuffle_questions,
+      shuffle_parts_json: exam.shuffle_parts_json || "",
       max_attempts: exam.max_attempts,
       start_time: exam.start_time || "",
       is_not_started: isNotStarted,

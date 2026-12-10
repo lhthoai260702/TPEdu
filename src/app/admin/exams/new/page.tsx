@@ -1,10 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
-import DocxSplitEditor from "@/components/DocxSplitEditor";
+
+const DocxSplitEditor = dynamic(() => import("@/components/DocxSplitEditor"), {
+  ssr: false,
+  loading: () => (
+    <div className="p-8 text-center text-sm text-slate-400">Đang tải trình tách đề Word...</div>
+  ),
+});
 import ExamClassroomScopePicker, {
   type ExamScope,
   type PickerClassroomOption,
@@ -47,6 +54,11 @@ export default function NewExamPage() {
   const [durationMinutes, setDurationMinutes] = useState(15);
   const [showAnswers, setShowAnswers] = useState<ExamResultMode>(0);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
+  const [shuffleParts, setShuffleParts] = useState<Array<"I" | "II" | "III">>([
+    "I",
+    "II",
+    "III",
+  ]);
   const [maxAttempts, setMaxAttempts] = useState(1);
   const [isPublished, setIsPublished] = useState(true);
   const [startTime, setStartTime] = useState("");
@@ -120,7 +132,8 @@ export default function NewExamPage() {
         duration_minutes: durationMinutes,
         is_published: isPublished,
         show_answers: showAnswers,
-        shuffle_questions: shuffleQuestions,
+        shuffle_questions: shuffleQuestions && shuffleParts.length > 0,
+        shuffle_parts: shuffleQuestions ? shuffleParts : [],
         max_attempts: maxAttempts,
         start_time: startTime,
         due_date: dueDate,
@@ -369,15 +382,60 @@ export default function NewExamPage() {
                 </button>
               </div>
             </div>
-            <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={shuffleQuestions}
-                onChange={(e) => setShuffleQuestions(e.target.checked)}
-                className="w-4 h-4 accent-indigo-600 rounded"
-              />
-              <span>Trộn câu hỏi &amp; đáp án trong từng phần</span>
-            </label>
+            <div className="space-y-2">
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={shuffleQuestions}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setShuffleQuestions(checked);
+                    if (checked && shuffleParts.length === 0) {
+                      setShuffleParts(["I", "II", "III"]);
+                    }
+                  }}
+                  className="w-4 h-4 accent-indigo-600 rounded"
+                />
+                <span>Trộn câu hỏi &amp; đáp án theo phần đã chọn</span>
+              </label>
+              {shuffleQuestions && (
+                <div className="flex flex-wrap items-center gap-2 pl-6">
+                  {(
+                    [
+                      { key: "I", label: "Phần I (Trắc nghiệm)" },
+                      { key: "II", label: "Phần II (Đúng/Sai)" },
+                      { key: "III", label: "Phần III (Trả lời ngắn)" },
+                    ] as const
+                  ).map((part) => {
+                    const active = shuffleParts.includes(part.key);
+                    return (
+                      <button
+                        key={part.key}
+                        type="button"
+                        onClick={() => {
+                          const next = active
+                            ? shuffleParts.filter((k) => k !== part.key)
+                            : [...shuffleParts, part.key];
+                          if (next.length === 0) {
+                            setShuffleQuestions(false);
+                            setShuffleParts(["I", "II", "III"]);
+                          } else {
+                            setShuffleParts(next);
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                          active
+                            ? "bg-indigo-600 border-indigo-600 text-white"
+                            : "bg-white border-slate-200 text-slate-600 hover:border-indigo-300"
+                        }`}
+                      >
+                        {part.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           <div>

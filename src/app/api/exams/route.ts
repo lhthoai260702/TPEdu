@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { recordAuditLog } from "@/lib/audit-log";
 import { generateCode, getCurrentUser } from "@/lib/auth";
 import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
+import { parseShuffleParts } from "@/lib/exam-shuffle";
 import {
   getSchoolRegularClassrooms,
   getTeacherAccessibleClassrooms,
@@ -31,7 +32,7 @@ export async function GET() {
     >(
       `SELECT e.id, e.teacher_id, e.classroom_id, e.subject_id, e.subject_name, e.title, e.description,
               e.duration_minutes, e.share_code, e.is_published, e.show_answers,
-              e.shuffle_questions, e.max_attempts, e.start_time, e.due_date, e.scope, e.target_grade, e.created_at,
+              e.shuffle_questions, e.shuffle_parts_json, e.max_attempts, e.start_time, e.due_date, e.scope, e.target_grade, e.created_at,
               COALESCE(
                 (SELECT GROUP_CONCAT(cl2.name, ', ')
                  FROM exam_classrooms ec
@@ -131,7 +132,17 @@ export async function POST(request: Request) {
   const isPublished =
     body.is_published === undefined ? 1 : body.is_published ? 1 : 0;
   const showAnswers = normalizeExamResultMode(body.show_answers);
-  const shuffleQuestions = body.shuffle_questions === true ? 1 : 0;
+  let shuffleQuestions = body.shuffle_questions === true ? 1 : 0;
+  let shufflePartsJson = "";
+  if (shuffleQuestions && body.shuffle_parts !== undefined) {
+    const parsedParts = parseShuffleParts(body.shuffle_parts);
+    if (parsedParts && parsedParts.length > 0) {
+      shufflePartsJson = JSON.stringify(parsedParts);
+    } else {
+      shuffleQuestions = 0;
+      shufflePartsJson = "";
+    }
+  }
   const rawMaxAttempts =
     body.max_attempts !== undefined && body.max_attempts !== null
       ? Number(body.max_attempts)
@@ -225,8 +236,8 @@ export async function POST(request: Request) {
 
   const examId = await db.transaction(async (tx) => {
     const examRes = await tx.run(
-      `INSERT INTO exams (teacher_id, classroom_id, subject_id, subject_name, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, max_attempts, start_time, due_date, scope, target_grade, raw_markup, assets_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO exams (teacher_id, classroom_id, subject_id, subject_name, title, description, duration_minutes, share_code, is_published, show_answers, shuffle_questions, shuffle_parts_json, max_attempts, start_time, due_date, scope, target_grade, raw_markup, assets_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       user.id,
       classroomId,
       resolvedSubjectId,
@@ -238,6 +249,7 @@ export async function POST(request: Request) {
       isPublished,
       showAnswers,
       shuffleQuestions,
+      shufflePartsJson,
       maxAttempts,
       startTime,
       dueDate,

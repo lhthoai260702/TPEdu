@@ -1,12 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
-import ExamStatisticsPanel from "@/components/ExamStatisticsPanel";
+
+const ExamStatisticsPanel = dynamic(() => import("@/components/ExamStatisticsPanel"), {
+  ssr: false,
+  loading: () => (
+    <div className="p-8 text-center text-sm text-slate-400">Đang tải thống kê đề thi...</div>
+  ),
+});
 import { formatDateTime, formatDuration, normalizeExamResultMode, type ExamResultMode } from "@/lib/utils";
+import { parseShuffleParts, type ShufflePartKey } from "@/lib/exam-shuffle";
 import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import {
   ArrowLeft,
@@ -42,6 +50,7 @@ interface ExamDetail {
   is_published?: number;
   show_answers: number;
   shuffle_questions?: number;
+  shuffle_parts_json?: string;
   max_attempts?: number;
   start_time?: string;
   due_date?: string;
@@ -152,6 +161,7 @@ export default function AdminExamDetailPage() {
   const [togglingPublish, setTogglingPublish] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [togglingShuffle, setTogglingShuffle] = useState(false);
+  const [showShuffleDropdown, setShowShuffleDropdown] = useState(false);
   const [detailSub, setDetailSub] = useState<RankedSubmission | null>(null);
   const [detailFilter, setDetailFilter] = useState<"all" | "correct" | "wrong">("all");
   const [answerDrafts, setAnswerDrafts] = useState<Record<number, string>>({});
@@ -308,17 +318,57 @@ export default function AdminExamDetailPage() {
     setToggling(false);
   }
 
-  async function toggleShuffle() {
+  const availableShuffleParts = useMemo<
+    Array<{ key: ShufflePartKey; label: string; count: number }>
+  >(() => {
+    const counts: Record<ShufflePartKey, number> = { I: 0, II: 0, III: 0 };
+    for (const q of questions) {
+      if (q.question_type === "essay") continue;
+      const p = (q.part || "I").trim().toUpperCase();
+      if (p === "I" || p === "II" || p === "III") {
+        counts[p] += 1;
+      }
+    }
+    const list: Array<{ key: ShufflePartKey; label: string; count: number }> = [];
+    if (counts.I > 0) list.push({ key: "I", label: "Phần I · Trắc nghiệm", count: counts.I });
+    if (counts.II > 0) list.push({ key: "II", label: "Phần II · Đúng/Sai", count: counts.II });
+    if (counts.III > 0)
+      list.push({ key: "III", label: "Phần III · Trả lời ngắn", count: counts.III });
+    return list;
+  }, [questions]);
+
+  const activeShuffleParts = useMemo<ShufflePartKey[]>(() => {
+    if (!exam?.shuffle_questions) return [];
+    const parsed = parseShuffleParts(exam.shuffle_parts_json);
+    if (parsed === null) {
+      return availableShuffleParts.map((p) => p.key);
+    }
+    return parsed;
+  }, [exam?.shuffle_questions, exam?.shuffle_parts_json, availableShuffleParts]);
+
+  async function updateShuffleConfig(nextEnabled: boolean, nextParts: ShufflePartKey[]) {
     if (!exam || togglingShuffle) return;
     setTogglingShuffle(true);
-    const nextVal = exam.shuffle_questions ? 0 : 1;
+    const effectiveEnabled = nextEnabled && nextParts.length > 0;
+    const payloadParts = effectiveEnabled ? nextParts : [];
     const res = await fetch(`/api/exams/${exam.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ shuffle_questions: Boolean(nextVal) }),
+      body: JSON.stringify({
+        shuffle_questions: effectiveEnabled,
+        shuffle_parts: payloadParts,
+      }),
     });
     if (res.ok) {
-      setExam((prev) => (prev ? { ...prev, shuffle_questions: nextVal } : prev));
+      setExam((prev) =>
+        prev
+          ? {
+              ...prev,
+              shuffle_questions: effectiveEnabled ? 1 : 0,
+              shuffle_parts_json: effectiveEnabled ? JSON.stringify(payloadParts) : "",
+            }
+          : prev
+      );
     }
     setTogglingShuffle(false);
   }
@@ -993,40 +1043,134 @@ export default function AdminExamDetailPage() {
                 </div>
 
                 {/* Shuffle Questions Toggle Switch */}
-                <button
-                  type="button"
-                  onClick={toggleShuffle}
-                  disabled={togglingShuffle}
-                  title="Trộn câu hỏi và thứ tự đáp án trong từng phần (không trộn thứ tự các phần)"
-                  className="w-full min-w-0 bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:opacity-60"
-                >
-                  <div>
-                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
-                      <Shuffle
-                        className={`w-3 h-3 ${
-                          exam.shuffle_questions ? "text-indigo-600" : "text-slate-400"
+                <div className="relative min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowShuffleDropdown((v) => !v)}
+                    disabled={togglingShuffle}
+                    title="Chọn các phần muốn trộn câu hỏi và đáp án"
+                    className="w-full h-full min-w-0 bg-slate-50/80 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:opacity-60"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
+                        <Shuffle
+                          className={`w-3 h-3 ${
+                            exam.shuffle_questions ? "text-indigo-600" : "text-slate-400"
+                          }`}
+                        />
+                        <span>Trộn đề</span>
+                      </div>
+                      <div
+                        className={`text-sm font-semibold truncate ${
+                          exam.shuffle_questions ? "text-indigo-700" : "text-slate-600"
                         }`}
-                      />
-                      <span>Trộn đề</span>
+                      >
+                        {exam.shuffle_questions
+                          ? activeShuffleParts.length > 0 &&
+                            activeShuffleParts.length < availableShuffleParts.length
+                            ? `Phần ${activeShuffleParts.join(", ")}`
+                            : "Đang bật trộn"
+                          : "Không trộn"}
+                      </div>
                     </div>
-                    <div
-                      className={`text-sm font-semibold ${
-                        exam.shuffle_questions ? "text-indigo-700" : "text-slate-600"
+                    <span
+                      className={`w-10 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                        exam.shuffle_questions
+                          ? "bg-indigo-600 justify-end"
+                          : "bg-slate-300 justify-start"
                       }`}
                     >
-                      {exam.shuffle_questions ? "Đang bật trộn" : "Không trộn"}
+                      <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+                    </span>
+                  </button>
+
+                  {showShuffleDropdown && (
+                    <div className="absolute left-0 sm:right-0 sm:left-auto top-full mt-2 w-72 bg-white rounded-2xl border border-slate-200 shadow-xl p-3.5 z-30 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <span className="text-xs font-bold text-slate-800">
+                          Chọn phần muốn trộn
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowShuffleDropdown(false)}
+                          className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {availableShuffleParts.length === 0 ? (
+                        <div className="text-xs text-slate-500 py-1">
+                          Đề thi hiện không có phần nào hỗ trợ trộn.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {availableShuffleParts.map((part) => {
+                            const checked = activeShuffleParts.includes(part.key);
+                            return (
+                              <button
+                                key={part.key}
+                                type="button"
+                                disabled={togglingShuffle}
+                                onClick={() => {
+                                  const next = checked
+                                    ? activeShuffleParts.filter((k) => k !== part.key)
+                                    : [...activeShuffleParts, part.key];
+                                  updateShuffleConfig(next.length > 0, next);
+                                }}
+                                className={`w-full px-3 py-2 rounded-xl border text-left text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer disabled:opacity-60 ${
+                                  checked
+                                    ? "border-indigo-500 bg-indigo-50 text-indigo-900"
+                                    : "border-slate-200 hover:border-indigo-300 text-slate-700"
+                                }`}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span
+                                    className={`w-4 h-4 rounded flex items-center justify-center border ${
+                                      checked
+                                        ? "bg-indigo-600 border-indigo-600 text-white"
+                                        : "border-slate-300 bg-white"
+                                    }`}
+                                  >
+                                    {checked && <Check className="w-3 h-3" />}
+                                  </span>
+                                  <span>{part.label}</span>
+                                </span>
+                                <span className="text-[11px] text-slate-400 font-medium">
+                                  {part.count} câu
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          disabled={togglingShuffle || availableShuffleParts.length === 0}
+                          onClick={() =>
+                            updateShuffleConfig(
+                              true,
+                              availableShuffleParts.map((p) => p.key)
+                            )
+                          }
+                          className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer disabled:opacity-50"
+                        >
+                          Trộn tất cả
+                        </button>
+                        <button
+                          type="button"
+                          disabled={togglingShuffle || !exam.shuffle_questions}
+                          onClick={() => updateShuffleConfig(false, [])}
+                          className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer disabled:opacity-40"
+                        >
+                          Tắt trộn đề
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                  <span
-                    className={`w-10 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
-                      exam.shuffle_questions
-                        ? "bg-indigo-600 justify-end"
-                        : "bg-slate-300 justify-start"
-                    }`}
-                  >
-                    <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
-                  </span>
-                </button>
+                  )}
+                </div>
 
                 {/* Max Attempts Selector Popover */}
                 <div className="relative min-w-0">

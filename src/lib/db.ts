@@ -9,7 +9,7 @@ import { splitMultipleChoiceOptions } from "./azota-markup";
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 14;
 
 export interface RunResult {
   changes: number;
@@ -180,6 +180,7 @@ async function initSchema(db: DbClient) {
       is_published INTEGER NOT NULL DEFAULT 1,
       show_answers INTEGER NOT NULL DEFAULT 1,
       shuffle_questions INTEGER NOT NULL DEFAULT 0,
+      shuffle_parts_json TEXT DEFAULT '',
       max_attempts INTEGER NOT NULL DEFAULT 1,
       start_time TEXT DEFAULT '',
       due_date TEXT DEFAULT '',
@@ -337,6 +338,36 @@ async function initSchema(db: DbClient) {
     CREATE INDEX IF NOT EXISTS idx_audit_logs_entity_type ON audit_logs(entity_type);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
 
+    CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_rate_limits_reset_at ON rate_limits(reset_at);
+    CREATE INDEX IF NOT EXISTS idx_classrooms_teacher_id ON classrooms(teacher_id);
+    CREATE INDEX IF NOT EXISTS idx_classroom_subjects_teacher_id ON classroom_subjects(teacher_id);
+    CREATE INDEX IF NOT EXISTS idx_classroom_teachers_teacher_id ON classroom_teachers(teacher_id);
+    CREATE INDEX IF NOT EXISTS idx_students_classroom_id ON students(classroom_id);
+    CREATE INDEX IF NOT EXISTS idx_students_user_id ON students(user_id);
+    CREATE INDEX IF NOT EXISTS idx_students_email ON students(email);
+    CREATE INDEX IF NOT EXISTS idx_exams_teacher_id ON exams(teacher_id);
+    CREATE INDEX IF NOT EXISTS idx_exams_classroom_id ON exams(classroom_id);
+    CREATE INDEX IF NOT EXISTS idx_exam_classrooms_classroom_id ON exam_classrooms(classroom_id);
+    CREATE INDEX IF NOT EXISTS idx_exam_questions_exam_order ON exam_questions(exam_id, order_index);
+    CREATE INDEX IF NOT EXISTS idx_exam_submissions_exam_student ON exam_submissions(exam_id, student_user_id);
+    CREATE INDEX IF NOT EXISTS idx_exam_submissions_student_id ON exam_submissions(student_user_id);
+    CREATE INDEX IF NOT EXISTS idx_exam_attempts_lookup ON exam_attempts(exam_id, student_user_id, submitted_at, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_assignments_teacher_id ON assignments(teacher_id);
+    CREATE INDEX IF NOT EXISTS idx_assignments_classroom_id ON assignments(classroom_id);
+    CREATE INDEX IF NOT EXISTS idx_assignment_submissions_assign_status ON assignment_submissions(assignment_id, status);
+    CREATE INDEX IF NOT EXISTS idx_assignment_submissions_student_id ON assignment_submissions(student_user_id);
+    CREATE INDEX IF NOT EXISTS idx_quiz_games_classroom_status ON quiz_games(classroom_id, status);
+    CREATE INDEX IF NOT EXISTS idx_quiz_games_teacher_status ON quiz_games(teacher_id, status);
+    CREATE INDEX IF NOT EXISTS idx_quiz_game_questions_game_order ON quiz_game_questions(game_id, order_index);
+    CREATE INDEX IF NOT EXISTS idx_quiz_game_participants_rank ON quiz_game_participants(game_id, speed_score DESC, correct_count DESC, total_time_ms ASC);
+
+    UPDATE exams SET share_code = UPPER(share_code) WHERE share_code != UPPER(share_code);
+    UPDATE assignments SET share_code = UPPER(share_code) WHERE share_code != UPPER(share_code);
+    UPDATE quiz_games SET code = UPPER(code) WHERE code != UPPER(code);
+    UPDATE users SET email = LOWER(email) WHERE email != LOWER(email);
+
     INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id)
     SELECT id, classroom_id FROM exams WHERE classroom_id IS NOT NULL;
   `);
@@ -378,6 +409,9 @@ async function initSchema(db: DbClient) {
   }
   if (!examCols.some((c) => c.name === "shuffle_questions")) {
     await db.exec("ALTER TABLE exams ADD COLUMN shuffle_questions INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!examCols.some((c) => c.name === "shuffle_parts_json")) {
+    await db.exec("ALTER TABLE exams ADD COLUMN shuffle_parts_json TEXT DEFAULT ''");
   }
   if (!examCols.some((c) => c.name === "max_attempts")) {
     await db.exec("ALTER TABLE exams ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1");
@@ -1024,6 +1058,12 @@ export async function getDb(): Promise<DbClient> {
   if (global.__azotaSchemaVersion !== SCHEMA_VERSION) {
     if (!global.__azotaInitPromise) {
       global.__azotaInitPromise = (async () => {
+        if (!process.env.TURSO_DATABASE_URL?.trim()) {
+          await db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
+        } else {
+          await db.exec("PRAGMA foreign_keys = ON;");
+        }
+
         let currentVersion = 0;
         try {
           const row = await db.get<{ value: string }>(

@@ -1,6 +1,47 @@
 import { splitQuestionContext } from "./azota-markup";
 
 export type OptionKey = "A" | "B" | "C" | "D";
+export type ShufflePartKey = "I" | "II" | "III";
+
+const VALID_SHUFFLE_PARTS = new Set<string>(["I", "II", "III"]);
+
+/**
+ * Parses `shuffle_parts_json` (or an array of part keys).
+ * Returns `null` when unset/empty (legacy behavior: shuffle all non-essay parts when `shuffle_questions` is on).
+ * Returns a normalized array of part keys (e.g. ["I", "II"]) when specific parts were chosen.
+ */
+export function parseShuffleParts(
+  raw: string | string[] | null | undefined
+): ShufflePartKey[] | null {
+  if (raw === null || raw === undefined) return null;
+  let arr: unknown[] | null = null;
+  if (Array.isArray(raw)) {
+    arr = raw;
+  } else if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) arr = parsed;
+    } catch {
+      return null;
+    }
+  }
+  if (!arr) return null;
+  const normalized: ShufflePartKey[] = [];
+  for (const item of arr) {
+    const key = String(item || "").trim().toUpperCase();
+    if (VALID_SHUFFLE_PARTS.has(key) && !normalized.includes(key as ShufflePartKey)) {
+      normalized.push(key as ShufflePartKey);
+    }
+  }
+  return normalized;
+}
+
+export function formatShufflePartsLabel(parts: ShufflePartKey[] | null): string {
+  if (!parts || parts.length === 0) return "tất cả các phần";
+  return `Phần ${parts.join(", ")}`;
+}
 
 const OPTION_KEYS: OptionKey[] = ["A", "B", "C", "D"];
 const TF_LABELS = ["a)", "b)", "c)", "d)"] as const;
@@ -63,14 +104,29 @@ function getOptionText(q: ShuffleableQuestion, key: OptionKey): string {
  * Prepares exam questions for a student attempt.
  * When `shouldShuffle` is true:
  * - Preserves the exact order of parts (e.g. Phần I -> Phần II -> Phần III).
- * - Shuffles question order ONLY within each part.
- * - Shuffles answer option order within each multiple-choice and true/false question.
+ * - If `shuffleParts` is provided (non-null array), ONLY shuffles parts included in `shuffleParts`.
+ *   Otherwise (legacy `null`/`undefined`), shuffles all non-essay parts.
+ * - Shuffles question order ONLY within each enabled part (keeping shared-context clusters together).
+ * - Shuffles answer option order within each multiple-choice and true/false question in enabled parts.
  */
 export function prepareExamQuestions<T extends ShuffleableQuestion>(
   questions: T[],
   shouldShuffle: boolean,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  shuffleParts?: string[] | null
 ): PreparedExamQuestion<T>[] {
+  const allowedParts = Array.isArray(shuffleParts)
+    ? new Set(shuffleParts.map((p) => p.trim().toUpperCase()))
+    : null;
+
+  const isPartShuffled = (partKey: string, isEssayGroup: boolean): boolean => {
+    if (!shouldShuffle || isEssayGroup) return false;
+    if (allowedParts !== null) {
+      return allowedParts.has(partKey.trim().toUpperCase());
+    }
+    return true;
+  };
+
   // Group questions by part while preserving first-seen part order
   const partGroups = new Map<string, T[]>();
   for (const q of questions) {
@@ -82,9 +138,9 @@ export function prepareExamQuestions<T extends ShuffleableQuestion>(
   }
 
   const orderedQuestions: T[] = [];
-  for (const group of partGroups.values()) {
+  for (const [partKey, group] of partGroups.entries()) {
     const isEssayGroup = group.every((q) => q.question_type === "essay");
-    if (shouldShuffle && !isEssayGroup) {
+    if (isPartShuffled(partKey, isEssayGroup)) {
       // Keep consecutive questions that share the same [[CTX]] passage together as a single shuffle unit
       const units: T[][] = [];
       let prevCtx = "";
@@ -108,6 +164,8 @@ export function prepareExamQuestions<T extends ShuffleableQuestion>(
 
   return orderedQuestions.map((q, idx) => {
     const qType = q.question_type || "multiple_choice";
+    const partKey = (q.part || "I").trim();
+    const shuffleThisQuestion = isPartShuffled(partKey, qType === "essay");
 
     let display_options: DisplayMcOption[] = [];
     let display_tf_options: DisplayTfOption[] = [];
@@ -118,7 +176,7 @@ export function prepareExamQuestions<T extends ShuffleableQuestion>(
         text: getOptionText(q, key),
       })).filter((o) => Boolean(o.text));
 
-      const arranged = shouldShuffle ? shuffleArray(nonEmpty, rng) : nonEmpty;
+      const arranged = shuffleThisQuestion ? shuffleArray(nonEmpty, rng) : nonEmpty;
       display_options = arranged.map((o, i) => ({
         displayKey: OPTION_KEYS[i],
         originalKey: o.originalKey,
@@ -130,7 +188,7 @@ export function prepareExamQuestions<T extends ShuffleableQuestion>(
         text: getOptionText(q, key),
       })).filter((o) => Boolean(o.text));
 
-      const arranged = shouldShuffle ? shuffleArray(nonEmpty, rng) : nonEmpty;
+      const arranged = shuffleThisQuestion ? shuffleArray(nonEmpty, rng) : nonEmpty;
       display_tf_options = arranged.map((o, displayIdx) => ({
         displayIdx,
         originalIdx: o.originalIdx,

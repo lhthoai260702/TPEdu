@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser } from "@/lib/auth";
 import { normalizeExamResultMode, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
+import { parseShuffleParts } from "@/lib/exam-shuffle";
 import {
   getSchoolRegularClassrooms,
   getTeacherAccessibleClassrooms,
@@ -145,13 +146,14 @@ export async function PATCH(
     is_published: number;
     show_answers: number;
     shuffle_questions: number;
+    shuffle_parts_json: string | null;
     max_attempts: number;
     classroom_id: number | null;
     duration_minutes: number;
     start_time: string;
     due_date: string;
   }>(
-    "SELECT id, is_published, show_answers, shuffle_questions, max_attempts, classroom_id, duration_minutes, start_time, due_date FROM exams WHERE id = ? AND teacher_id = ?",
+    "SELECT id, is_published, show_answers, shuffle_questions, shuffle_parts_json, max_attempts, classroom_id, duration_minutes, start_time, due_date FROM exams WHERE id = ? AND teacher_id = ?",
     examId,
     user.id
   );
@@ -166,12 +168,30 @@ export async function PATCH(
     body.show_answers !== undefined
       ? normalizeExamResultMode(body.show_answers)
       : normalizeExamResultMode(existing.show_answers);
-  const shuffleQuestions =
+  let shuffleQuestions =
     body.shuffle_questions !== undefined
       ? body.shuffle_questions
         ? 1
         : 0
       : existing.shuffle_questions;
+  let shufflePartsJson = existing.shuffle_parts_json || "";
+  if (body.shuffle_parts !== undefined) {
+    const parsedParts = parseShuffleParts(body.shuffle_parts);
+    if (parsedParts && parsedParts.length > 0) {
+      shufflePartsJson = JSON.stringify(parsedParts);
+      if (body.shuffle_questions === undefined) {
+        shuffleQuestions = 1;
+      }
+    } else {
+      shufflePartsJson = "";
+      if (body.shuffle_questions === undefined) {
+        shuffleQuestions = 0;
+      }
+    }
+  }
+  if (!shuffleQuestions) {
+    shufflePartsJson = "";
+  }
   const maxAttempts =
     body.max_attempts !== undefined &&
     Number.isFinite(Number(body.max_attempts)) &&
@@ -277,10 +297,11 @@ export async function PATCH(
     }
 
     await tx.run(
-      "UPDATE exams SET is_published = ?, show_answers = ?, shuffle_questions = ?, max_attempts = ?, classroom_id = ?, subject_name = ?, duration_minutes = ?, start_time = ?, due_date = ? WHERE id = ?",
+      "UPDATE exams SET is_published = ?, show_answers = ?, shuffle_questions = ?, shuffle_parts_json = ?, max_attempts = ?, classroom_id = ?, subject_name = ?, duration_minutes = ?, start_time = ?, due_date = ? WHERE id = ?",
       isPublished,
       showAnswers,
       shuffleQuestions,
+      shufflePartsJson,
       maxAttempts,
       classroomId,
       subjectName,

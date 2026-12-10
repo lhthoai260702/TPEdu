@@ -60,6 +60,11 @@ export default function DocxSplitEditor({
   const [durationMinutes, setDurationMinutes] = useState(50);
   const [showAnswers, setShowAnswers] = useState<ExamResultMode>(0);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
+  const [shuffleParts, setShuffleParts] = useState<Array<"I" | "II" | "III">>([
+    "I",
+    "II",
+    "III",
+  ]);
   const [maxAttempts, setMaxAttempts] = useState(1);
   const [isPublished, setIsPublished] = useState(true);
   const [startTime, setStartTime] = useState("");
@@ -114,6 +119,37 @@ export default function DocxSplitEditor({
       };
     });
   }, [parsed.questions, overrides, scoreMode, pointOverrides, partPoints]);
+
+  const availableShuffleParts = useMemo(() => {
+    const list: Array<{ key: "I" | "II" | "III"; label: string; count: number }> = [];
+    if (parsed.summary.part1 > 0) {
+      list.push({ key: "I", label: "Phần I · Trắc nghiệm", count: parsed.summary.part1 });
+    }
+    if (parsed.summary.part2 > 0) {
+      list.push({ key: "II", label: "Phần II · Đúng/Sai", count: parsed.summary.part2 });
+    }
+    if (parsed.summary.part3 > 0) {
+      list.push({ key: "III", label: "Phần III · Trả lời ngắn", count: parsed.summary.part3 });
+    }
+    return list;
+  }, [parsed.summary]);
+
+  const effectiveShuffleParts = useMemo(() => {
+    const availKeys = new Set(availableShuffleParts.map((p) => p.key));
+    return shuffleParts.filter((k) => availKeys.has(k));
+  }, [shuffleParts, availableShuffleParts]);
+
+  function toggleShufflePart(partKey: "I" | "II" | "III") {
+    const current = effectiveShuffleParts;
+    const exists = current.includes(partKey);
+    const next = exists ? current.filter((k) => k !== partKey) : [...current, partKey];
+    if (next.length === 0) {
+      setShuffleQuestions(false);
+      setShuffleParts(availableShuffleParts.map((p) => p.key));
+    } else {
+      setShuffleParts(next);
+    }
+  }
 
   const totalScorePoints = useMemo(() => {
     return Math.round(effectiveQuestions.reduce((acc, q) => acc + (Number(q.points) || 0), 0) * 100) / 100;
@@ -215,7 +251,8 @@ export default function DocxSplitEditor({
           duration_minutes: durationMinutes,
           is_published: isPublished,
           show_answers: showAnswers,
-          shuffle_questions: shuffleQuestions,
+          shuffle_questions: shuffleQuestions && effectiveShuffleParts.length > 0,
+          shuffle_parts: shuffleQuestions ? effectiveShuffleParts : [],
           max_attempts: maxAttempts,
           start_time: startTime,
           due_date: dueDate,
@@ -1246,11 +1283,20 @@ export default function DocxSplitEditor({
                   </div>
 
                   {/* Shuffle Questions & Options Toggle Card */}
-                  <div className="pt-1">
+                  <div className="pt-1 space-y-2.5">
                     <button
                       type="button"
-                      onClick={() => setShuffleQuestions((v) => !v)}
-                      className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition cursor-pointer ${
+                      disabled={availableShuffleParts.length === 0}
+                      onClick={() => {
+                        setShuffleQuestions((prev) => {
+                          const next = !prev;
+                          if (next && effectiveShuffleParts.length === 0) {
+                            setShuffleParts(availableShuffleParts.map((p) => p.key));
+                          }
+                          return next;
+                        });
+                      }}
+                      className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition cursor-pointer disabled:opacity-50 ${
                         shuffleQuestions
                           ? "border-indigo-500 bg-indigo-50/80 text-indigo-950 ring-1 ring-indigo-500"
                           : "border-slate-200 hover:border-slate-300 text-slate-700"
@@ -1264,11 +1310,12 @@ export default function DocxSplitEditor({
                         />
                         <div>
                           <div className="text-xs font-bold">
-                            Trộn đề (câu hỏi &amp; đáp án trong từng phần)
+                            Trộn đề theo phần (câu hỏi &amp; đáp án trong từng phần)
                           </div>
                           <div className="text-[11px] opacity-80 mt-0.5">
-                            Trộn ngẫu nhiên câu hỏi và thứ tự đáp án bên trong mỗi phần, giữ nguyên
-                            thứ tự các phần (Phần I → II → III)
+                            {shuffleQuestions && effectiveShuffleParts.length > 0
+                              ? `Đang chọn trộn: Phần ${effectiveShuffleParts.join(", ")} · Giữ nguyên thứ tự các phần`
+                              : "Trộn ngẫu nhiên câu hỏi và đáp án trong các phần bạn chọn, giữ nguyên thứ tự Phần I → II → III"}
                           </div>
                         </div>
                       </div>
@@ -1282,6 +1329,66 @@ export default function DocxSplitEditor({
                         <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
                       </span>
                     </button>
+
+                    {shuffleQuestions && availableShuffleParts.length > 0 && (
+                      <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200/80 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-indigo-900 uppercase tracking-wide">
+                            Chọn phần muốn trộn
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShuffleParts(availableShuffleParts.map((p) => p.key))
+                            }
+                            className="text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer"
+                          >
+                            Chọn tất cả
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {availableShuffleParts.map((part) => {
+                            const active = effectiveShuffleParts.includes(part.key);
+                            return (
+                              <button
+                                key={part.key}
+                                type="button"
+                                onClick={() => toggleShufflePart(part.key)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                                  active
+                                    ? "bg-indigo-600 border-indigo-600 text-white shadow-2xs"
+                                    : "bg-white border-slate-200 text-slate-600 hover:border-indigo-300"
+                                }`}
+                              >
+                                <Check
+                                  className={`w-3.5 h-3.5 ${
+                                    active ? "opacity-100" : "opacity-25"
+                                  }`}
+                                />
+                                <span>{part.label}</span>
+                                <span
+                                  className={`text-[10px] px-1.5 py-0.5 rounded ${
+                                    active
+                                      ? "bg-white/20 text-white"
+                                      : "bg-slate-100 text-slate-500"
+                                  }`}
+                                >
+                                  {part.count} câu
+                                </span>
+                              </button>
+                            );
+                          })}
+                          {parsed.summary.part4 > 0 && (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-100 text-slate-400 text-xs font-medium">
+                              Phần IV · Tự luận (giữ nguyên)
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-indigo-800/80">
+                          Các phần không được chọn sẽ giữ nguyên thứ tự câu hỏi và đáp án gốc. Các câu dùng chung dữ kiện trong Phần III luôn được giữ liền nhau.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
 

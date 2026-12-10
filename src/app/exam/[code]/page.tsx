@@ -9,6 +9,7 @@ import { formatDateTime, formatDuration } from "@/lib/utils";
 import {
   prepareExamQuestions,
   mapCanonicalAnswerToDisplay,
+  parseShuffleParts,
   PreparedExamQuestion,
 } from "@/lib/exam-shuffle";
 import { groupQuestionsByContext } from "@/lib/azota-markup";
@@ -37,6 +38,7 @@ interface ExamInfo {
   share_code: string;
   show_answers: number;
   shuffle_questions?: number;
+  shuffle_parts_json?: string;
   max_attempts?: number;
   start_time?: string;
   is_not_started?: boolean;
@@ -220,7 +222,12 @@ export default function TakeExamPage() {
       const fetchedQuestions: ExamQuestion[] = examRes.data.questions || [];
       setRawQuestions(fetchedQuestions);
       setQuestions(
-        prepareExamQuestions(fetchedQuestions, Boolean(examRes.data.exam.shuffle_questions))
+        prepareExamQuestions(
+          fetchedQuestions,
+          Boolean(examRes.data.exam.shuffle_questions),
+          Math.random,
+          parseShuffleParts(examRes.data.exam.shuffle_parts_json)
+        )
       );
       if (examRes.data.attempt_info) {
         setAttemptInfo(examRes.data.attempt_info);
@@ -336,7 +343,14 @@ export default function TakeExamPage() {
       }
       const fetchedQuestions: ExamQuestion[] = data.questions || [];
       setRawQuestions(fetchedQuestions);
-      setQuestions(prepareExamQuestions(fetchedQuestions, Boolean(exam.shuffle_questions)));
+      setQuestions(
+        prepareExamQuestions(
+          fetchedQuestions,
+          Boolean(exam.shuffle_questions),
+          Math.random,
+          parseShuffleParts(exam.shuffle_parts_json)
+        )
+      );
       const attemptId = Number(data.attempt?.id) || null;
       setCurrentAttemptId(attemptId);
 
@@ -744,7 +758,14 @@ export default function TakeExamPage() {
               {Boolean(exam.shuffle_questions) && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold">
                   <Shuffle className="w-3.5 h-3.5" />
-                  <span>Trộn câu hỏi &amp; đáp án</span>
+                  <span>
+                    {(() => {
+                      const parts = parseShuffleParts(exam.shuffle_parts_json);
+                      return parts && parts.length > 0
+                        ? `Trộn câu hỏi & đáp án (Phần ${parts.join(", ")})`
+                        : "Trộn câu hỏi & đáp án";
+                    })()}
+                  </span>
                 </span>
               )}
             </div>
