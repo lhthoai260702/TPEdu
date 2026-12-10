@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDialog } from "@/components/DialogProvider";
 import ClassroomStatisticsPanel from "@/components/ClassroomStatisticsPanel";
 import SuperAdminExamDetailView from "@/components/SuperAdminExamDetailView";
 import { formatDateTime, normalizeExamResultMode } from "@/lib/utils";
+import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import {
   ArrowLeft,
   BarChart3,
@@ -120,8 +121,18 @@ export default function SuperAdminResourcesPanel({
   const [busyKey, setBusyKey] = useState<string>("");
 
   // Inline drill-down states
-  const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
-  const [selectedClassStats, setSelectedClassStats] = useState<SuperAdminClassroom | null>(null);
+  const [selectedExamId, setSelectedExamIdState] = useState<number | null>(null);
+  const [selectedClassStats, setSelectedClassStatsState] = useState<SuperAdminClassroom | null>(null);
+
+  const setSelectedExamId = useCallback((next: number | null) => {
+    setSelectedExamIdState(next);
+    pushUrlParams({ examId: next === null ? null : String(next) });
+  }, []);
+
+  const setSelectedClassStats = useCallback((next: SuperAdminClassroom | null) => {
+    setSelectedClassStatsState(next);
+    pushUrlParams({ statsClassId: next === null ? null : String(next.id) });
+  }, []);
 
   // Assignment submissions modal
   const [viewingAssignment, setViewingAssignment] = useState<SuperAdminAssignment | null>(null);
@@ -129,9 +140,36 @@ export default function SuperAdminResourcesPanel({
   const [loadingAssignSubs, setLoadingAssignSubs] = useState(false);
 
   useEffect(() => {
-    setSelectedExamId(null);
-    setSelectedClassStats(null);
-  }, [activeTab]);
+    const syncFromUrl = () => {
+      const params = getUrlSearchParams();
+      if (activeTab === "exams") {
+        const examIdRaw = params.get("examId");
+        const examIdNum = examIdRaw ? Number(examIdRaw) : NaN;
+        setSelectedExamIdState(
+          examIdRaw && Number.isInteger(examIdNum) && examIdNum > 0 ? examIdNum : null
+        );
+      } else {
+        setSelectedExamIdState(null);
+      }
+
+      if (activeTab === "classrooms") {
+        const statsClassRaw = params.get("statsClassId");
+        const statsClassNum = statsClassRaw ? Number(statsClassRaw) : NaN;
+        if (statsClassRaw && Number.isInteger(statsClassNum) && statsClassNum > 0) {
+          const found = classrooms.find((c) => c.id === statsClassNum) || null;
+          setSelectedClassStatsState(found);
+        } else {
+          setSelectedClassStatsState(null);
+        }
+      } else {
+        setSelectedClassStatsState(null);
+      }
+    };
+
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
+  }, [activeTab, classrooms]);
 
   // Classroom students modal
   const [viewingClass, setViewingClass] = useState<SuperAdminClassroom | null>(null);

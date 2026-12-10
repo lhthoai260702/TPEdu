@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/utils";
+import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import { useDialog } from "@/components/DialogProvider";
 import {
@@ -212,8 +213,8 @@ export default function StudentPortalPage() {
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [activeTab, setActiveTab] = useState<MainTab>("overview");
-  const [selectedClass, setSelectedClass] = useState<string>("all");
+  const [activeTab, setActiveTabState] = useState<MainTab>("overview");
+  const [selectedClass, setSelectedClassState] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [examFilter, setExamFilter] = useState<ExamFilter>("all");
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>("all");
@@ -221,6 +222,16 @@ export default function StudentPortalPage() {
   const [reviewData, setReviewData] = useState<ReviewData | null>(null);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("all");
   const [loadingReviewId, setLoadingReviewId] = useState<number | null>(null);
+
+  const setActiveTab = useCallback((next: MainTab) => {
+    setActiveTabState(next);
+    pushUrlParams({ tab: next === "overview" ? null : next });
+  }, []);
+
+  const setSelectedClass = useCallback((next: string) => {
+    setSelectedClassState(next);
+    pushUrlParams({ class: next === "all" ? null : next });
+  }, []);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -249,25 +260,68 @@ export default function StudentPortalPage() {
       });
   }, [router, loadOverview]);
 
-  async function openReview(subId: number) {
-    setLoadingReviewId(subId);
-    try {
-      const res = await fetch(`/api/student/exam-submissions/${subId}`);
-      if (res.ok) {
-        setReviewFilter("all");
-        setReviewData(await res.json());
-      } else {
-        const err = await res.json();
-        await dialog.alert({
-          title: "Chưa thể xem kết quả",
-          message: err.error || "Không thể xem chi tiết kết quả.",
-          variant: "info",
-        });
+  const openReview = useCallback(
+    async (subId: number, options?: { pushHistory?: boolean }) => {
+      setLoadingReviewId(subId);
+      try {
+        const res = await fetch(`/api/student/exam-submissions/${subId}`);
+        if (res.ok) {
+          setReviewFilter("all");
+          setReviewData(await res.json());
+          if (options?.pushHistory !== false) {
+            pushUrlParams({ review: String(subId) });
+          }
+        } else if (options?.pushHistory !== false) {
+          const err = await res.json();
+          await dialog.alert({
+            title: "Chưa thể xem kết quả",
+            message: err.error || "Không thể xem chi tiết kết quả.",
+            variant: "info",
+          });
+        }
+      } finally {
+        setLoadingReviewId(null);
       }
-    } finally {
-      setLoadingReviewId(null);
-    }
+    },
+    [dialog]
+  );
+
+  function closeReview() {
+    setReviewData(null);
+    pushUrlParams({ review: null });
   }
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const params = getUrlSearchParams();
+      const tabParam = params.get("tab");
+      if (
+        tabParam === "overview" ||
+        tabParam === "exams" ||
+        tabParam === "assignments" ||
+        tabParam === "history"
+      ) {
+        setActiveTabState(tabParam);
+      } else {
+        setActiveTabState("overview");
+      }
+
+      const classParam = params.get("class");
+      setSelectedClassState(classParam || "all");
+
+      const reviewParam = params.get("review");
+      const reviewId = reviewParam ? Number(reviewParam) : NaN;
+      if (!reviewParam || !Number.isInteger(reviewId) || reviewId <= 0) {
+        setReviewData(null);
+      } else {
+        openReview(reviewId, { pushHistory: false });
+      }
+    };
+
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
+  }, [openReview]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -1653,7 +1707,7 @@ export default function StudentPortalPage() {
                     </div>
 
                     <button
-                      onClick={() => setReviewData(null)}
+                      onClick={closeReview}
                       className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition cursor-pointer shrink-0"
                       aria-label="Đóng"
                     >

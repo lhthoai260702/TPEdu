@@ -9,6 +9,7 @@ import ExcelStudentImporter from "@/components/ExcelStudentImporter";
 import StudentRandomGameModal from "@/components/StudentRandomGameModal";
 import ClassQuizGameSetupModal from "@/components/ClassQuizGameSetupModal";
 import ClassroomStatisticsPanel from "@/components/ClassroomStatisticsPanel";
+import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import {
   ArrowLeft,
   UserPlus,
@@ -89,7 +90,12 @@ function ClassDetailContent({
   const [showRandomGame, setShowRandomGame] = useState(false);
   const [showQuizSetup, setShowQuizSetup] = useState(false);
   const [quizGames, setQuizGames] = useState<QuizGameSummary[]>([]);
-  const [activeTab, setActiveTab] = useState<"students" | "stats" | "games">("students");
+  const [activeTab, setActiveTabState] = useState<"students" | "stats" | "games">("students");
+
+  const setActiveTab = useCallback((next: "students" | "stats" | "games") => {
+    setActiveTabState(next);
+    pushUrlParams({ tab: next === "students" ? null : next });
+  }, []);
 
   const loadData = useCallback(async () => {
     const res = await fetch(`/api/classrooms/${id}`);
@@ -115,18 +121,24 @@ function ClassDetailContent({
   useEffect(() => {
     if (!loaded) return;
     loadData();
-    if (typeof window !== "undefined") {
-      const search = new URLSearchParams(window.location.search);
+    const syncFromUrl = () => {
+      const search = getUrlSearchParams();
       if (search.get("picker") === "1" && canClassroomGames) {
         setShowRandomGame(true);
       }
       const tabParam = search.get("tab");
       if (tabParam === "stats" || tabParam === "students") {
-        setActiveTab(tabParam);
+        setActiveTabState(tabParam);
       } else if (tabParam === "games" && canClassroomGames) {
-        setActiveTab("games");
+        setActiveTabState("games");
+      } else {
+        setActiveTabState("students");
       }
-    }
+    };
+
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
   }, [loadData, loaded, canClassroomGames]);
 
   async function handleAddStudent(e: React.FormEvent) {

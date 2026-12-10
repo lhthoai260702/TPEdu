@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import { useDialog } from "@/components/DialogProvider";
 import { getCached, setCached } from "@/lib/client-cache";
+import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import {
   FileText,
   Plus,
@@ -56,9 +57,52 @@ export default function AdminExamsPage() {
   const [exams, setExams] = useState<ExamItem[]>(cachedExams?.exams || []);
   const [classrooms, setClassrooms] = useState<ClassroomInfo[]>(cachedExams?.classrooms || []);
   const [loading, setLoading] = useState(!cachedExams);
-  const [viewMode, setViewMode] = useState<"all" | "by_class">("all");
-  const [selectedFolder, setSelectedFolder] = useState<SelectedFolder>(null);
+  const [viewMode, setViewModeState] = useState<"all" | "by_class">("all");
+  const [selectedFolder, setSelectedFolderState] = useState<SelectedFolder>(null);
   const [searchQuery, setSearchQuery] = useState("");
+
+  const setViewMode = useCallback((next: "all" | "by_class") => {
+    setViewModeState(next);
+    pushUrlParams({
+      view: next === "all" ? null : next,
+      ...(next === "all" ? { folder: null } : {}),
+    });
+  }, []);
+
+  const setSelectedFolder = useCallback((next: SelectedFolder) => {
+    setSelectedFolderState(next);
+    pushUrlParams({
+      folder: next === null ? null : String(next),
+      ...(next !== null ? { view: "by_class" } : {}),
+    });
+  }, []);
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const params = getUrlSearchParams();
+      const viewParam = params.get("view");
+      const folderParam = params.get("folder");
+
+      if (folderParam === "unassigned") {
+        setViewModeState("by_class");
+        setSelectedFolderState("unassigned");
+        return;
+      }
+      const folderNum = folderParam ? Number(folderParam) : NaN;
+      if (folderParam && Number.isInteger(folderNum) && folderNum > 0) {
+        setViewModeState("by_class");
+        setSelectedFolderState(folderNum);
+        return;
+      }
+
+      setSelectedFolderState(null);
+      setViewModeState(viewParam === "by_class" ? "by_class" : "all");
+    };
+
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
+  }, []);
 
   async function loadExams(background = false) {
     if (!background) setLoading(true);

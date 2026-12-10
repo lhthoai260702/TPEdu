@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDialog } from "@/components/DialogProvider";
 import ExcelStudentImporter from "@/components/ExcelStudentImporter";
 import ClassroomStatisticsPanel from "@/components/ClassroomStatisticsPanel";
+import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import {
   ACADEMIC_YEAR_OPTIONS,
   DEFAULT_ACADEMIC_YEAR,
@@ -144,13 +145,52 @@ export default function AdminClassroomsPanel({
   const [nodeOpenMap, setNodeOpenMap] = useState<Record<string, boolean>>({});
 
   // Selected classroom detail
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedIdState] = useState<number | null>(null);
   const [detailClassroom, setDetailClassroom] = useState<AdminClassroom | null>(null);
   const [detailStudents, setDetailStudents] = useState<StudentRow[]>([]);
   const [detailSubjects, setDetailSubjects] = useState<ClassroomSubject[]>([]);
   const [detailReviewTeachers, setDetailReviewTeachers] = useState<TeacherOption[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailTab, setDetailTab] = useState<"students" | "subjects" | "stats">("students");
+  const [detailTab, setDetailTabState] = useState<"students" | "subjects" | "stats">("students");
+
+  const setSelectedId = useCallback((next: number | null) => {
+    setSelectedIdState(next);
+    pushUrlParams({
+      classId: next === null ? null : String(next),
+      ...(next === null ? { classTab: null } : {}),
+    });
+  }, []);
+
+  const setDetailTab = useCallback((next: "students" | "subjects" | "stats") => {
+    setDetailTabState(next);
+    pushUrlParams({
+      classTab: next === "students" ? null : next,
+    });
+  }, []);
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const params = getUrlSearchParams();
+      const classIdRaw = params.get("classId");
+      const classIdNum = classIdRaw ? Number(classIdRaw) : NaN;
+      if (classIdRaw && Number.isInteger(classIdNum) && classIdNum > 0) {
+        setSelectedIdState(classIdNum);
+      } else {
+        setSelectedIdState(null);
+      }
+
+      const tabParam = params.get("classTab");
+      if (tabParam === "students" || tabParam === "subjects" || tabParam === "stats") {
+        setDetailTabState(tabParam);
+      } else {
+        setDetailTabState("students");
+      }
+    };
+
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
+  }, []);
 
   // Create classroom modal
   const [showCreateModal, setShowCreateModal] = useState(false);

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import AdminShell, { useTeacherAuth } from "@/components/AdminShell";
 import ExamMixerPanel from "@/components/ExamMixerPanel";
 import OmrGraderPanel from "@/components/OmrGraderPanel";
+import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import { Shuffle, ScanLine } from "lucide-react";
 
 type PaperTab = "mixer" | "omr";
@@ -16,26 +17,26 @@ function PaperExamsContent() {
 
   useEffect(() => {
     if (!loaded) return;
-    let preferred: PaperTab = canMixer ? "mixer" : "omr";
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
+    const syncFromUrl = () => {
+      let preferred: PaperTab = canMixer ? "mixer" : "omr";
+      const params = getUrlSearchParams();
       const tab = params.get("tab");
       if (tab === "omr" && canOmr) {
         preferred = "omr";
       } else if (tab === "mixer" && canMixer) {
         preferred = "mixer";
       }
-    }
-    setActiveTab(preferred);
+      setActiveTab(preferred);
+    };
+
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
   }, [loaded, canMixer, canOmr]);
 
   function switchTab(next: PaperTab) {
     setActiveTab(next);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      url.searchParams.set("tab", next);
-      window.history.replaceState({}, "", url.toString());
-    }
+    pushUrlParams({ tab: next });
   }
 
   if (!loaded) {

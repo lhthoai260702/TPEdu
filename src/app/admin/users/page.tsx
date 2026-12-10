@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/utils";
+import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import { useDialog } from "@/components/DialogProvider";
 import SuperAdminResourcesPanel, {
   type SuperAdminClassroom,
@@ -169,9 +170,43 @@ export default function AdminUsersPage() {
   const dialog = useDialog();
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<UserRecord | null>(null);
-  const [mainTab, setMainTab] = useState<
+  const [mainTab, setMainTabState] = useState<
     "users" | "classrooms" | "exams" | "assignments" | "audit_logs"
   >("users");
+
+  const setMainTab = useCallback(
+    (next: "users" | "classrooms" | "exams" | "assignments" | "audit_logs") => {
+      setMainTabState(next);
+      pushUrlParams({
+        tab: next === "users" ? null : next,
+        classId: null,
+        classTab: null,
+        examId: null,
+        statsClassId: null,
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    const syncTabFromUrl = () => {
+      const tabParam = getUrlSearchParams().get("tab");
+      if (
+        tabParam === "users" ||
+        tabParam === "classrooms" ||
+        tabParam === "exams" ||
+        tabParam === "assignments" ||
+        tabParam === "audit_logs"
+      ) {
+        setMainTabState(tabParam);
+      } else {
+        setMainTabState("users");
+      }
+    };
+    syncTabFromUrl();
+    window.addEventListener("popstate", syncTabFromUrl);
+    return () => window.removeEventListener("popstate", syncTabFromUrl);
+  }, []);
   const [auditLogCount, setAuditLogCount] = useState<number | null>(null);
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [allClassrooms, setAllClassrooms] = useState<SuperAdminClassroom[]>([]);

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import ExamStatisticsPanel from "@/components/ExamStatisticsPanel";
 import { formatDateTime, formatDuration, normalizeExamResultMode, type ExamResultMode } from "@/lib/utils";
+import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import {
   ArrowLeft,
   Award,
@@ -114,7 +115,27 @@ export default function AdminExamDetailPage() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [assignedStudents, setAssignedStudents] = useState<AssignedStudent[]>([]);
-  const [tab, setTab] = useState<"submissions" | "statistics" | "questions">("submissions");
+  const [tab, setTabState] = useState<"submissions" | "statistics" | "questions">("submissions");
+
+  const setTab = useCallback((next: "submissions" | "statistics" | "questions") => {
+    setTabState(next);
+    pushUrlParams({ tab: next === "submissions" ? null : next });
+  }, []);
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const tabParam = getUrlSearchParams().get("tab");
+      if (tabParam === "submissions" || tabParam === "statistics" || tabParam === "questions") {
+        setTabState(tabParam);
+      } else {
+        setTabState("submissions");
+      }
+    };
+
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
+  }, []);
   const [attemptTab, setAttemptTab] = useState<number | "best">(1);
   const [showMoreAttemptsDropdown, setShowMoreAttemptsDropdown] = useState(false);
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>("ALL");
