@@ -234,7 +234,7 @@ export function splitMultipleChoiceOptions(rawBlock: string): {
 } {
   // Find positions of A., B., C., D. (possibly wrapped in [!b!u!cl:$A.$], split across runs like [!b:$A$]. or [!b!u:$C$][!u:$.$], or inline after space/newline/tab/closing tag "$]")
   const optRegex =
-    /(?:^|[\n\t]|\s+|\$\])(\[(?:![a-z]+)+:\$)?([A-D])(\$\])?(\[(?:![a-z]+)+:\$)?\.\s*(\$\])?\s*/g;
+    /(?:^|[\n\t]|\s+|\$\])(\[(?:![a-z]+)+:\$\s*)?([A-D])(\$\])?(\[(?:![a-z]+)+:\$)?\.\s*(\$\])?\s*/g;
   const matches: Array<{
     letter: "A" | "B" | "C" | "D";
     index: number;
@@ -339,7 +339,7 @@ function splitTrueFalseOptions(rawBlock: string): {
     if (m && letterMap[m[1]]) {
       currentOpt = letterMap[m[1]];
       const leadRegex =
-        /^\s*(\[(?:![a-z]+)+:\$)?([a-d])(\$\])?(\[(?:![a-z]+)+:\$)?[.)]\s*(\$\])?\s*/;
+        /^\s*(\[(?:![a-z]+)+:\$\s*)?([a-d])(\$\])?(\[(?:![a-z]+)+:\$)?[.)]\s*(\$\])?\s*/;
       const leadMatch = line.match(leadRegex);
       const leadTag = leadMatch?.[1] || "";
       const punctTag = leadMatch?.[4] || "";

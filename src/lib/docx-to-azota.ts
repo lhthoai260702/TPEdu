@@ -3,6 +3,7 @@ import { XMLParser } from "fast-xml-parser";
 import path from "path";
 import crypto from "crypto";
 import { wmfToSvg } from "./wmf-to-svg";
+import { emfToPng } from "./emf-to-png";
 import { uploadFile } from "./storage";
 
 export interface DocxAsset {
@@ -540,12 +541,20 @@ export async function convertDocxToAzota(
 
   // Prepare upload folder for extracted images
   const batchId = `${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
-  const savedMediaCache = new Map<string, { url: string; filename: string }>();
-  const inflightMedia = new Map<string, Promise<{ url: string; filename: string } | null>>();
+  const savedMediaCache = new Map<
+    string,
+    { url: string; filename: string; isInlineMath: boolean }
+  >();
+  const inflightMedia = new Map<
+    string,
+    Promise<{ url: string; filename: string; isInlineMath: boolean } | null>
+  >();
 
   const INLINE_SVG_MAX_BYTES = 16 * 1024;
 
-  async function saveMediaByNormalized(normalized: string): Promise<{ url: string; filename: string } | null> {
+  async function saveMediaByNormalized(
+    normalized: string
+  ): Promise<{ url: string; filename: string; isInlineMath: boolean } | null> {
     if (savedMediaCache.has(normalized)) {
       return savedMediaCache.get(normalized)!;
     }
@@ -563,6 +572,7 @@ export async function convertDocxToAzota(
 
       let filename = `${base}${ext}`;
       let url: string;
+      const isInlineMath = ext === ".wmf";
       if (ext === ".wmf") {
         const svg = wmfToSvg(fileBuf);
         if (svg) {
@@ -577,11 +587,19 @@ export async function convertDocxToAzota(
         } else {
           url = await uploadFile(`docx/${batchId}/${filename}`, fileBuf);
         }
+      } else if (ext === ".emf") {
+        const pngBuf = emfToPng(fileBuf);
+        if (pngBuf) {
+          filename = `${base}.png`;
+          url = await uploadFile(`docx/${batchId}/${filename}`, pngBuf, "image/png");
+        } else {
+          url = await uploadFile(`docx/${batchId}/${filename}`, fileBuf);
+        }
       } else {
         url = await uploadFile(`docx/${batchId}/${filename}`, fileBuf);
       }
 
-      const info = { url, filename };
+      const info = { url, filename, isInlineMath };
       savedMediaCache.set(normalized, info);
       return info;
     })();
@@ -594,7 +612,9 @@ export async function convertDocxToAzota(
     }
   }
 
-  async function saveMediaByRelId(rId: string): Promise<{ url: string; filename: string } | null> {
+  async function saveMediaByRelId(
+    rId: string
+  ): Promise<{ url: string; filename: string; isInlineMath: boolean } | null> {
     const target = relMap.get(rId);
     if (!target) return null;
     const normalized = target.startsWith("/") ? target.slice(1) : `word/${target.replace(/^\.\//, "")}`;
@@ -705,13 +725,25 @@ export async function convertDocxToAzota(
           const mediaInfo = await saveMediaByRelId(rId);
           if (mediaInfo) {
             assetCounter += 1;
-            const key = `img_${assetCounter}`;
-            assets[key] = {
-              type: "image",
-              url: mediaInfo.url,
-              filename: mediaInfo.filename,
-            };
-            segments.push({ kind: "raw", text: `[img:$${key}$]`, flagsKey: "" });
+            if (mediaInfo.isInlineMath) {
+              // Inline WMF formula wrapped in w:pict or w:drawing -> render inline as MathType
+              const key = `mathtype_${assetCounter}`;
+              assets[key] = {
+                type: "mathtype",
+                url: mediaInfo.url,
+                filename: mediaInfo.filename,
+                text: "[Công thức MathType]",
+              };
+              segments.push({ kind: "raw", text: `[!m:$${key}$]`, flagsKey: "" });
+            } else {
+              const key = `img_${assetCounter}`;
+              assets[key] = {
+                type: "image",
+                url: mediaInfo.url,
+                filename: mediaInfo.filename,
+              };
+              segments.push({ kind: "raw", text: `[img:$${key}$]`, flagsKey: "" });
+            }
           }
         }
       }

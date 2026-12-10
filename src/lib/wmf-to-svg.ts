@@ -68,6 +68,8 @@ const SYMBOL_FONT_MAP: Record<number, string> = {
   0x79: "ψ",
   0x7a: "ζ",
   0x7e: "∼",
+  0xa1: "ϒ",
+  0xa2: "′",
   0xa3: "≤",
   0xa4: "⁄",
   0xa5: "∞",
@@ -92,12 +94,17 @@ const SYMBOL_FONT_MAP: Record<number, string> = {
   0xbc: "…",
   0xbd: "│",
   0xbe: "─",
-  0xc5: "⊕",
+  0xc0: "ℵ",
+  0xc1: "ℑ",
+  0xc2: "ℜ",
   0xc4: "⊗",
+  0xc5: "⊕",
+  0xc6: "∅",
   0xc7: "∩",
   0xc8: "∪",
   0xc9: "⊃",
   0xca: "⊇",
+  0xcb: "⊄",
   0xcc: "⊂",
   0xcd: "⊆",
   0xce: "∈",
@@ -115,17 +122,85 @@ const SYMBOL_FONT_MAP: Record<number, string> = {
   0xdd: "⇑",
   0xde: "⇒",
   0xdf: "⇓",
+  0xe0: "◊",
+  0xe1: "⟨",
   0xe5: "∑",
+  0xe6: "⎛",
+  0xe7: "⎜",
+  0xe8: "⎝",
+  0xe9: "⎡",
+  0xea: "⎢",
+  0xeb: "⎣",
+  0xec: "⎧",
+  0xed: "⎨",
+  0xee: "⎩",
+  0xef: "⎪",
+  0xf1: "⟩",
   0xf2: "∫",
+  0xf3: "⌠",
+  0xf4: "⎮",
+  0xf5: "⌡",
+  0xf6: "⎞",
+  0xf7: "⎟",
+  0xf8: "⎠",
+  0xf9: "⎤",
+  0xfa: "⎥",
+  0xfb: "⎦",
+  0xfc: "⎫",
+  0xfd: "⎬",
+  0xfe: "⎭",
+};
+
+const MT_EXTRA_FONT_MAP: Record<number, string> = {
+  0x20: " ",
+  0x23: "↔",
+  0x3c: "⟨",
+  0x3e: "⟩",
+  0x43: "∘",
+  0x44: "△",
+  0x49: "∩",
+  0x4c: "⋯",
+  0x4d: "⋮",
+  0x4e: "⋱",
+  0x4f: "⋰",
+  0x55: "∪",
+  0x61: "⏞",
+  0x62: "⏟",
+  0x63: "⌢",
+  0x64: "⌣",
+  0x66: "⌢",
+  0x68: "ℏ",
+  0x6b: "∠",
+  0x6c: "ℓ",
+  0x6d: "⋯",
+  0x6e: "⋮",
+  0x6f: "⋱",
+  0x70: "↔",
+  0x71: "←",
+  0x72: "→",
+  0x73: "↔",
+  0x74: "←",
+  0x75: "─",
+  0x76: "─",
+  0x77: "→",
+  0x7a: "⃗",
+  0xa1: "ℝ",
+  0xa2: "ℤ",
+  0xa3: "ℂ",
+  0xa4: "ℚ",
+  0xa5: "ℕ",
 };
 
 function decodeWmfText(bytes: Buffer, fontFace: string): string {
-  const isSymbol = /symbol|mt extra/i.test(fontFace);
+  const isMtExtra = /mt\s*extra|euclid\s*extra/i.test(fontFace);
+  const isSymbol = !isMtExtra && /symbol/i.test(fontFace);
   let out = "";
   for (let i = 0; i < bytes.length; i++) {
     const code = bytes[i];
     if (code === 0) break;
-    if (isSymbol && SYMBOL_FONT_MAP[code] !== undefined) {
+    if (isMtExtra && MT_EXTRA_FONT_MAP[code] !== undefined) {
+      out += MT_EXTRA_FONT_MAP[code];
+    } else if (isSymbol && SYMBOL_FONT_MAP[code] !== undefined) {
       out += SYMBOL_FONT_MAP[code];
     } else if (code === 0x2d && isSymbol) {
       out += "−";
@@ -396,7 +471,7 @@ export function wmfToSvg(buf: Buffer): string {
                 : "";
             const fontStyle = curFont.italic ? ' font-style="italic"' : "";
             const fontWeight = curFont.weight >= 600 ? ' font-weight="bold"' : "";
-            const fontFamily = /symbol|mt extra/i.test(curFont.face)
+            const fontFamily = /symbol|extra/i.test(curFont.face)
               ? "Times New Roman, STIXGeneral, Cambria Math, serif"
               : "Times New Roman, Georgia, serif";
             const fontSize = Math.round(curFont.size * 0.92);
