@@ -321,10 +321,10 @@ export default function ClassQuizGameSetupModal({
               </label>
               <div className="flex flex-wrap items-center gap-1.5">
                 <a
-                  href="/templates/Bo_4_de_mau_TPEdu.zip"
-                  download="Bo_4_de_mau_TPEdu.zip"
+                  href="/templates/Bo_de_mau_TPEdu.zip"
+                  download="Bo_de_mau_TPEdu.zip"
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
-                  title="Tải bộ 4 đề mẫu (.zip): Hoa_10_11, Hoa_12, Ly_12, Toan_12"
+                  title="Tải bộ 7 đề mẫu (.zip): Hoa_10_11, Hoa_12, Ly_12, Toan_12, DiaLi, LichSu, SinhHoc"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Bộ đề mẫu (.zip)</span>

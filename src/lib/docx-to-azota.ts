@@ -867,6 +867,30 @@ export async function convertDocxToAzota(
       }
     }
 
+    // Case 3: Rich data table (e.g. Geography climate/hydrology tables, History timelines, Biology experiment tables)
+    const maxCols = rawGrid.reduce((m, r) => Math.max(m, r.length), 0);
+    const looksLikeOptionLayout = rawGrid.some((row) =>
+      row.some((c) => /^[A-D][.)]\s+/i.test(stripTagsSimple(c)))
+    );
+    if (rawGrid.length >= 2 && maxCols >= 2 && !looksLikeOptionLayout) {
+      const tableLines: string[] = ["[[TBL]]"];
+      for (const rowCells of rawGrid) {
+        const padded = [...rowCells];
+        while (padded.length < maxCols) padded.push("");
+        const serializedRow = padded
+          .map((cell) =>
+            cell
+              .replace(/\n+/g, " ")
+              .replace(/\|\|/g, "|")
+              .trim()
+          )
+          .join(" || ");
+        tableLines.push(serializedRow);
+      }
+      tableLines.push("[[/TBL]]");
+      return tableLines;
+    }
+
     const lines: string[] = [];
     for (const rowCells of rawGrid) {
       const joined = rowCells.filter((t) => t.trim()).join("\t");

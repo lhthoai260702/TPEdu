@@ -31,7 +31,7 @@ export interface ParsedExamOutput {
  */
 export function stripAzotaTags(input: string): string {
   return input
-    .replace(/\[\[\/?CTX\]\]/g, "")
+    .replace(/\[\[\/?(?:CTX|TBL)\]\]/g, "")
     .replace(/\[(?:![a-z]+)+:\$([\s\S]*?)\$\]/g, "$1")
     .replace(/\[img:\$(.*?)\$\]/g, "")
     .trim();
@@ -440,7 +440,14 @@ function parseSolutionsSection(lines: string[]): Map<string, string> {
 
   for (const rawLine of lines) {
     const plain = stripAzotaTags(rawLine);
-    if ((!plain && !rawLine.includes("[img:$")) || /^-+\s*HẾT\s*-+$/i.test(plain)) continue;
+    if (
+      (!plain &&
+        !rawLine.includes("[img:$") &&
+        !rawLine.includes("[[TBL]]") &&
+        !rawLine.includes("[[/TBL]]")) ||
+      /^-+\s*HẾT\s*-+$/i.test(plain)
+    )
+      continue;
 
     const partHeader = detectPartHeader(plain);
     if (partHeader) {
@@ -655,7 +662,13 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
 
   for (const rawLine of examLines) {
     const plain = stripAzotaTags(rawLine);
-    if (!plain && !rawLine.includes("[img:$")) continue;
+    if (
+      !plain &&
+      !rawLine.includes("[img:$") &&
+      !rawLine.includes("[[TBL]]") &&
+      !rawLine.includes("[[/TBL]]")
+    )
+      continue;
     // Skip standalone McMix/SmartTest group markers like <g1>, <g3>, </g1>, <#>
     if (/^<\/?(?:g\d+|#)\s*>$/i.test(plain)) continue;
     if (/^-+\s*HẾT\s*-+$/i.test(plain)) {

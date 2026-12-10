@@ -362,10 +362,10 @@ export default function DocxSplitEditor({
           </button>
 
           <a
-            href="/templates/Bo_4_de_mau_TPEdu.zip"
-            download="Bo_4_de_mau_TPEdu.zip"
+            href="/templates/Bo_de_mau_TPEdu.zip"
+            download="Bo_de_mau_TPEdu.zip"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition"
-            title="Tải bộ 4 đề mẫu (.zip): Hoa_10_11, Hoa_12, Ly_12, Toan_12"
+            title="Tải bộ 7 đề mẫu (.zip): Hoa_10_11, Hoa_12, Ly_12, Toan_12, DiaLi, LichSu, SinhHoc"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Tải bộ đề mẫu (.zip)</span>
@@ -458,16 +458,16 @@ export default function DocxSplitEditor({
                 className="mt-5 pt-4 border-t border-slate-100 w-full max-w-md flex flex-col items-center gap-2"
               >
                 <span className="text-xs text-slate-500">
-                  Chưa biết cách định dạng đề thi để tải lên? Tải bộ 4 đề mẫu (Hóa 10-11, Hóa 12, Lý 12, Toán 12):
+                  Chưa biết cách định dạng đề thi để tải lên? Tải bộ 7 đề mẫu (Hóa, Lý, Toán, Địa, Sử, Sinh):
                 </span>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <a
-                    href="/templates/Bo_4_de_mau_TPEdu.zip"
-                    download="Bo_4_de_mau_TPEdu.zip"
+                    href="/templates/Bo_de_mau_TPEdu.zip"
+                    download="Bo_de_mau_TPEdu.zip"
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Tải bộ đề mẫu (.zip · Hoa_10_11, Hoa_12, Ly_12, Toan_12)</span>
+                    <span>Tải bộ đề mẫu (.zip · 7 môn)</span>
                   </a>
                 </div>
               </div>

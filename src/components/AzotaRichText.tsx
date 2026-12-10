@@ -307,6 +307,101 @@ const AzotaRichText = memo(function AzotaRichText({
       });
     };
 
+    const renderRichBlocks = (raw: string, keyPrefix: string): React.ReactNode => {
+      if (!raw.includes("[[TBL]]")) {
+        return renderRichLines(raw, keyPrefix);
+      }
+      const nodes: React.ReactNode[] = [];
+      const tblRe = /\[\[TBL\]\]\n?([\s\S]*?)\n?\[\[\/TBL\]\]/g;
+      let lastIdx = 0;
+      let m: RegExpExecArray | null;
+      let tblIdx = 0;
+
+      while ((m = tblRe.exec(raw)) !== null) {
+        const before = raw.slice(lastIdx, m.index).replace(/^\n+|\n+$/g, "");
+        if (before) {
+          nodes.push(
+            <span key={`${keyPrefix}-pre-${tblIdx}`} className="block">
+              {renderRichLines(before, `${keyPrefix}-pre-${tblIdx}`)}
+            </span>
+          );
+        }
+
+        const rows = m[1]
+          .split("\n")
+          .map((r) => r.trim())
+          .filter(Boolean)
+          .map((r) => r.split(" || ").map((c) => c.trim()));
+
+        if (rows.length > 0) {
+          const [headerRow, ...bodyRows] = rows;
+          const isWide = headerRow.length >= 6;
+          nodes.push(
+            <span
+              key={`${keyPrefix}-tbl-${tblIdx}`}
+              className="block my-2.5 overflow-x-auto rounded-xl border border-slate-200 bg-white"
+            >
+              <table
+                className={`w-full border-collapse text-slate-800 ${
+                  isWide ? "text-xs" : "text-[13px] sm:text-sm"
+                }`}
+              >
+                <thead>
+                  <tr className="bg-slate-100/90 border-b border-slate-200">
+                    {headerRow.map((cell, cIdx) => (
+                      <th
+                        key={cIdx}
+                        className={`px-2.5 py-2 font-bold text-slate-800 border-r last:border-r-0 border-slate-200 ${
+                          cIdx === 0 ? "text-left" : "text-center"
+                        }`}
+                      >
+                        {cell ? renderRichLines(cell, `${keyPrefix}-t${tblIdx}-h-${cIdx}`) : ""}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {bodyRows.map((row, rIdx) => (
+                    <tr
+                      key={rIdx}
+                      className="border-b last:border-b-0 border-slate-200/80 odd:bg-white even:bg-slate-50/50"
+                    >
+                      {row.map((cell, cIdx) => (
+                        <td
+                          key={cIdx}
+                          className={`px-2.5 py-1.5 font-normal border-r last:border-r-0 border-slate-200/80 align-top ${
+                            cIdx === 0 ? "text-left font-medium text-slate-800" : "text-center"
+                          }`}
+                        >
+                          {cell
+                            ? renderRichLines(cell, `${keyPrefix}-t${tblIdx}-r${rIdx}-c${cIdx}`)
+                            : ""}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </span>
+          );
+        }
+
+        lastIdx = m.index + m[0].length;
+        tblIdx += 1;
+      }
+
+      const after = raw.slice(lastIdx).replace(/^\n+|\n+$/g, "");
+      if (after) {
+        nodes.push(
+          <span key={`${keyPrefix}-post`} className="block">
+            {renderRichLines(after, `${keyPrefix}-post`)}
+          </span>
+        );
+      }
+
+      return <>{nodes}</>;
+    };
+
     // Fallback rendering if a question's raw content still contains [[CTX]]...[[/CTX]]
     const ctxMatch = text.match(/^\[\[CTX\]\]\n?([\s\S]*?)\n?\[\[\/CTX\]\]\n?([\s\S]*)$/);
     if (ctxMatch) {
@@ -319,15 +414,15 @@ const AzotaRichText = memo(function AzotaRichText({
               <span className="block text-[11px] font-bold uppercase tracking-wide text-sky-700 mb-1">
                 Dữ kiện chung
               </span>
-              {renderRichLines(ctxBody, "ctx")}
+              {renderRichBlocks(ctxBody, "ctx")}
             </span>
           )}
-          {stemBody && renderRichLines(stemBody, "stem")}
+          {stemBody && renderRichBlocks(stemBody, "stem")}
         </>
       );
     }
 
-    return renderRichLines(text, "main");
+    return renderRichBlocks(text, "main");
   }, [text, assets]);
 
   if (!text) return null;
