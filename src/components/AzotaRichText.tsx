@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { memo, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, ZoomIn } from "lucide-react";
 
@@ -8,7 +8,119 @@ export interface AssetItem {
   type: "image" | "mathml" | "mathtype";
   url?: string;
   text?: string;
+  mathml?: string;
   filename?: string;
+}
+
+const ALLOWED_MATHML_TAGS = new Set([
+  "math",
+  "mrow",
+  "mi",
+  "mn",
+  "mo",
+  "mtext",
+  "mspace",
+  "mfrac",
+  "msup",
+  "msub",
+  "msubsup",
+  "msqrt",
+  "mroot",
+  "mover",
+  "munder",
+  "munderover",
+  "mtable",
+  "mtr",
+  "mtd",
+  "mmultiscripts",
+  "mprescripts",
+]);
+
+const ALLOWED_MATHML_ATTRS = new Set([
+  "mathvariant",
+  "accent",
+  "accentunder",
+  "stretchy",
+  "linethickness",
+  "display",
+  "width",
+]);
+
+function decodeXmlEntities(str: string): string {
+  return str
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+interface MathNode {
+  tag: string;
+  attrs: Record<string, string>;
+  children: Array<MathNode | string>;
+}
+
+function parseSafeMathML(xml: string): MathNode | null {
+  const tokenRe = /<(\/?)([a-zA-Z]+)([^>]*?)(\/?)>|([^<]+)/g;
+  const root: MathNode = { tag: "__root__", attrs: {}, children: [] };
+  const stack: MathNode[] = [root];
+  let m: RegExpExecArray | null;
+
+  while ((m = tokenRe.exec(xml)) !== null) {
+    if (m[5] !== undefined) {
+      const txt = decodeXmlEntities(m[5]);
+      if (txt) stack[stack.length - 1].children.push(txt);
+      continue;
+    }
+
+    const isClose = m[1] === "/";
+    const tag = m[2].toLowerCase();
+    const rawAttrs = m[3] || "";
+    const isSelfClose = m[4] === "/";
+
+    if (!ALLOWED_MATHML_TAGS.has(tag)) continue;
+
+    if (isClose) {
+      for (let i = stack.length - 1; i >= 1; i--) {
+        if (stack[i].tag === tag) {
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+
+    const attrs: Record<string, string> = {};
+    const attrRe = /([a-zA-Z]+)="([^"]*)"/g;
+    let am: RegExpExecArray | null;
+    while ((am = attrRe.exec(rawAttrs)) !== null) {
+      if (ALLOWED_MATHML_ATTRS.has(am[1])) {
+        attrs[am[1]] = decodeXmlEntities(am[2]);
+      }
+    }
+
+    const node: MathNode = { tag, attrs, children: [] };
+    stack[stack.length - 1].children.push(node);
+    if (!isSelfClose) {
+      stack.push(node);
+    }
+  }
+
+  const firstMath = root.children.find(
+    (c): c is MathNode => typeof c !== "string" && c.tag === "math"
+  );
+  return firstMath || null;
+}
+
+function renderMathNode(node: MathNode | string, key: string): React.ReactNode {
+  if (typeof node === "string") return node;
+  const props: Record<string, unknown> = { key, ...node.attrs };
+  if (node.tag === "math") {
+    props.className = "tpedu-math";
+  }
+  const kids = node.children.map((c, idx) => renderMathNode(c, `${key}-${idx}`));
+  return React.createElement(node.tag, props, kids.length > 0 ? kids : undefined);
 }
 
 interface AzotaRichTextProps {
@@ -20,15 +132,21 @@ interface AzotaRichTextProps {
 const TOKEN_REGEX =
   /(\[img:\$([^$\]]+)\$\]|\[!m:\$([^$\]]+)\$\]|\[((?:![a-z]+)+):\$([\s\S]*?)\$\])/g;
 
-export default function AzotaRichText({ text, assets = {}, className = "" }: AzotaRichTextProps) {
+const EMPTY_ASSETS: Record<string, AssetItem> = {};
+
+const AzotaRichText = memo(function AzotaRichText({
+  text,
+  assets = EMPTY_ASSETS,
+  className = "",
+}: AzotaRichTextProps) {
   const [zoomUrl, setZoomUrl] = useState<string | null>(null);
-  if (!text) return null;
 
-  const lines = text.split("\n");
+  const renderedContent = useMemo(() => {
+    if (!text) return null;
 
-  return (
-    <span className={`break-words ${className}`}>
-      {lines.map((line, lineIdx) => {
+    const renderRichLines = (raw: string, keyPrefix: string) => {
+      const lines = raw.split("\n");
+      return lines.map((line, lineIdx) => {
         const parts: React.ReactNode[] = [];
         let lastIndex = 0;
         let match: RegExpExecArray | null;
@@ -39,7 +157,7 @@ export default function AzotaRichText({ text, assets = {}, className = "" }: Azo
             parts.push(line.slice(lastIndex, match.index));
           }
 
-          const key = `${lineIdx}-${match.index}`;
+          const key = `${keyPrefix}-${lineIdx}-${match.index}`;
 
           if (match[2]) {
             // [img:$img_4$]
@@ -71,6 +189,8 @@ export default function AzotaRichText({ text, assets = {}, className = "" }: Azo
                     <img
                       src={imgUrl}
                       alt={imgKey}
+                      loading="lazy"
+                      decoding="async"
                       className="max-h-56 max-w-full rounded-lg border border-slate-200 bg-white p-1 block"
                     />
                     <span className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-slate-900/70 text-white flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition">
@@ -111,9 +231,26 @@ export default function AzotaRichText({ text, assets = {}, className = "" }: Azo
                   key={key}
                   src={imgSrc}
                   alt={mKey}
+                  loading="lazy"
+                  decoding="async"
                   className="inline-block max-h-14 max-w-full h-auto align-middle mx-0.5 my-0.5"
                 />
               );
+            } else if (asset?.mathml && asset.type === "mathml") {
+              const mathTree = parseSafeMathML(asset.mathml);
+              if (mathTree) {
+                parts.push(
+                  <span key={key} className="inline-block align-baseline mx-0.5">
+                    {renderMathNode(mathTree, `${key}-m`)}
+                  </span>
+                );
+              } else {
+                parts.push(
+                  <span key={key} className="font-serif italic text-slate-900 mx-0.5">
+                    {asset.text || "∑"}
+                  </span>
+                );
+              }
             } else if (asset?.text && asset.type === "mathml") {
               parts.push(
                 <span
@@ -162,12 +299,42 @@ export default function AzotaRichText({ text, assets = {}, className = "" }: Azo
         }
 
         return (
-          <React.Fragment key={lineIdx}>
+          <React.Fragment key={`${keyPrefix}-${lineIdx}`}>
             {parts}
             {lineIdx < lines.length - 1 && <br />}
           </React.Fragment>
         );
-      })}
+      });
+    };
+
+    // Fallback rendering if a question's raw content still contains [[CTX]]...[[/CTX]]
+    const ctxMatch = text.match(/^\[\[CTX\]\]\n?([\s\S]*?)\n?\[\[\/CTX\]\]\n?([\s\S]*)$/);
+    if (ctxMatch) {
+      const ctxBody = ctxMatch[1].trim();
+      const stemBody = ctxMatch[2].trim();
+      return (
+        <>
+          {ctxBody && (
+            <span className="block mb-2.5 p-3 rounded-xl bg-sky-50/80 border border-sky-200/80 text-[13px] sm:text-sm font-normal text-slate-700 leading-relaxed">
+              <span className="block text-[11px] font-bold uppercase tracking-wide text-sky-700 mb-1">
+                Dữ kiện chung
+              </span>
+              {renderRichLines(ctxBody, "ctx")}
+            </span>
+          )}
+          {stemBody && renderRichLines(stemBody, "stem")}
+        </>
+      );
+    }
+
+    return renderRichLines(text, "main");
+  }, [text, assets]);
+
+  if (!text) return null;
+
+  return (
+    <span className={`break-words ${className}`}>
+      {renderedContent}
       {zoomUrl &&
         typeof document !== "undefined" &&
         createPortal(
@@ -199,4 +366,6 @@ export default function AzotaRichText({ text, assets = {}, className = "" }: Azo
         )}
     </span>
   );
-}
+});
+
+export default AzotaRichText;

@@ -31,9 +31,136 @@ export interface ParsedExamOutput {
  */
 export function stripAzotaTags(input: string): string {
   return input
+    .replace(/\[\[\/?CTX\]\]/g, "")
     .replace(/\[(?:![a-z]+)+:\$([\s\S]*?)\$\]/g, "$1")
     .replace(/\[img:\$(.*?)\$\]/g, "")
     .trim();
+}
+
+/**
+ * Split a question's content into its optional shared context ([[CTX]]...[[/CTX]])
+ * and the question's own stem.
+ */
+export function splitQuestionContext(content: string): {
+  context: string;
+  stem: string;
+} {
+  if (!content) return { context: "", stem: "" };
+  const m = content.match(/^\[\[CTX\]\]\n?([\s\S]*?)\n?\[\[\/CTX\]\]\n?([\s\S]*)$/);
+  if (!m) return { context: "", stem: content };
+  return {
+    context: m[1].trim(),
+    stem: m[2].trim(),
+  };
+}
+
+export interface QuestionContextGroup<T> {
+  context: string;
+  items: Array<{
+    item: T;
+    index: number;
+    stem: string;
+  }>;
+}
+
+/**
+ * Group consecutive questions in the same part that share an identical non-empty [[CTX]] passage.
+ */
+export function groupQuestionsByContext<T extends { content: string; part?: string }>(
+  questions: T[]
+): QuestionContextGroup<T>[] {
+  const groups: QuestionContextGroup<T>[] = [];
+  for (let i = 0; i < questions.length; i++) {
+    const item = questions[i];
+    const { context, stem } = splitQuestionContext(item.content);
+    const prev = groups[groups.length - 1];
+    if (
+      context &&
+      prev &&
+      prev.context === context &&
+      (prev.items[0]?.item.part || "I") === (item.part || "I")
+    ) {
+      prev.items.push({ item, index: i, stem });
+    } else {
+      groups.push({
+        context,
+        items: [{ item, index: i, stem }],
+      });
+    }
+  }
+  return groups;
+}
+
+/**
+ * Detect shared context lead-in lines such as:
+ * "Sử dụng các thông tin sau cho Câu 1 và Câu 2: Một lượng khí..."
+ * "Dùng dữ kiện sau cho câu 3, câu 4 và câu 5: ..."
+ * "Sử dụng thông tin sau cho từ Câu 1 đến Câu 3: ..."
+ */
+function detectSharedContextLine(rawLine: string, plain: string): {
+  targetNums: Set<number>;
+  bodyRaw: string;
+} | null {
+  const leadRe =
+    /^(?:Sử dụng|Dùng|Đọc|Dựa vào)\s+(?:các\s+)?(?:thông tin|dữ kiện|đoạn thông tin|đoạn văn|ngữ liệu|bảng số liệu|hình vẽ)\s+(?:dưới đây|sau(?:\s+đây)?)\s+(?:để\s+trả\s+lời\s+(?:các\s+)?|cho\s+(?:các\s+)?)(?:câu(?:\s+hỏi)?\s*)?(?:từ\s+(?:câu\s*)?)?([^:.\n]{1,60})\s*[:.]\s*/i;
+  const m = plain.match(leadRe);
+  if (!m) return null;
+
+  const rangeSpec = m[1];
+  const nums = [...rangeSpec.matchAll(/\d+/g)].map((x) => Number(x[0])).filter((n) => n > 0);
+  if (nums.length === 0) return null;
+
+  const targetNums = new Set<number>();
+  if (/(?:đến|tới|-|–|—)/i.test(rangeSpec) && nums.length >= 2) {
+    const start = Math.min(nums[0], nums[nums.length - 1]);
+    const end = Math.max(nums[0], nums[nums.length - 1]);
+    for (let n = start; n <= end && n - start <= 20; n++) {
+      targetNums.add(n);
+    }
+  } else {
+    for (const n of nums) targetNums.add(n);
+  }
+
+  // Strip the lead-in phrase from rawLine cleanly while keeping inline formatting on the rest of the line.
+  // Match up to the first ":" (or "." if no ":") after the lead-in, handling optional Azota formatting wrappers.
+  const rawLeadRe =
+    /^\s*(?:\[(?:![a-z]+)+:\$)?(?:Sử dụng|Dùng|Đọc|Dựa vào)\s+(?:các\s+)?(?:thông tin|dữ kiện|đoạn thông tin|đoạn văn|ngữ liệu|bảng số liệu|hình vẽ)\s+(?:dưới đây|sau(?:\s+đây)?)\s+(?:để\s+trả\s+lời\s+(?:các\s+)?|cho\s+(?:các\s+)?)(?:câu(?:\s+hỏi)?\s*)?(?:từ\s+(?:câu\s*)?)?[^:.\n$]{1,60}\s*[:.]\s*(?:\$\])?\s*/i;
+
+  let bodyRaw = rawLine.replace(rawLeadRe, "").trim();
+  // If rawLine had split formatting tags inside the lead-in, fall back to slicing after the first colon
+  if (bodyRaw === rawLine.trim()) {
+    const colonIdx = rawLine.indexOf(":");
+    if (colonIdx !== -1 && colonIdx < 160) {
+      bodyRaw = rawLine
+        .slice(colonIdx + 1)
+        .replace(/^\s*\$\]\s*/, "")
+        .trim();
+    } else {
+      bodyRaw = "";
+    }
+  }
+
+  return { targetNums, bodyRaw };
+}
+
+/**
+ * Strip leading "Câu X.", "Câu X:", or "Câu X (Biết)." from raw Azota markup
+ * without leaving unbalanced formatting tags or orphan "$]".
+ */
+function stripQuestionNumberPrefix(rawLine: string): string {
+  const re =
+    /^\s*(\[(?:![a-z]+)+:\$)?Câu\s+\d+(?:\$\])?(?:\[(?:![a-z]+)+:\$)?(?:\s*\((?:Nhận\s*biết|Biết|Thông\s*hiểu|Hiểu|Vận\s*dụng(?:\s*cao)?|NB|TH|VD|VDC)\))?(?:\$\])?(?:\[(?:![a-z]+)+:\$)?\s*[.:]?\s*(\$\])?\s*/i;
+  const m = rawLine.match(re);
+  if (!m) return rawLine.trim();
+
+  let rest = rawLine.slice(m[0].length).trim();
+  const openTag = m[1] || "";
+  const closedTag = Boolean(m[2]) || m[0].includes("$]");
+  // If an opening formatting tag was consumed without its closing "$]", re-open it so tags stay balanced
+  if (openTag && !closedTag && rest) {
+    rest = `${openTag}${rest}`;
+  }
+  return rest;
 }
 
 function detectPartHeader(plainLine: string): { part: "I" | "II" | "III" | "IV"; type: QuestionType; title: string } | null {
@@ -382,6 +509,27 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
   let currentQNum: number | null = null;
   let currentQRawLines: string[] = [];
 
+  // Shared context block state (e.g. "Sử dụng các thông tin sau cho Câu 1 và Câu 2: ...")
+  let collectingContext = false;
+  let pendingContextLines: string[] = [];
+  let activeContextText = "";
+  let activeContextTargets: Set<number> | null = null;
+
+  const finalizePendingContext = () => {
+    if (collectingContext) {
+      activeContextText = pendingContextLines.join("\n").trim();
+      collectingContext = false;
+      pendingContextLines = [];
+    }
+  };
+
+  const clearContext = () => {
+    collectingContext = false;
+    pendingContextLines = [];
+    activeContextText = "";
+    activeContextTargets = null;
+  };
+
   const flushQuestion = () => {
     if (currentQNum === null || currentQRawLines.length === 0) return;
 
@@ -407,6 +555,13 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
     const keyStr = `${currentPart}-${currentQNum}`;
     const explanation = solutions.get(keyStr) || inlineExp;
 
+    const attachSharedContext = (stem: string) => {
+      if (activeContextText && activeContextTargets?.has(currentQNum!)) {
+        return `[[CTX]]\n${activeContextText}\n[[/CTX]]\n${stem}`;
+      }
+      return stem;
+    };
+
     if (currentType === "multiple_choice") {
       const { stem, options, detectedCorrect } = splitMultipleChoiceOptions(rawBody);
       const fromKey = answerKey.partI.get(currentQNum);
@@ -415,7 +570,7 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
         part_title: currentPartTitle,
         question_type: "multiple_choice",
         number_in_part: currentQNum,
-        content: stem,
+        content: attachSharedContext(stem),
         option_a: options.A,
         option_b: options.B,
         option_c: options.C,
@@ -432,7 +587,7 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
         part_title: currentPartTitle,
         question_type: "true_false",
         number_in_part: currentQNum,
-        content: stem,
+        content: attachSharedContext(stem),
         option_a: options.A,
         option_b: options.B,
         option_c: options.C,
@@ -447,7 +602,7 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
         part_title: currentPartTitle,
         question_type: "essay",
         number_in_part: currentQNum,
-        content: rawBody,
+        content: attachSharedContext(rawBody),
         option_a: "",
         option_b: "",
         option_c: "",
@@ -483,7 +638,7 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
         part_title: currentPartTitle,
         question_type: "short_answer",
         number_in_part: currentQNum,
-        content: shortContent,
+        content: attachSharedContext(shortContent),
         option_a: "",
         option_b: "",
         option_c: "",
@@ -511,28 +666,42 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
     const partHeader = detectPartHeader(plain);
     if (partHeader) {
       flushQuestion();
+      clearContext();
       currentPart = partHeader.part;
       currentType = partHeader.type;
       currentPartTitle = partHeader.title;
       continue;
     }
 
-    const qMatch = plain.match(/^Câu\s+(\d+)[.:]?\s*(.*)$/i);
+    const sharedCtx = detectSharedContextLine(rawLine, plain);
+    if (sharedCtx) {
+      flushQuestion();
+      clearContext();
+      collectingContext = true;
+      activeContextTargets = sharedCtx.targetNums;
+      if (sharedCtx.bodyRaw) {
+        pendingContextLines.push(sharedCtx.bodyRaw);
+      }
+      continue;
+    }
+
+    const qMatch = plain.match(/^Câu\s+(\d+)(?:\s*\([^)]{1,24}\))?\s*[.:]?\s*(.*)$/i);
     if (qMatch) {
       flushQuestion();
-      currentQNum = Number(qMatch[1]);
-      // Strip the leading "Câu X." prefix from rawLine while preserving inline formatting tags
-      const strippedFirst = rawLine
-        .replace(
-          /^\s*(?:\[(?:![a-z]+)+:\$)?Câu\s+\d+(?:\$\])?(?:\[(?:![a-z]+)+:\$)?[.:]?\s*(?:\$\])?\s*/i,
-          ""
-        )
-        .trim();
+      finalizePendingContext();
+      const nextNum = Number(qMatch[1]);
+      if (activeContextTargets && !activeContextTargets.has(nextNum)) {
+        clearContext();
+      }
+      currentQNum = nextNum;
+      const strippedFirst = stripQuestionNumberPrefix(rawLine);
       currentQRawLines = [strippedFirst];
       continue;
     }
 
-    if (currentQNum !== null) {
+    if (collectingContext) {
+      pendingContextLines.push(rawLine);
+    } else if (currentQNum !== null) {
       currentQRawLines.push(rawLine);
     }
   }

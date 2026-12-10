@@ -46,3 +46,20 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Native MathML rendering styled to match Microsoft Word (Cambria Math) */
+math.tpedu-math {
+  font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Times New Roman", math, serif;
+  font-size: 1.07em;
+  line-height: 1.25;
+  vertical-align: baseline;
+  color: inherit;
+}
+
+math.tpedu-math mfrac {
+  font-size: 0.96em;
+}
+
+math.tpedu-math mo {
+  padding-inline: 0.08em;
+}

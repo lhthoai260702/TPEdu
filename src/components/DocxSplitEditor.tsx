@@ -4,7 +4,11 @@ import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
-import { parseAzotaMarkup, ParsedQuestion } from "@/lib/azota-markup";
+import {
+  groupQuestionsByContext,
+  parseAzotaMarkup,
+  ParsedQuestion,
+} from "@/lib/azota-markup";
 import { type ExamResultMode } from "@/lib/utils";
 import {
   Award,
@@ -450,167 +454,232 @@ export default function DocxSplitEditor({
               </div>
             </div>
           ) : (
-            effectiveQuestions.map((q, idx) => (
-              <div
-                key={idx}
-                id={`preview-q-${idx + 1}`}
-                className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-4 space-y-3"
-              >
-                {/* Card Header */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 font-bold text-xs border border-blue-200">
-                      Câu {q.number_in_part} (Phần {q.part})
-                    </span>
-                    <span className="text-xs text-slate-500 font-medium">
-                      {q.points} điểm
-                    </span>
-                  </div>
-                  <span
-                    className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
-                      q.question_type === "essay"
-                        ? "bg-amber-100 text-amber-800"
-                        : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {q.question_type === "multiple_choice"
-                      ? "Trắc nghiệm nhiều lựa chọn"
-                      : q.question_type === "true_false"
-                      ? "Trắc nghiệm Đ/S"
-                      : q.question_type === "essay"
-                      ? "Tự luận"
-                      : "Trả lời ngắn"}
-                  </span>
-                </div>
+            groupQuestionsByContext(effectiveQuestions).map((group, gIdx) => {
+              const hasSharedContext = Boolean(group.context);
+              const firstQ = group.items[0]?.item;
+              const lastQ = group.items[group.items.length - 1]?.item;
 
-                {/* Question Stem */}
-                <div className="text-sm text-slate-800 leading-relaxed">
-                  <AzotaRichText text={q.content} assets={assets} />
-                </div>
-
-                {/* Options based on Question Type */}
-                {q.question_type === "multiple_choice" && (
-                  <div className="grid sm:grid-cols-2 gap-2">
-                    {(["A", "B", "C", "D"] as const).map((opt) => {
-                      const val = q[`option_${opt.toLowerCase()}` as keyof ParsedQuestion] as string;
-                      if (!val) return null;
-                      const isCorrect = q.correct_option === opt;
-                      return (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => setOverrides((prev) => ({ ...prev, [idx]: opt }))}
-                          className={`text-left px-3 py-2 rounded-lg border text-sm flex items-start gap-2 transition cursor-pointer ${
-                            isCorrect
-                              ? "border-blue-500 bg-blue-50/80 text-blue-950 font-medium"
-                              : "border-slate-200 hover:border-slate-300 text-slate-700"
-                          }`}
-                        >
-                          <span
-                            className={`w-6 h-6 rounded-md text-xs font-bold flex items-center justify-center shrink-0 ${
-                              isCorrect
-                                ? "bg-blue-600 text-white"
-                                : "bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            {opt}
-                          </span>
-                          <span className="flex-1 pt-0.5">
-                            <AzotaRichText text={val} assets={assets} />
-                          </span>
-                          {isCorrect && (
-                            <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0 mt-1" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {q.question_type === "true_false" && (
-                  <div className="space-y-2">
-                    {(["A", "B", "C", "D"] as const).map((opt, subIdx) => {
-                      const val = q[`option_${opt.toLowerCase()}` as keyof ParsedQuestion] as string;
-                      if (!val) return null;
-                      const tfParts = (q.correct_option || "Đ,Đ,Đ,Đ").split(",");
-                      const isTrue = (tfParts[subIdx] || "Đ").trim() === "Đ";
-                      const subLabel = ["a)", "b)", "c)", "d)"][subIdx];
-                      return (
-                        <div
-                          key={opt}
-                          className="flex items-start gap-2.5 p-2.5 rounded-lg border border-blue-200/80 bg-blue-50/20"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => toggleTfItem(idx, subIdx, q.correct_option)}
-                            className={`px-2 py-1 rounded-md text-xs font-bold shrink-0 transition cursor-pointer ${
-                              isTrue
-                                ? "bg-emerald-600 text-white"
-                                : "bg-rose-600 text-white"
-                            }`}
-                            title="Nhấn để đổi Đúng/Sai"
-                          >
-                            {isTrue ? "Đúng" : "Sai"}
-                          </button>
-                          <div className="text-sm text-slate-800 flex-1 pt-0.5">
-                            <strong className="mr-1.5 text-blue-700">{subLabel}</strong>
-                            <AzotaRichText text={val} assets={assets} />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {q.question_type === "short_answer" && (
-                  <div className="flex items-center gap-2 bg-emerald-50/70 border border-emerald-200 rounded-lg px-3 py-2">
-                    <span className="text-xs font-bold text-emerald-800 shrink-0">Đáp án đúng:</span>
-                    <input
-                      type="text"
-                      value={q.correct_option}
-                      onChange={(e) =>
-                        setOverrides((prev) => ({ ...prev, [idx]: e.target.value }))
-                      }
-                      placeholder="Nhập đáp án ngắn (VD: 26 hoặc 68,4)"
-                      className="flex-1 bg-white px-2.5 py-1 rounded border border-emerald-300 text-sm font-bold text-emerald-900 outline-none"
-                    />
-                  </div>
-                )}
-
-                {q.question_type === "essay" && (
-                  <div className="space-y-1.5 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2.5">
-                    <div className="text-xs font-bold text-amber-800">
-                      Câu hỏi Tự luận · Học sinh nhập bài làm dạng văn bản
-                    </div>
-                    <input
-                      type="text"
-                      value={q.correct_option}
-                      onChange={(e) =>
-                        setOverrides((prev) => ({ ...prev, [idx]: e.target.value }))
-                      }
-                      placeholder="Gợi ý đáp án / hướng dẫn chấm (tùy chọn)..."
-                      className="w-full bg-white px-2.5 py-1.5 rounded border border-amber-300 text-xs text-slate-700 outline-none"
-                    />
-                  </div>
-                )}
-
-                {/* Explanation Section */}
-                {q.explanation && (
-                  <div className="pt-2">
-                    <div className="flex items-center gap-2 my-2">
-                      <div className="h-px flex-1 bg-amber-200" />
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
-                        Hướng dẫn giải
+              const renderQuestionInner = (q: ParsedQuestion, idx: number, stemText: string) => (
+                <div
+                  key={idx}
+                  id={`preview-q-${idx + 1}`}
+                  className={
+                    hasSharedContext
+                      ? "p-4 space-y-3 bg-white"
+                      : "bg-white rounded-xl border border-slate-200/90 shadow-xs p-4 space-y-3"
+                  }
+                >
+                  {/* Card Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 font-bold text-xs border border-blue-200">
+                        Câu {q.number_in_part} (Phần {q.part})
                       </span>
-                      <div className="h-px flex-1 bg-amber-200" />
+                      <span className="text-xs text-slate-500 font-medium">
+                        {q.points} điểm
+                      </span>
+                      {q.question_type === "short_answer" && !q.correct_option.trim() && (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                          Chưa có đáp án
+                        </span>
+                      )}
                     </div>
-                    <div className="text-xs text-slate-600 bg-amber-50/40 rounded-lg p-3 leading-relaxed">
-                      <AzotaRichText text={q.explanation} assets={assets} />
+                    <span
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                        q.question_type === "essay"
+                          ? "bg-amber-100 text-amber-800"
+                          : q.question_type === "short_answer"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200/70"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {q.question_type === "multiple_choice"
+                        ? "Trắc nghiệm nhiều lựa chọn"
+                        : q.question_type === "true_false"
+                        ? "Trắc nghiệm Đ/S"
+                        : q.question_type === "essay"
+                        ? "Tự luận"
+                        : "Trả lời ngắn"}
+                    </span>
+                  </div>
+
+                  {/* Question Stem */}
+                  <div className="text-sm text-slate-800 leading-relaxed">
+                    <AzotaRichText text={stemText} assets={assets} />
+                  </div>
+
+                  {/* Options based on Question Type */}
+                  {q.question_type === "multiple_choice" && (
+                    <div className="grid sm:grid-cols-2 gap-2">
+                      {(["A", "B", "C", "D"] as const).map((opt) => {
+                        const val = q[`option_${opt.toLowerCase()}` as keyof ParsedQuestion] as string;
+                        if (!val) return null;
+                        const isCorrect = q.correct_option === opt;
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setOverrides((prev) => ({ ...prev, [idx]: opt }))}
+                            className={`text-left px-3 py-2 rounded-lg border text-sm flex items-start gap-2 transition cursor-pointer ${
+                              isCorrect
+                                ? "border-blue-500 bg-blue-50/80 text-blue-950 font-medium"
+                                : "border-slate-200 hover:border-slate-300 text-slate-700"
+                            }`}
+                          >
+                            <span
+                              className={`w-6 h-6 rounded-md text-xs font-bold flex items-center justify-center shrink-0 ${
+                                isCorrect
+                                  ? "bg-blue-600 text-white"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {opt}
+                            </span>
+                            <span className="flex-1 pt-0.5">
+                              <AzotaRichText text={val} assets={assets} />
+                            </span>
+                            {isCorrect && (
+                              <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0 mt-1" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {q.question_type === "true_false" && (
+                    <div className="space-y-2">
+                      {(["A", "B", "C", "D"] as const).map((opt, subIdx) => {
+                        const val = q[`option_${opt.toLowerCase()}` as keyof ParsedQuestion] as string;
+                        if (!val) return null;
+                        const tfParts = (q.correct_option || "Đ,Đ,Đ,Đ").split(",");
+                        const isTrue = (tfParts[subIdx] || "Đ").trim() === "Đ";
+                        const subLabel = ["a)", "b)", "c)", "d)"][subIdx];
+                        return (
+                          <div
+                            key={opt}
+                            className="flex items-start gap-2.5 p-2.5 rounded-lg border border-blue-200/80 bg-blue-50/20"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleTfItem(idx, subIdx, q.correct_option)}
+                              className={`px-2 py-1 rounded-md text-xs font-bold shrink-0 transition cursor-pointer ${
+                                isTrue
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-rose-600 text-white"
+                              }`}
+                              title="Nhấn để đổi Đúng/Sai"
+                            >
+                              {isTrue ? "Đúng" : "Sai"}
+                            </button>
+                            <div className="text-sm text-slate-800 flex-1 pt-0.5">
+                              <strong className="mr-1.5 text-blue-700">{subLabel}</strong>
+                              <AzotaRichText text={val} assets={assets} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {q.question_type === "short_answer" && (
+                    <div
+                      className={`flex items-center gap-2 rounded-lg px-3 py-2 border ${
+                        q.correct_option.trim()
+                          ? "bg-emerald-50/70 border-emerald-200"
+                          : "bg-amber-50/60 border-amber-200"
+                      }`}
+                    >
+                      <span
+                        className={`text-xs font-bold shrink-0 ${
+                          q.correct_option.trim() ? "text-emerald-800" : "text-amber-800"
+                        }`}
+                      >
+                        Đáp án đúng:
+                      </span>
+                      <input
+                        type="text"
+                        value={q.correct_option}
+                        onChange={(e) =>
+                          setOverrides((prev) => ({ ...prev, [idx]: e.target.value }))
+                        }
+                        placeholder="Nhập đáp án ngắn (VD: 2,06 hoặc 68,4)"
+                        className="flex-1 bg-white px-2.5 py-1 rounded border border-slate-300 text-sm font-bold text-slate-900 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  )}
+
+                  {q.question_type === "essay" && (
+                    <div className="space-y-1.5 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2.5">
+                      <div className="text-xs font-bold text-amber-800">
+                        Câu hỏi Tự luận · Học sinh nhập bài làm dạng văn bản
+                      </div>
+                      <input
+                        type="text"
+                        value={q.correct_option}
+                        onChange={(e) =>
+                          setOverrides((prev) => ({ ...prev, [idx]: e.target.value }))
+                        }
+                        placeholder="Gợi ý đáp án / hướng dẫn chấm (tùy chọn)..."
+                        className="w-full bg-white px-2.5 py-1.5 rounded border border-amber-300 text-xs text-slate-700 outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {/* Explanation Section */}
+                  {q.explanation && (
+                    <div className="pt-2">
+                      <div className="flex items-center gap-2 my-2">
+                        <div className="h-px flex-1 bg-amber-200" />
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                          Hướng dẫn giải
+                        </span>
+                        <div className="h-px flex-1 bg-amber-200" />
+                      </div>
+                      <div className="text-xs text-slate-600 bg-amber-50/40 rounded-lg p-3 leading-relaxed">
+                        <AzotaRichText text={q.explanation} assets={assets} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+
+              if (!hasSharedContext) {
+                const entry = group.items[0];
+                return renderQuestionInner(entry.item, entry.index, entry.stem);
+              }
+
+              const rangeLabel =
+                group.items.length > 1
+                  ? `Câu ${firstQ.number_in_part} – Câu ${lastQ.number_in_part}`
+                  : `Câu ${firstQ.number_in_part}`;
+
+              return (
+                <div
+                  key={`ctx-group-${gIdx}`}
+                  className="rounded-xl border border-sky-200/90 bg-white shadow-xs overflow-hidden"
+                >
+                  <div className="bg-sky-50/85 border-b border-sky-200/80 px-4 py-3 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-sky-800 bg-sky-100/90 border border-sky-200 px-2.5 py-0.5 rounded-md">
+                        Dữ kiện chung · Phần {firstQ.part} · {rangeLabel}
+                      </span>
+                      <span className="text-[11px] font-medium text-sky-700">
+                        {group.items.length} câu hỏi dùng chung ngữ liệu
+                      </span>
+                    </div>
+                    <div className="text-sm text-slate-800 leading-relaxed">
+                      <AzotaRichText text={group.context} assets={assets} />
                     </div>
                   </div>
-                )}
-              </div>
-            ))
+                  <div className="divide-y divide-slate-200/80">
+                    {group.items.map(({ item, index, stem }) =>
+                      renderQuestionInner(item, index, stem)
+                    )}
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
 

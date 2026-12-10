@@ -1,3 +1,5 @@
+import { splitQuestionContext } from "./azota-markup";
+
 export type OptionKey = "A" | "B" | "C" | "D";
 
 const OPTION_KEYS: OptionKey[] = ["A", "B", "C", "D"];
@@ -83,7 +85,22 @@ export function prepareExamQuestions<T extends ShuffleableQuestion>(
   for (const group of partGroups.values()) {
     const isEssayGroup = group.every((q) => q.question_type === "essay");
     if (shouldShuffle && !isEssayGroup) {
-      orderedQuestions.push(...shuffleArray(group, rng));
+      // Keep consecutive questions that share the same [[CTX]] passage together as a single shuffle unit
+      const units: T[][] = [];
+      let prevCtx = "";
+      for (const q of group) {
+        const { context } = splitQuestionContext(q.content);
+        if (context && context === prevCtx && units.length > 0) {
+          units[units.length - 1].push(q);
+        } else {
+          units.push([q]);
+          prevCtx = context;
+        }
+      }
+      const shuffledUnits = shuffleArray(units, rng);
+      for (const u of shuffledUnits) {
+        orderedQuestions.push(...u);
+      }
     } else {
       orderedQuestions.push(...group);
     }

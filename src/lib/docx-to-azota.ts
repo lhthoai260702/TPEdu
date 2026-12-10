@@ -9,6 +9,7 @@ export interface DocxAsset {
   type: "image" | "mathml" | "mathtype";
   url?: string;
   text?: string;
+  mathml?: string;
   filename?: string;
 }
 
@@ -85,14 +86,300 @@ function extractTextContent(nodes: OrderedNode[]): string {
   return out;
 }
 
+const OMML_PR_TAGS = new Set([
+  "m:rPr",
+  "m:fPr",
+  "m:sSubPr",
+  "m:sSupPr",
+  "m:sSubSupPr",
+  "m:sPrePr",
+  "m:barPr",
+  "m:accPr",
+  "m:radPr",
+  "m:dPr",
+  "m:naryPr",
+  "m:funcPr",
+  "m:limLowPr",
+  "m:limUppPr",
+  "m:mPr",
+  "m:eqArrPr",
+  "m:boxPr",
+  "m:groupChrPr",
+  "m:borderBoxPr",
+  "m:phantPr",
+  "m:ctrlPr",
+  "m:argPr",
+  "w:rPr",
+]);
+
+function escapeXmlText(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function mapAccentChar(chr: string): string {
+  switch (chr) {
+    case "\u20D7":
+    case "\u2192":
+      return "→";
+    case "\u20D6":
+    case "\u2190":
+      return "←";
+    case "\u20E1":
+    case "\u2194":
+      return "↔";
+    case "\u0302":
+      return "^";
+    case "\u0303":
+      return "~";
+    case "\u0304":
+    case "\u0305":
+    case "\u00AF":
+      return "¯";
+    case "\u0307":
+      return "˙";
+    case "\u0308":
+      return "¨";
+    default:
+      return chr || "^";
+  }
+}
+
+const UPRIGHT_GREEK = new Set(["Δ", "Ω", "Σ", "Π", "Φ", "Ψ", "Λ", "Θ", "Γ", "Ξ", "Υ"]);
+
+function tokenizeMathRunToMathML(text: string, sty: string | undefined, isNormalText: boolean): string {
+  if (!text) return "";
+  if (isNormalText) {
+    return `<mtext>${escapeXmlText(text)}</mtext>`;
+  }
+
+  let out = "";
+  const tokenRegex = /(\d+(?:[.,]\d+)?)|(\s+)|([=+\-−×·÷~≈≤≥≠<>±∓→←↔|()[\]{}/:;!°%,∝∞∂∇∫∑∏√^_])|([^\s\d=+\-−×·÷~≈≤≥≠<>±∓→←↔|()[\]{}/:;!°%,∝∞∂∇∫∑∏√^_]+)/g;
+  let m: RegExpExecArray | null;
+
+  while ((m = tokenRegex.exec(text)) !== null) {
+    if (m[1]) {
+      out += `<mn>${escapeXmlText(m[1])}</mn>`;
+    } else if (m[2]) {
+      out += `<mspace width="0.18em"/>`;
+    } else if (m[3]) {
+      const op = m[3] === "-" ? "−" : m[3];
+      out += `<mo>${escapeXmlText(op)}</mo>`;
+    } else if (m[4]) {
+      const letters = m[4];
+      if (sty === "p") {
+        out += `<mi mathvariant="normal">${escapeXmlText(letters)}</mi>`;
+      } else if (sty === "b") {
+        out += `<mi mathvariant="bold">${escapeXmlText(letters)}</mi>`;
+      } else if (sty === "bi") {
+        out += `<mi mathvariant="bold-italic">${escapeXmlText(letters)}</mi>`;
+      } else {
+        // Default Word OMML style: variables are italic.
+        // In MathML Core, single-char <mi> renders italic while multi-char <mi> renders upright,
+        // so split multi-letter variable runs (e.g. "pV", "nRT", "μm") into individual <mi> elements.
+        for (const ch of Array.from(letters)) {
+          if (UPRIGHT_GREEK.has(ch)) {
+            out += `<mi mathvariant="normal">${escapeXmlText(ch)}</mi>`;
+          } else {
+            out += `<mi>${escapeXmlText(ch)}</mi>`;
+          }
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
+function ommlNodesToMathML(nodes: OrderedNode[]): string {
+  let out = "";
+  for (const node of nodes) {
+    const tag = getTagName(node);
+    if (!tag || OMML_PR_TAGS.has(tag)) continue;
+    const children = getChildren(node, tag);
+
+    if (tag === "m:r") {
+      const rPr = findChild(children, "m:rPr");
+      const rPrKids = rPr ? getChildren(rPr, "m:rPr") : [];
+      const styNode = findChild(rPrKids, "m:sty");
+      const sty = styNode ? getAttr(styNode, "m:val") : undefined;
+      const isNormalText = Boolean(findChild(rPrKids, "m:nor"));
+
+      let runText = "";
+      for (const rc of children) {
+        if (getTagName(rc) === "m:t") {
+          runText += extractTextContent(getChildren(rc, "m:t"));
+        }
+      }
+      out += tokenizeMathRunToMathML(runText, sty, isNormalText);
+    } else if (tag === "m:f") {
+      const fPr = findChild(children, "m:fPr");
+      const fPrKids = fPr ? getChildren(fPr, "m:fPr") : [];
+      const typeNode = findChild(fPrKids, "m:type");
+      const fType = typeNode ? getAttr(typeNode, "m:val") : "bar";
+      const num = findChild(children, "m:num");
+      const den = findChild(children, "m:den");
+      const numMl = num ? ommlNodesToMathML(getChildren(num, "m:num")) : "";
+      const denMl = den ? ommlNodesToMathML(getChildren(den, "m:den")) : "";
+      if (fType === "lin") {
+        out += `<mrow><mrow>${numMl}</mrow><mo>/</mo><mrow>${denMl}</mrow></mrow>`;
+      } else if (fType === "noBar") {
+        out += `<mfrac linethickness="0"><mrow>${numMl}</mrow><mrow>${denMl}</mrow></mfrac>`;
+      } else {
+        out += `<mfrac><mrow>${numMl}</mrow><mrow>${denMl}</mrow></mfrac>`;
+      }
+    } else if (tag === "m:sSup") {
+      const e = findChild(children, "m:e");
+      const sup = findChild(children, "m:sup");
+      const eMl = e ? ommlNodesToMathML(getChildren(e, "m:e")) : "";
+      const supMl = sup ? ommlNodesToMathML(getChildren(sup, "m:sup")) : "";
+      out += `<msup><mrow>${eMl}</mrow><mrow>${supMl}</mrow></msup>`;
+    } else if (tag === "m:sSub") {
+      const e = findChild(children, "m:e");
+      const sub = findChild(children, "m:sub");
+      const eMl = e ? ommlNodesToMathML(getChildren(e, "m:e")) : "";
+      const subMl = sub ? ommlNodesToMathML(getChildren(sub, "m:sub")) : "";
+      out += `<msub><mrow>${eMl}</mrow><mrow>${subMl}</mrow></msub>`;
+    } else if (tag === "m:sSubSup") {
+      const e = findChild(children, "m:e");
+      const sub = findChild(children, "m:sub");
+      const sup = findChild(children, "m:sup");
+      const eMl = e ? ommlNodesToMathML(getChildren(e, "m:e")) : "";
+      const subMl = sub ? ommlNodesToMathML(getChildren(sub, "m:sub")) : "";
+      const supMl = sup ? ommlNodesToMathML(getChildren(sup, "m:sup")) : "";
+      out += `<msubsup><mrow>${eMl}</mrow><mrow>${subMl}</mrow><mrow>${supMl}</mrow></msubsup>`;
+    } else if (tag === "m:sPre") {
+      const e = findChild(children, "m:e");
+      const sub = findChild(children, "m:sub");
+      const sup = findChild(children, "m:sup");
+      const eMl = e ? ommlNodesToMathML(getChildren(e, "m:e")) : "";
+      const subMl = sub ? ommlNodesToMathML(getChildren(sub, "m:sub")) : "";
+      const supMl = sup ? ommlNodesToMathML(getChildren(sup, "m:sup")) : "";
+      out += `<mmultiscripts><mrow>${eMl}</mrow><mprescripts/><mrow>${subMl}</mrow><mrow>${supMl}</mrow></mmultiscripts>`;
+    } else if (tag === "m:bar") {
+      const barPr = findChild(children, "m:barPr");
+      const barPrKids = barPr ? getChildren(barPr, "m:barPr") : [];
+      const posNode = findChild(barPrKids, "m:pos");
+      const pos = posNode ? getAttr(posNode, "m:val") : "top";
+      const e = findChild(children, "m:e");
+      const eMl = e ? ommlNodesToMathML(getChildren(e, "m:e")) : "";
+      if (pos === "bot") {
+        out += `<munder accentunder="true"><mrow>${eMl}</mrow><mo stretchy="true">_</mo></munder>`;
+      } else {
+        out += `<mover accent="true"><mrow>${eMl}</mrow><mo stretchy="true">¯</mo></mover>`;
+      }
+    } else if (tag === "m:acc") {
+      const accPr = findChild(children, "m:accPr");
+      const accPrKids = accPr ? getChildren(accPr, "m:accPr") : [];
+      const chrNode = findChild(accPrKids, "m:chr");
+      const chr = mapAccentChar(chrNode ? getAttr(chrNode, "m:val") || "^" : "^");
+      const e = findChild(children, "m:e");
+      const eMl = e ? ommlNodesToMathML(getChildren(e, "m:e")) : "";
+      out += `<mover accent="true"><mrow>${eMl}</mrow><mo stretchy="true">${escapeXmlText(chr)}</mo></mover>`;
+    } else if (tag === "m:rad") {
+      const radPr = findChild(children, "m:radPr");
+      const radPrKids = radPr ? getChildren(radPr, "m:radPr") : [];
+      const degHide = findChild(radPrKids, "m:degHide");
+      const isDegHidden = degHide && getAttr(degHide, "m:val") !== "0";
+      const deg = findChild(children, "m:deg");
+      const e = findChild(children, "m:e");
+      const eMl = e ? ommlNodesToMathML(getChildren(e, "m:e")) : "";
+      const degMl = !isDegHidden && deg ? ommlNodesToMathML(getChildren(deg, "m:deg")) : "";
+      if (degMl) {
+        out += `<mroot><mrow>${eMl}</mrow><mrow>${degMl}</mrow></mroot>`;
+      } else {
+        out += `<msqrt><mrow>${eMl}</mrow></msqrt>`;
+      }
+    } else if (tag === "m:d") {
+      const dPr = findChild(children, "m:dPr");
+      const dPrKids = dPr ? getChildren(dPr, "m:dPr") : [];
+      const begNode = findChild(dPrKids, "m:begChr");
+      const endNode = findChild(dPrKids, "m:endChr");
+      const sepNode = findChild(dPrKids, "m:sepChr");
+      const beg = begNode ? getAttr(begNode, "m:val") ?? "(" : "(";
+      const end = endNode ? getAttr(endNode, "m:val") ?? ")" : ")";
+      const sep = sepNode ? getAttr(sepNode, "m:val") ?? "|" : "|";
+      const eNodes = children.filter((c) => getTagName(c) === "m:e");
+      const inner = eNodes
+        .map((en) => `<mrow>${ommlNodesToMathML(getChildren(en, "m:e"))}</mrow>`)
+        .join(sep ? `<mo>${escapeXmlText(sep)}</mo>` : "");
+      out += `<mrow>${beg ? `<mo>${escapeXmlText(beg)}</mo>` : ""}${inner}${
+        end ? `<mo>${escapeXmlText(end)}</mo>` : ""
+      }</mrow>`;
+    } else if (tag === "m:nary") {
+      const naryPr = findChild(children, "m:naryPr");
+      const naryPrKids = naryPr ? getChildren(naryPr, "m:naryPr") : [];
+      const chrNode = findChild(naryPrKids, "m:chr");
+      const chr = chrNode ? getAttr(chrNode, "m:val") || "∫" : "∫";
+      const sub = findChild(children, "m:sub");
+      const sup = findChild(children, "m:sup");
+      const e = findChild(children, "m:e");
+      const subMl = sub ? ommlNodesToMathML(getChildren(sub, "m:sub")) : "";
+      const supMl = sup ? ommlNodesToMathML(getChildren(sup, "m:sup")) : "";
+      const eMl = e ? ommlNodesToMathML(getChildren(e, "m:e")) : "";
+      let opMl = `<mo>${escapeXmlText(chr)}</mo>`;
+      if (subMl && supMl) {
+        opMl = `<msubsup>${opMl}<mrow>${subMl}</mrow><mrow>${supMl}</mrow></msubsup>`;
+      } else if (subMl) {
+        opMl = `<msub>${opMl}<mrow>${subMl}</mrow></msub>`;
+      } else if (supMl) {
+        opMl = `<msup>${opMl}<mrow>${supMl}</mrow></msup>`;
+      }
+      out += `<mrow>${opMl}<mrow>${eMl}</mrow></mrow>`;
+    } else if (tag === "m:func") {
+      const fName = findChild(children, "m:fName");
+      const e = findChild(children, "m:e");
+      const fMl = fName ? ommlNodesToMathML(getChildren(fName, "m:fName")) : "";
+      const eMl = e ? ommlNodesToMathML(getChildren(e, "m:e")) : "";
+      out += `<mrow><mrow>${fMl}</mrow><mrow>${eMl}</mrow></mrow>`;
+    } else if (tag === "m:limLow" || tag === "m:limUpp") {
+      const e = findChild(children, "m:e");
+      const lim = findChild(children, "m:lim");
+      const eMl = e ? ommlNodesToMathML(getChildren(e, "m:e")) : "";
+      const limMl = lim ? ommlNodesToMathML(getChildren(lim, "m:lim")) : "";
+      const mTag = tag === "m:limLow" ? "munder" : "mover";
+      out += `<${mTag}><mrow>${eMl}</mrow><mrow>${limMl}</mrow></${mTag}>`;
+    } else if (tag === "m:m") {
+      const rows = children.filter((c) => getTagName(c) === "m:mr");
+      const rowsMl = rows
+        .map((mr) => {
+          const cells = getChildren(mr, "m:mr").filter((c) => getTagName(c) === "m:e");
+          return `<mtr>${cells
+            .map((cell) => `<mtd>${ommlNodesToMathML(getChildren(cell, "m:e"))}</mtd>`)
+            .join("")}</mtr>`;
+        })
+        .join("");
+      out += `<mtable>${rowsMl}</mtable>`;
+    } else if (tag === "m:eqArr") {
+      const eNodes = children.filter((c) => getTagName(c) === "m:e");
+      const rowsMl = eNodes
+        .map((en) => `<mtr><mtd>${ommlNodesToMathML(getChildren(en, "m:e"))}</mtd></mtr>`)
+        .join("");
+      out += `<mtable>${rowsMl}</mtable>`;
+    } else {
+      out += ommlNodesToMathML(children);
+    }
+  }
+  return out;
+}
+
+function ommlToMathML(nodes: OrderedNode[]): string {
+  const inner = ommlNodesToMathML(nodes).trim();
+  if (!inner) return "";
+  return `<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline">${inner}</math>`;
+}
+
 /**
- * Convert Word OMML (m:oMath) node tree into readable math string
+ * Convert Word OMML (m:oMath) node tree into readable math fallback string
  */
 function ommlToReadableText(nodes: OrderedNode[]): string {
   let out = "";
   for (const node of nodes) {
     const tag = getTagName(node);
-    if (!tag) continue;
+    if (!tag || OMML_PR_TAGS.has(tag)) continue;
     const children = getChildren(node, tag);
 
     if (tag === "m:t") {
@@ -115,10 +402,31 @@ function ommlToReadableText(nodes: OrderedNode[]): string {
       const eText = e ? ommlToReadableText(getChildren(e, "m:e")) : "";
       const subText = sub ? ommlToReadableText(getChildren(sub, "m:sub")) : "";
       out += `${eText}_(${subText})`;
+    } else if (tag === "m:sSubSup") {
+      const e = findChild(children, "m:e");
+      const sub = findChild(children, "m:sub");
+      const sup = findChild(children, "m:sup");
+      const eText = e ? ommlToReadableText(getChildren(e, "m:e")) : "";
+      const subText = sub ? ommlToReadableText(getChildren(sub, "m:sub")) : "";
+      const supText = sup ? ommlToReadableText(getChildren(sup, "m:sup")) : "";
+      out += `${eText}_(${subText})^(${supText})`;
+    } else if (tag === "m:bar") {
+      const e = findChild(children, "m:e");
+      const eText = e ? ommlToReadableText(getChildren(e, "m:e")) : "";
+      out += `overline(${eText})`;
     } else if (tag === "m:rad") {
       const e = findChild(children, "m:e");
       const eText = e ? ommlToReadableText(getChildren(e, "m:e")) : "";
       out += `√(${eText})`;
+    } else if (tag === "m:d") {
+      const dPr = findChild(children, "m:dPr");
+      const dPrKids = dPr ? getChildren(dPr, "m:dPr") : [];
+      const begNode = findChild(dPrKids, "m:begChr");
+      const endNode = findChild(dPrKids, "m:endChr");
+      const beg = begNode ? getAttr(begNode, "m:val") ?? "(" : "(";
+      const end = endNode ? getAttr(endNode, "m:val") ?? ")" : ")";
+      const eNodes = children.filter((c) => getTagName(c) === "m:e");
+      out += `${beg}${eNodes.map((en) => ommlToReadableText(getChildren(en, "m:e"))).join(", ")}${end}`;
     } else {
       out += ommlToReadableText(children);
     }
@@ -431,10 +739,13 @@ export async function convertDocxToAzota(
         for (const mNode of mathNodes) {
           assetCounter += 1;
           const key = `mathml_${assetCounter}`;
-          const readable = ommlToReadableText(getChildren(mNode, "m:oMath"));
+          const mChildren = getChildren(mNode, "m:oMath");
+          const readable = ommlToReadableText(mChildren);
+          const mathml = ommlToMathML(mChildren);
           assets[key] = {
             type: "mathml",
             text: readable || "∑",
+            ...(mathml ? { mathml } : {}),
           };
           segments.push({ kind: "raw", text: `[!m:$${key}$]`, flagsKey: "" });
         }
