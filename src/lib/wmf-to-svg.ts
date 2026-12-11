@@ -211,6 +211,47 @@ function decodeWmfText(bytes: Buffer, fontFace: string): string {
   return out;
 }
 
+function renderVectorArrowSvg(
+  x1: number,
+  x2: number,
+  midY: number,
+  fontSize: number,
+  color: string,
+  leftHead: boolean,
+  rightHead: boolean
+): string {
+  const sw = Math.max(12, Math.round(fontSize * 0.046));
+  const headLen = Math.max(40, Math.round(fontSize * 0.22));
+  const headHalfH = Math.max(28, Math.round(fontSize * 0.135));
+  const lineStart = leftHead ? Math.min(x2, x1 + Math.round(sw * 0.8)) : x1;
+  const lineEnd = rightHead ? Math.max(x1, x2 - Math.round(sw * 0.8)) : x2;
+
+  const parts: string[] = [
+    `<line x1="${lineStart}" y1="${midY}" x2="${lineEnd}" y2="${midY}" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" />`,
+  ];
+
+  if (rightHead) {
+    const tipX = x2;
+    const baseX = Math.max(x1, tipX - headLen);
+    parts.push(
+      `<polyline points="${baseX},${midY - headHalfH} ${tipX},${midY} ${baseX},${
+        midY + headHalfH
+      }" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+  }
+  if (leftHead) {
+    const tipX = x1;
+    const baseX = Math.min(x2, tipX + headLen);
+    parts.push(
+      `<polyline points="${baseX},${midY - headHalfH} ${tipX},${midY} ${baseX},${
+        midY + headHalfH
+      }" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+  }
+
+  return parts.join("");
+}
+
 function escapeXml(str: string): string {
   return str
     .replace(/&/g, "&amp;")
@@ -454,13 +495,16 @@ export function wmfToSvg(buf: Buffer): string {
           textOff += 8; // optional clip/opaque rectangle
         }
         if (len > 0 && textOff + len <= off + sizeWords * 2) {
-          const txt = decodeWmfText(buf.subarray(textOff, textOff + len), curFont.face);
+          const rawBytes = buf.subarray(textOff, textOff + len);
+          const txt = decodeWmfText(rawBytes, curFont.face);
           const paddedLen = len + (len % 2);
           const dxOff = textOff + paddedLen;
           const recordEnd = off + sizeWords * 2;
           const hasDx = dxOff + len * 2 <= recordEnd;
 
           if (txt) {
+            const isMtExtra = /mt\s*extra|euclid\s*extra/i.test(curFont.face);
+            const isSymbol = !isMtExtra && /symbol/i.test(curFont.face);
             const isBaseline = (textAlign & 0x18) === 0x18;
             const baselineAttr = isBaseline ? "" : ` dominant-baseline="text-before-edge"`;
             const anchor =
@@ -475,10 +519,64 @@ export function wmfToSvg(buf: Buffer): string {
               ? "Times New Roman, STIXGeneral, Cambria Math, serif"
               : "Times New Roman, Georgia, serif";
             const fontSize = Math.round(curFont.size * 0.92);
+            const arrowMidY = isBaseline
+              ? Math.round(y - curFont.size * 0.27)
+              : Math.round(y + curFont.size * 0.55);
 
             if (hasDx) {
               let cx = x;
               for (let i = 0; i < txt.length; i++) {
+                const code = rawBytes[i];
+                // Detect MathType Symbol extended arrow runs:
+                // e.g. [0xbe]+ 0xae (long ->), 0xac [0xbe]+ (long <-), 0xac [0xbe]+ 0xae (long <->), or [0xbe]+
+                if (
+                  isSymbol &&
+                  (code === 0xbe ||
+                    (code === 0xac && i + 1 < rawBytes.length && rawBytes[i + 1] === 0xbe))
+                ) {
+                  const startX = cx;
+                  let leftHead = false;
+                  let rightHead = false;
+                  let j = i;
+                  let lastCharX = cx;
+
+                  if (rawBytes[j] === 0xac) {
+                    leftHead = true;
+                    lastCharX = cx;
+                    cx += buf.readInt16LE(dxOff + j * 2);
+                    j++;
+                  }
+                  while (j < txt.length && rawBytes[j] === 0xbe) {
+                    lastCharX = cx;
+                    cx += buf.readInt16LE(dxOff + j * 2);
+                    j++;
+                  }
+                  if (j < txt.length && rawBytes[j] === 0xae) {
+                    rightHead = true;
+                    lastCharX = cx;
+                    cx += buf.readInt16LE(dxOff + j * 2);
+                    j++;
+                  }
+
+                  const lastGlyphWidth = rightHead
+                    ? curFont.size * 0.92
+                    : curFont.size * 0.52;
+                  const endX = Math.max(startX + 40, Math.round(lastCharX + lastGlyphWidth));
+                  elements.push(
+                    renderVectorArrowSvg(
+                      startX,
+                      endX,
+                      arrowMidY,
+                      curFont.size,
+                      textColor,
+                      leftHead,
+                      rightHead
+                    )
+                  );
+                  i = j - 1;
+                  continue;
+                }
+
                 const ch = txt[i];
                 const dx = buf.readInt16LE(dxOff + i * 2);
                 if (ch !== " ") {
