@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/utils";
 import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
-import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
+import { type AssetItem } from "@/components/AzotaRichText";
+import ExamReviewList from "@/components/ExamReviewList";
 import { useDialog } from "@/components/DialogProvider";
 import {
   GraduationCap,
@@ -144,7 +145,12 @@ interface ReviewData {
     question_id: number;
     order_index: number;
     part: string;
+    question_type?: string;
     content: string;
+    option_a?: string;
+    option_b?: string;
+    option_c?: string;
+    option_d?: string;
     selected: string | null;
     correct_option: string;
     explanation: string;
@@ -157,7 +163,6 @@ interface ReviewData {
 type MainTab = "overview" | "exams" | "assignments" | "history";
 type ExamFilter = "all" | "todo" | "done" | "closed";
 type AssignmentFilter = "all" | "todo" | "submitted" | "graded";
-type ReviewFilter = "all" | "correct" | "wrong";
 
 const CLASSROOM_THEMES = [
   {
@@ -220,7 +225,6 @@ export default function StudentPortalPage() {
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>("all");
 
   const [reviewData, setReviewData] = useState<ReviewData | null>(null);
-  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("all");
   const [loadingReviewId, setLoadingReviewId] = useState<number | null>(null);
 
   const setActiveTab = useCallback((next: MainTab) => {
@@ -266,7 +270,6 @@ export default function StudentPortalPage() {
       try {
         const res = await fetch(`/api/student/exam-submissions/${subId}`);
         if (res.ok) {
-          setReviewFilter("all");
           setReviewData(await res.json());
           if (options?.pushHistory !== false) {
             pushUrlParams({ review: String(subId) });
@@ -1665,20 +1668,11 @@ export default function StudentPortalPage() {
             reviewAssets = {};
           }
 
-          const totalCount = reviewData.breakdown.length;
-          const correctCount = reviewData.breakdown.filter((i) => i.is_correct).length;
-          const wrongCount = totalCount - correctCount;
-          const visibleBreakdown = reviewData.breakdown.filter((item) => {
-            if (reviewFilter === "correct") return item.is_correct;
-            if (reviewFilter === "wrong") return !item.is_correct;
-            return true;
-          });
-
           return (
             <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
               <div className="bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-w-3xl w-full max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden">
                 {/* Modal Header */}
-                <div className="px-5 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/70 space-y-3">
+                <div className="px-5 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/70">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex items-center gap-3.5">
                       <div
@@ -1714,110 +1708,15 @@ export default function StudentPortalPage() {
                       <X className="w-5 h-5" />
                     </button>
                   </div>
-
-                  {/* Filter pills */}
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => setReviewFilter("all")}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                        reviewFilter === "all"
-                          ? "bg-slate-900 text-white"
-                          : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
-                      }`}
-                    >
-                      Tất cả ({totalCount})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReviewFilter("correct")}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                        reviewFilter === "correct"
-                          ? "bg-emerald-600 text-white"
-                          : "bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50"
-                      }`}
-                    >
-                      Làm đúng ({correctCount})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReviewFilter("wrong")}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                        reviewFilter === "wrong"
-                          ? "bg-rose-600 text-white"
-                          : "bg-white text-rose-700 border border-rose-200 hover:bg-rose-50"
-                      }`}
-                    >
-                      Cần xem lại ({wrongCount})
-                    </button>
-                  </div>
                 </div>
 
                 {/* Modal Body */}
-                <div className="p-4 sm:p-6 overflow-y-auto space-y-3.5">
-                  {visibleBreakdown.length ? (
-                    visibleBreakdown.map((item) => (
-                      <div
-                        key={item.question_id}
-                        className={`p-4 rounded-2xl border ${
-                          item.is_correct
-                            ? "border-emerald-200/80 bg-emerald-50/30"
-                            : item.earned_points > 0
-                            ? "border-amber-200/80 bg-amber-50/30"
-                            : "border-rose-200/80 bg-rose-50/30"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="text-sm font-semibold text-slate-800 min-w-0 break-words leading-relaxed">
-                            <span className="inline-flex items-center text-xs font-extrabold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md mr-2 align-middle">
-                              Câu {item.order_index} · Phần {item.part}
-                            </span>
-                            <AzotaRichText text={item.content} assets={reviewAssets} />
-                          </div>
-                          {item.is_correct ? (
-                            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                          ) : (
-                            <XCircle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
-                          )}
-                        </div>
-
-                        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                          <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200/80 text-slate-600">
-                            Bạn chọn:{" "}
-                            <strong
-                              className={
-                                item.is_correct ? "text-emerald-700" : "text-rose-600"
-                              }
-                            >
-                              {item.selected || "Bỏ trống"}
-                            </strong>
-                          </span>
-                          <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200/80 text-slate-600">
-                            Đáp án đúng:{" "}
-                            <strong className="text-emerald-700">
-                              {item.correct_option}
-                            </strong>
-                          </span>
-                          <span className="ml-auto font-bold text-slate-500">
-                            +{item.earned_points}/{item.max_points}đ
-                          </span>
-                        </div>
-
-                        {item.explanation && (
-                          <div className="mt-3 p-3 rounded-xl bg-white/90 border border-amber-200/70 text-xs text-slate-700 break-words">
-                            <div className="font-bold text-amber-700 mb-1">
-                              Hướng dẫn giải:
-                            </div>
-                            <AzotaRichText text={item.explanation} assets={reviewAssets} />
-                          </div>
-                        )}
-                      </div>
-                    ))
-                  ) : (
-                    <div className="py-10 text-center text-sm text-slate-400">
-                      Không có câu hỏi nào trong mục này.
-                    </div>
-                  )}
+                <div className="p-4 sm:p-6 overflow-y-auto">
+                  <ExamReviewList
+                    compact
+                    items={reviewData.breakdown}
+                    assets={reviewAssets}
+                  />
                 </div>
               </div>
             </div>

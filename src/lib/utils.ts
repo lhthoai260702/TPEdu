@@ -79,13 +79,15 @@ export function formatDuration(seconds: number): string {
 
 /**
  * Exam result visibility modes stored in `exams.show_answers`:
- * - 0: Tắt kết quả (ẩn điểm & đáp án)
- * - 1: Bật kết quả (hiện điểm & đáp án)
- * - 2: Bật điểm (chỉ hiện điểm số, ẩn đáp án)
+ * - 0: Tắt kết quả (ẩn điểm, đáp án & hướng dẫn giải)
+ * - 1: Bật kết quả (hiện điểm, đáp án & hướng dẫn giải ngay sau khi nộp)
+ * - 2: Bật điểm (chỉ hiện điểm số, ẩn đáp án & hướng dẫn giải)
+ * - 3: Mở đáp án & hướng dẫn giải sau hạn nộp (hiện điểm ngay; tự động mở đáp án & HDG khi qua `due_date`)
  */
-export type ExamResultMode = 0 | 1 | 2;
+export type ExamResultMode = 0 | 1 | 2 | 3;
 
 export function normalizeExamResultMode(val: unknown): ExamResultMode {
+  if (val === 3 || val === "3" || val === "after_due") return 3;
   if (val === 2 || val === "2" || val === "score_only") return 2;
   if (val === 1 || val === "1" || val === true || val === "all") return 1;
   return 0;
@@ -93,9 +95,20 @@ export function normalizeExamResultMode(val: unknown): ExamResultMode {
 
 export function canShowExamScore(mode: unknown): boolean {
   const m = normalizeExamResultMode(mode);
-  return m === 1 || m === 2;
+  return m === 1 || m === 2 || m === 3;
 }
 
-export function canShowExamAnswers(mode: unknown): boolean {
-  return normalizeExamResultMode(mode) === 1;
+export function canShowExamAnswers(
+  mode: unknown,
+  dueDate?: string | null,
+  nowMs: number = Date.now()
+): boolean {
+  const m = normalizeExamResultMode(mode);
+  if (m === 1) return true;
+  if (m === 3) {
+    const dueMs = parseDueDateMs(dueDate);
+    if (dueMs === null) return true;
+    return nowMs >= dueMs;
+  }
+  return false;
 }

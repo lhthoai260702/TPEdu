@@ -30,6 +30,8 @@ import {
   Calculator,
   Shuffle,
   Repeat,
+  Pencil,
+  BookOpen,
 } from "lucide-react";
 import ExamClassroomScopePicker, {
   type ExamScope,
@@ -83,6 +85,8 @@ export default function DocxSplitEditor({
   const [markup, setMarkup] = useState("");
   const [assets, setAssets] = useState<Record<string, AssetItem>>({});
   const [overrides, setOverrides] = useState<Record<number, string>>({});
+  const [explanationOverrides, setExplanationOverrides] = useState<Record<number, string>>({});
+  const [editingExpIdx, setEditingExpIdx] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
@@ -116,9 +120,16 @@ export default function DocxSplitEditor({
         ...q,
         points,
         correct_option: overrides[idx] !== undefined ? overrides[idx] : q.correct_option,
+        explanation:
+          explanationOverrides[idx] !== undefined ? explanationOverrides[idx] : q.explanation,
       };
     });
-  }, [parsed.questions, overrides, scoreMode, pointOverrides, partPoints]);
+  }, [parsed.questions, overrides, explanationOverrides, scoreMode, pointOverrides, partPoints]);
+
+  const explanationCount = useMemo(
+    () => effectiveQuestions.filter((q) => Boolean(q.explanation && q.explanation.trim())).length,
+    [effectiveQuestions]
+  );
 
   const availableShuffleParts = useMemo(() => {
     const list: Array<{ key: "I" | "II" | "III"; label: string; count: number }> = [];
@@ -191,6 +202,8 @@ export default function DocxSplitEditor({
         setMarkup(data.markup || "");
         setAssets(data.assets || {});
         setOverrides({});
+        setExplanationOverrides({});
+        setEditingExpIdx(null);
         setPointOverrides({});
         setScoreMode("auto");
         setPartPoints({ multiple_choice: 0.25, true_false: 1.0, short_answer: 0.25, essay: 1.0 });
@@ -395,12 +408,25 @@ export default function DocxSplitEditor({
 
         <div className="flex items-center gap-2">
           {effectiveQuestions.length > 0 && (
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 font-semibold">
-              <Sparkles className="w-3.5 h-3.5" />
-              {parsed.summary.total} câu ({parsed.summary.part1} TN · {parsed.summary.part2} Đ/S ·{" "}
-              {parsed.summary.part3} TLN
-              {parsed.summary.part4 > 0 ? ` · ${parsed.summary.part4} TL` : ""})
-            </span>
+            <div className="hidden sm:flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 font-semibold">
+                <Sparkles className="w-3.5 h-3.5" />
+                {parsed.summary.total} câu ({parsed.summary.part1} TN · {parsed.summary.part2} Đ/S ·{" "}
+                {parsed.summary.part3} TLN
+                {parsed.summary.part4 > 0 ? ` · ${parsed.summary.part4} TL` : ""})
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold ${
+                  explanationCount > 0
+                    ? "bg-amber-50 text-amber-800 border border-amber-200/70"
+                    : "bg-slate-100 text-slate-500"
+                }`}
+                title="Số câu hỏi đã có hướng dẫn giải"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                {explanationCount}/{effectiveQuestions.length} câu có HDG
+              </span>
+            </div>
           )}
           {markup && (
             <button
@@ -645,21 +671,78 @@ export default function DocxSplitEditor({
                     </div>
                   )}
 
-                  {/* Explanation Section */}
-                  {q.explanation && (
-                    <div className="pt-2">
-                      <div className="flex items-center gap-2 my-2">
-                        <div className="h-px flex-1 bg-amber-200" />
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
-                          Hướng dẫn giải
-                        </span>
-                        <div className="h-px flex-1 bg-amber-200" />
+                  {/* Explanation Section (View + Inline Edit) */}
+                  <div className="pt-2">
+                    {editingExpIdx === idx ? (
+                      <div className="rounded-lg border border-amber-300 bg-amber-50/50 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
+                            <BookOpen className="w-3.5 h-3.5" />
+                            Chỉnh sửa hướng dẫn giải
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingExpIdx(null)}
+                            className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold transition cursor-pointer"
+                          >
+                            Xong
+                          </button>
+                        </div>
+                        <textarea
+                          rows={4}
+                          value={q.explanation || ""}
+                          onChange={(e) =>
+                            setExplanationOverrides((prev) => ({
+                              ...prev,
+                              [idx]: e.target.value,
+                            }))
+                          }
+                          placeholder="Nhập hướng dẫn giải từng bước cho học sinh tự xem lại sau khi làm bài..."
+                          className="w-full px-3 py-2 rounded-lg border border-amber-200 bg-white text-xs text-slate-700 leading-relaxed focus:ring-2 focus:ring-amber-400 outline-none resize-y"
+                        />
+                        {q.explanation?.trim() && (
+                          <div className="text-xs text-slate-600 bg-white/80 rounded-md p-2.5 border border-amber-100">
+                            <div className="text-[10px] font-semibold uppercase text-slate-400 mb-1">
+                              Xem trước:
+                            </div>
+                            <AzotaRichText text={q.explanation} assets={assets} />
+                          </div>
+                        )}
                       </div>
-                      <div className="text-xs text-slate-600 bg-amber-50/40 rounded-lg p-3 leading-relaxed">
-                        <AzotaRichText text={q.explanation} assets={assets} />
+                    ) : q.explanation?.trim() ? (
+                      <div>
+                        <div className="flex items-center gap-2 my-2">
+                          <div className="h-px flex-1 bg-amber-200" />
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                            Hướng dẫn giải
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingExpIdx(idx)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100/80 hover:bg-amber-200/80 text-amber-800 text-[11px] font-semibold transition cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            Sửa
+                          </button>
+                          <div className="h-px flex-1 bg-amber-200" />
+                        </div>
+                        <div className="text-xs text-slate-600 bg-amber-50/40 rounded-lg p-3 leading-relaxed">
+                          <AzotaRichText text={q.explanation} assets={assets} />
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setEditingExpIdx(idx)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-dashed border-amber-300 bg-amber-50/30 hover:bg-amber-50 text-amber-700 text-[11px] font-semibold transition cursor-pointer"
+                        >
+                          <BookOpen className="w-3 h-3" />
+                          + Thêm hướng dẫn giải
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
 
@@ -1205,9 +1288,9 @@ export default function DocxSplitEditor({
                   {/* Show / Hide Results Toggle Card */}
                   <div className="pt-1">
                     <label className="block text-sm font-semibold text-slate-700 mb-2">
-                      Hiển thị kết quả cho học sinh
+                      Hiển thị kết quả &amp; hướng dẫn giải cho học sinh
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <button
                         type="button"
                         onClick={() => setShowAnswers(1)}
@@ -1219,9 +1302,27 @@ export default function DocxSplitEditor({
                       >
                         <Eye className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
                         <div>
-                          <div className="text-xs font-bold">Bật kết quả</div>
+                          <div className="text-xs font-bold">Bật kết quả &amp; HDG ngay</div>
                           <div className="text-[11px] opacity-80 mt-0.5">
-                            HS thấy điểm &amp; đáp án ngay khi nộp
+                            HS thấy điểm, đáp án &amp; hướng dẫn giải ngay khi nộp
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowAnswers(3)}
+                        className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                          showAnswers === 3
+                            ? "border-indigo-500 bg-indigo-50/80 text-indigo-950 ring-1 ring-indigo-500"
+                            : "border-slate-200 hover:border-slate-300 text-slate-600"
+                        }`}
+                      >
+                        <Clock className="w-4 h-4 shrink-0 mt-0.5 text-indigo-600" />
+                        <div>
+                          <div className="text-xs font-bold">Mở HDG sau hạn nộp</div>
+                          <div className="text-[11px] opacity-80 mt-0.5">
+                            Hiện điểm ngay; tự động mở đáp án &amp; HDG sau hạn kết thúc
                           </div>
                         </div>
                       </button>
@@ -1237,9 +1338,9 @@ export default function DocxSplitEditor({
                       >
                         <Award className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
                         <div>
-                          <div className="text-xs font-bold">Bật điểm</div>
+                          <div className="text-xs font-bold">Chỉ hiện điểm</div>
                           <div className="text-[11px] opacity-80 mt-0.5">
-                            HS chỉ thấy điểm khi nộp, ẩn đáp án
+                            HS chỉ thấy điểm khi nộp, ẩn đáp án &amp; HDG
                           </div>
                         </div>
                       </button>
@@ -1257,11 +1358,16 @@ export default function DocxSplitEditor({
                         <div>
                           <div className="text-xs font-bold">Tắt kết quả</div>
                           <div className="text-[11px] opacity-80 mt-0.5">
-                            Ẩn điểm &amp; đáp án đến khi GV mở
+                            Ẩn điểm, đáp án &amp; HDG đến khi GV mở
                           </div>
                         </div>
                       </button>
                     </div>
+                    {showAnswers === 3 && !dueDate && (
+                      <p className="text-[11px] text-indigo-700 bg-indigo-50/80 border border-indigo-200 rounded-lg px-2.5 py-1.5 mt-2">
+                        Lưu ý: Bạn chưa đặt <strong>Hạn kết thúc</strong> ở trên, nên đáp án &amp; hướng dẫn giải sẽ mở ngay sau khi học sinh nộp bài.
+                      </p>
+                    )}
                   </div>
 
                   {/* Shuffle Questions & Options Toggle Card */}

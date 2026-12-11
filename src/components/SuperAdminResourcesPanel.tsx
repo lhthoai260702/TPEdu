@@ -722,12 +722,15 @@ export default function SuperAdminResourcesPanel({
                         className={`text-xs font-semibold px-2.5 py-1 rounded-lg border outline-none cursor-pointer disabled:opacity-50 ${
                           mode === 1
                             ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                            : mode === 2
-                              ? "bg-blue-50 border-blue-200 text-blue-700"
-                              : "bg-amber-50 border-amber-200 text-amber-700"
+                            : mode === 3
+                              ? "bg-indigo-50 border-indigo-200 text-indigo-700"
+                              : mode === 2
+                                ? "bg-blue-50 border-blue-200 text-blue-700"
+                                : "bg-amber-50 border-amber-200 text-amber-700"
                         }`}
                       >
                         <option value={1}>Bật kết quả</option>
+                        <option value={3}>Mở sau hạn nộp</option>
                         <option value={2}>Bật điểm</option>
                         <option value={0}>Tắt kết quả</option>
                       </select>

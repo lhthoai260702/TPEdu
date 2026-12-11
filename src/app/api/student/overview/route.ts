@@ -34,10 +34,11 @@ export async function GET() {
       exam_title: string;
       share_code: string;
       show_answers: number;
+      due_date: string;
     }>(
       `SELECT sub.id, sub.exam_id, sub.student_name, sub.correct_count, sub.total_questions,
               sub.score, sub.duration_seconds, sub.submitted_at,
-              e.title as exam_title, e.share_code, e.show_answers
+              e.title as exam_title, e.share_code, e.show_answers, e.due_date
        FROM exam_submissions sub
        JOIN exams e ON e.id = sub.exam_id
        WHERE sub.student_user_id = ?
@@ -73,7 +74,7 @@ export async function GET() {
       submissionByExamId.set(row.exam_id, {
         id: row.id,
         show_score: showScore,
-        show_answers: canShowExamAnswers(row.show_answers),
+        show_answers: canShowExamAnswers(row.show_answers, row.due_date),
         score: showScore ? row.score : null,
         count: 1,
       });
@@ -210,7 +211,7 @@ export async function GET() {
         due_date: e.due_date || "",
         is_expired: isExpired,
         show_score: canShowExamScore(e.show_answers),
-        show_answers: canShowExamAnswers(e.show_answers),
+        show_answers: canShowExamAnswers(e.show_answers, e.due_date, nowMs),
         max_attempts: maxAttempts,
         attempts_used: attemptsUsed,
         remaining_attempts: remainingAttempts,
@@ -247,7 +248,7 @@ export async function GET() {
       total_questions: row.total_questions,
       submitted_at: row.submitted_at,
       show_score: showScore,
-      show_answers: canShowExamAnswers(row.show_answers),
+      show_answers: canShowExamAnswers(row.show_answers, row.due_date),
       score: showScore ? row.score : null,
       correct_count: showScore ? row.correct_count : null,
     };

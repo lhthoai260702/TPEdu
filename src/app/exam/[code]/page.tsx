@@ -4,6 +4,7 @@ import { memo, useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
+import ExamReviewList, { type ReviewBreakdownItem } from "@/components/ExamReviewList";
 import { useDialog } from "@/components/DialogProvider";
 import { formatDateTime, formatDuration } from "@/lib/utils";
 import {
@@ -82,6 +83,7 @@ interface GradedResult {
   };
   show_score?: boolean;
   show_answers: boolean;
+  answers_unlock_at?: string | null;
   attempt_info?: AttemptInfo;
   breakdown: Array<{
     question_id: number;
@@ -89,6 +91,10 @@ interface GradedResult {
     part: string;
     question_type: string;
     content: string;
+    option_a?: string;
+    option_b?: string;
+    option_c?: string;
+    option_d?: string;
     selected: string | null;
     correct_option?: string;
     explanation?: string;
@@ -552,7 +558,17 @@ export default function TakeExamPage() {
                 {!result.show_answers && (
                   <div className="mt-4 max-w-lg mx-auto px-4 py-3 rounded-xl bg-blue-50/70 border border-blue-200/80 text-blue-900 text-xs flex items-center justify-center gap-2">
                     <EyeOff className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span>Giáo viên chỉ công bố điểm số và đang ẩn đáp án chi tiết cho đề thi này.</span>
+                    <span>
+                      {result.answers_unlock_at ? (
+                        <>
+                          Đáp án &amp; hướng dẫn giải sẽ tự động mở sau{" "}
+                          <strong>{formatDateTime(result.answers_unlock_at)}</strong>. Bạn có thể
+                          xem lại trong mục <strong>Lịch sử điểm thi</strong> tại trang Học sinh.
+                        </>
+                      ) : (
+                        "Giáo viên chỉ công bố điểm số và đang ẩn đáp án, hướng dẫn giải cho đề thi này."
+                      )}
+                    </span>
                   </div>
                 )}
               </>
@@ -617,88 +633,59 @@ export default function TakeExamPage() {
           </div>
 
           {result.show_answers && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4">
-              <h2 className="font-bold text-slate-800 text-base">Chi tiết bài làm &amp; Hướng dẫn giải</h2>
-              <div className="space-y-3">
-                {(() => {
-                  const qById = new Map(questions.map((q) => [q.id, q]));
-                  const orderedBreakdown = [...result.breakdown].sort((a, b) => {
-                    const da = qById.get(a.question_id)?.display_index ?? a.order_index;
-                    const db = qById.get(b.question_id)?.display_index ?? b.order_index;
-                    return da - db;
-                  });
-                  return orderedBreakdown.map((item) => {
-                    const pq = qById.get(item.question_id);
-                    const displayNum = pq?.display_index ?? item.order_index;
-                    const displaySelected = pq
-                      ? mapCanonicalAnswerToDisplay(pq, item.selected)
-                      : item.selected;
-                    const displayCorrect =
-                      pq && item.correct_option
-                        ? mapCanonicalAnswerToDisplay(pq, item.correct_option)
-                        : item.correct_option;
+            (() => {
+              const qById = new Map(questions.map((q) => [q.id, q]));
+              const orderedBreakdown: ReviewBreakdownItem[] = [...result.breakdown]
+                .sort((a, b) => {
+                  const da = qById.get(a.question_id)?.display_index ?? a.order_index;
+                  const db = qById.get(b.question_id)?.display_index ?? b.order_index;
+                  return da - db;
+                })
+                .map((item) => {
+                  const pq = qById.get(item.question_id);
+                  const displayNum = pq?.display_index ?? item.order_index;
+                  const displaySelected = pq
+                    ? mapCanonicalAnswerToDisplay(pq, item.selected)
+                    : item.selected;
+                  const displayCorrect =
+                    pq && item.correct_option
+                      ? mapCanonicalAnswerToDisplay(pq, item.correct_option)
+                      : item.correct_option;
 
-                    return (
-                      <div
-                        key={item.question_id}
-                        className={`p-4 rounded-xl border ${
-                          item.question_type === "essay"
-                            ? "border-amber-200 bg-amber-50/40"
-                            : item.is_correct
-                            ? "border-emerald-200 bg-emerald-50/40"
-                            : item.earned_points > 0
-                            ? "border-amber-200 bg-amber-50/40"
-                            : "border-red-200 bg-red-50/40"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="text-sm font-semibold text-slate-800">
-                            <span className="text-blue-700 mr-1.5">
-                              Câu {displayNum} (Phần {item.part}):
-                            </span>
-                            <AzotaRichText text={item.content} assets={assets} />
-                          </div>
-                          {item.question_type === "essay" ? (
-                            <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[11px] font-bold shrink-0">
-                              Tự luận (GV chấm)
-                            </span>
-                          ) : item.is_correct ? (
-                            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                          ) : (
-                            <XCircle className="w-5 h-5 text-red-500 shrink-0" />
-                          )}
-                        </div>
-                        <div className="mt-2 text-xs flex flex-wrap gap-4">
-                          <span>
-                            Bạn trả lời:{" "}
-                            <strong
-                              className={item.is_correct ? "text-emerald-700" : "text-red-600"}
-                            >
-                              {displaySelected || "Bỏ trống"}
-                            </strong>
-                          </span>
-                          {displayCorrect && (
-                            <span>
-                              Đáp án đúng:{" "}
-                              <strong className="text-emerald-700">{displayCorrect}</strong>
-                            </span>
-                          )}
-                          <span className="text-slate-500">
-                            (+{item.earned_points}/{item.max_points}đ)
-                          </span>
-                        </div>
-                        {item.explanation && (
-                          <div className="mt-3 pt-2 border-t border-slate-200/70 text-xs text-slate-600">
-                            <div className="font-bold text-amber-700 mb-1">Hướng dẫn giải:</div>
-                            <AzotaRichText text={item.explanation} assets={assets} />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  });
-                })()}
-              </div>
-            </div>
+                  let optA = item.option_a;
+                  let optB = item.option_b;
+                  let optC = item.option_c;
+                  let optD = item.option_d;
+                  if (pq && item.question_type === "multiple_choice" && pq.display_options.length > 0) {
+                    optA = pq.display_options.find((o) => o.displayKey === "A")?.text ?? optA;
+                    optB = pq.display_options.find((o) => o.displayKey === "B")?.text ?? optB;
+                    optC = pq.display_options.find((o) => o.displayKey === "C")?.text ?? optC;
+                    optD = pq.display_options.find((o) => o.displayKey === "D")?.text ?? optD;
+                  } else if (
+                    pq &&
+                    item.question_type === "true_false" &&
+                    pq.display_tf_options.length > 0
+                  ) {
+                    optA = pq.display_tf_options[0]?.text ?? optA;
+                    optB = pq.display_tf_options[1]?.text ?? optB;
+                    optC = pq.display_tf_options[2]?.text ?? optC;
+                    optD = pq.display_tf_options[3]?.text ?? optD;
+                  }
+
+                  return {
+                    ...item,
+                    display_index: displayNum,
+                    option_a: optA,
+                    option_b: optB,
+                    option_c: optC,
+                    option_d: optD,
+                    selected: displaySelected,
+                    correct_option: displayCorrect ?? undefined,
+                  };
+                });
+
+              return <ExamReviewList items={orderedBreakdown} assets={assets} />;
+            })()
           )}
         </div>
       </div>

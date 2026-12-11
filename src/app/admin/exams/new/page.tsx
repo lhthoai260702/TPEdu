@@ -16,7 +16,7 @@ import ExamClassroomScopePicker, {
   type ExamScope,
   type PickerClassroomOption,
 } from "@/components/ExamClassroomScopePicker";
-import { ArrowLeft, Award, Eye, EyeOff, Plus, Trash2, Save, CheckCircle2, Upload } from "lucide-react";
+import { ArrowLeft, Award, Clock, Eye, EyeOff, Plus, Trash2, Save, CheckCircle2, Upload } from "lucide-react";
 import { type ExamResultMode } from "@/lib/utils";
 
 interface QuestionDraft {
@@ -326,7 +326,7 @@ export default function NewExamPage() {
               <label className="block text-sm font-medium text-slate-700 mb-2">
                 Hiển thị kết quả cho học sinh
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setShowAnswers(1)}
@@ -340,7 +340,25 @@ export default function NewExamPage() {
                   <div>
                     <div className="text-xs font-bold">Bật kết quả</div>
                     <div className="text-[11px] opacity-80 mt-0.5">
-                      HS thấy điểm &amp; đáp án ngay khi nộp
+                      HS thấy điểm, đáp án &amp; HDG ngay khi nộp
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAnswers(3)}
+                  className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                    showAnswers === 3
+                      ? "border-indigo-500 bg-indigo-50/80 text-indigo-950 ring-1 ring-indigo-500"
+                      : "border-slate-200 hover:border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <Clock className="w-4 h-4 shrink-0 mt-0.5 text-indigo-600" />
+                  <div>
+                    <div className="text-xs font-bold">Mở HDG sau hạn nộp</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">
+                      Hiện điểm ngay; mở đáp án &amp; HDG khi hết hạn
                     </div>
                   </div>
                 </button>

@@ -31,9 +31,10 @@ export async function GET(
     submitted_at: string;
     exam_title: string;
     show_answers: number;
+    due_date: string;
     assets_json: string;
   }>(
-    `SELECT sub.*, e.title as exam_title, e.show_answers, e.assets_json
+    `SELECT sub.*, e.title as exam_title, e.show_answers, e.due_date, e.assets_json
      FROM exam_submissions sub
      JOIN exams e ON e.id = sub.exam_id
      WHERE sub.id = ? AND sub.student_user_id = ?`,
@@ -45,12 +46,14 @@ export async function GET(
     return NextResponse.json({ error: "Không tìm thấy bài làm." }, { status: 404 });
   }
 
-  if (!canShowExamAnswers(sub.show_answers)) {
+  if (!canShowExamAnswers(sub.show_answers, sub.due_date)) {
     const mode = normalizeExamResultMode(sub.show_answers);
     return NextResponse.json(
       {
         error:
-          mode === 2
+          mode === 3
+            ? "Đáp án & hướng dẫn giải sẽ tự động mở sau khi hết hạn nộp bài."
+            : mode === 2
             ? "Giáo viên chỉ mở xem điểm, chưa mở công bố đáp án cho đề thi này."
             : "Giáo viên chưa mở công bố điểm và đáp án cho đề thi này.",
       },
@@ -71,6 +74,10 @@ export async function GET(
     part: string;
     question_type: string;
     content: string;
+    option_a: string;
+    option_b: string;
+    option_c: string;
+    option_d: string;
     correct_option: string;
     explanation: string;
     points: number;
@@ -108,6 +115,10 @@ export async function GET(
       part: q.part,
       question_type: qType,
       content: q.content,
+      option_a: q.option_a || "",
+      option_b: q.option_b || "",
+      option_c: q.option_c || "",
+      option_d: q.option_d || "",
       selected: selectedRaw || null,
       correct_option: q.correct_option,
       explanation: q.explanation,

@@ -247,13 +247,17 @@ export default function AdminExamsPage() {
                 className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md ${
                   exam.show_answers === 1
                     ? "bg-emerald-50 text-emerald-700"
+                    : exam.show_answers === 3
+                    ? "bg-indigo-50 text-indigo-700"
                     : exam.show_answers === 2
                     ? "bg-blue-50 text-blue-700"
                     : "bg-amber-50 text-amber-700"
                 }`}
               >
                 {exam.show_answers === 1
-                  ? "Hiện KQ"
+                  ? "Hiện KQ & HDG"
+                  : exam.show_answers === 3
+                  ? "Mở HDG sau hạn"
                   : exam.show_answers === 2
                   ? "Chỉ hiện điểm"
                   : "Ẩn KQ"}

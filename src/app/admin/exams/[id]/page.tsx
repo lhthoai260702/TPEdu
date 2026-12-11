@@ -1015,6 +1015,8 @@ export default function AdminExamDetailPage() {
                   <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
                     {normalizeExamResultMode(exam.show_answers) === 1 ? (
                       <Eye className="w-3 h-3 text-emerald-600" />
+                    ) : normalizeExamResultMode(exam.show_answers) === 3 ? (
+                      <Clock className="w-3 h-3 text-indigo-600" />
                     ) : normalizeExamResultMode(exam.show_answers) === 2 ? (
                       <Award className="w-3 h-3 text-blue-600" />
                     ) : (
@@ -1031,13 +1033,16 @@ export default function AdminExamDetailPage() {
                     className={`w-full bg-transparent text-sm font-semibold focus:outline-none cursor-pointer disabled:opacity-60 ${
                       normalizeExamResultMode(exam.show_answers) === 1
                         ? "text-emerald-700"
+                        : normalizeExamResultMode(exam.show_answers) === 3
+                        ? "text-indigo-700"
                         : normalizeExamResultMode(exam.show_answers) === 2
                         ? "text-blue-700"
                         : "text-amber-700"
                     }`}
                   >
-                    <option value={1}>Bật kết quả (điểm &amp; đáp án)</option>
-                    <option value={2}>Bật điểm (ẩn đáp án)</option>
+                    <option value={1}>Bật kết quả (điểm, đáp án &amp; HDG)</option>
+                    <option value={3}>Mở đáp án &amp; HDG sau hạn nộp</option>
+                    <option value={2}>Bật điểm (ẩn đáp án &amp; HDG)</option>
                     <option value={0}>Tắt kết quả (ẩn hết)</option>
                   </select>
                 </div>

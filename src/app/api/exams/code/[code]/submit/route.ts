@@ -36,11 +36,11 @@ export async function POST(
     due_date: string;
     classroom_name: string | null;
   }>(
-    `SELECT e.*, cl.name as classroom_name
+    `SELECT e.id, e.teacher_id, e.classroom_id, e.duration_minutes, e.show_answers, e.max_attempts, e.start_time, e.due_date, cl.name as classroom_name
      FROM exams e
      LEFT JOIN classrooms cl ON cl.id = e.classroom_id
-     WHERE UPPER(e.share_code) = UPPER(?) AND e.is_published = 1`,
-    code
+     WHERE e.share_code = ? AND e.is_published = 1`,
+    code.trim().toUpperCase()
   );
 
   if (!exam) {
@@ -83,6 +83,11 @@ export async function POST(
   let correctCount = 0;
   let earnedPoints = 0;
   let totalPoints = 0;
+
+  const now = Date.now();
+  const resultMode = normalizeExamResultMode(exam.show_answers);
+  const canShowScore = canShowExamScore(resultMode);
+  const canShowAnswers = canShowExamAnswers(resultMode, exam.due_date, now);
 
   const breakdown = questions.map((q) => {
     const selectedRaw = answers[String(q.id)] || "";
@@ -133,9 +138,13 @@ export async function POST(
       part: q.part,
       question_type: qType,
       content: q.content,
+      option_a: canShowAnswers ? q.option_a : undefined,
+      option_b: canShowAnswers ? q.option_b : undefined,
+      option_c: canShowAnswers ? q.option_c : undefined,
+      option_d: canShowAnswers ? q.option_d : undefined,
       selected: selectedRaw || null,
-      correct_option: canShowExamAnswers(exam.show_answers) ? q.correct_option : undefined,
-      explanation: canShowExamAnswers(exam.show_answers) ? q.explanation : undefined,
+      correct_option: canShowAnswers ? q.correct_option : undefined,
+      explanation: canShowAnswers ? q.explanation : undefined,
       is_correct: isCorrect,
       earned_points: Math.round(earnedForQ * 100) / 100,
       max_points: q.points,
@@ -149,7 +158,6 @@ export async function POST(
   const maxDurationSeconds = Math.max(1, Number(exam.duration_minutes || 15)) * 60;
   const startTimeMs = parseStartTimeMs(exam.start_time);
   const dueDateMs = parseDueDateMs(exam.due_date);
-  const now = Date.now();
 
   // Atomically validate deadline, attempt, server-side timer, and max_attempts inside a transaction
   const txResult = await db.transaction(async (tx) => {
@@ -246,12 +254,10 @@ export async function POST(
     return NextResponse.json({ error: txResult.error }, { status: txResult.status });
   }
 
-  const resultMode = normalizeExamResultMode(exam.show_answers);
-  const canShowScore = canShowExamScore(resultMode);
-  const canShowAnswers = canShowExamAnswers(resultMode);
   const isNowLocked = maxAttempts > 0 && txResult.newAttemptsUsed >= maxAttempts;
   const remainingAttempts =
     maxAttempts > 0 ? Math.max(0, maxAttempts - txResult.newAttemptsUsed) : null;
+  const answersUnlockAt = resultMode === 3 && !canShowAnswers ? exam.due_date || null : null;
 
   return NextResponse.json(
     {
@@ -273,6 +279,7 @@ export async function POST(
       show_score: canShowScore,
       show_answers: canShowAnswers,
       result_mode: resultMode,
+      answers_unlock_at: answersUnlockAt,
       breakdown: canShowAnswers ? breakdown : [],
     },
     { status: 201 }

@@ -148,17 +148,24 @@ function detectSharedContextLine(rawLine: string, plain: string): {
  * without leaving unbalanced formatting tags or orphan "$]".
  */
 function stripQuestionNumberPrefix(rawLine: string): string {
+  const leadingImgsMatch = rawLine.match(/^((?:\s*\[img:\$[^$]*\$\]\s*)+)/);
+  const leadingImgs = leadingImgsMatch ? leadingImgsMatch[1].trim() : "";
+  const afterImgs = leadingImgsMatch ? rawLine.slice(leadingImgsMatch[0].length) : rawLine;
+
   const re =
     /^\s*(\[(?:![a-z]+)+:\$)?Câu\s+\d+(?:\$\])?(?:\[(?:![a-z]+)+:\$)?(?:\s*\((?:Nhận\s*biết|Biết|Thông\s*hiểu|Hiểu|Vận\s*dụng(?:\s*cao)?|NB|TH|VD|VDC)\))?(?:\$\])?(?:\[(?:![a-z]+)+:\$)?\s*[.:]?\s*(\$\])?\s*/i;
-  const m = rawLine.match(re);
+  const m = afterImgs.match(re);
   if (!m) return rawLine.trim();
 
-  let rest = rawLine.slice(m[0].length).trim();
+  let rest = afterImgs.slice(m[0].length).trim();
   const openTag = m[1] || "";
   const closedTag = Boolean(m[2]) || m[0].includes("$]");
   // If an opening formatting tag was consumed without its closing "$]", re-open it so tags stay balanced
   if (openTag && !closedTag && rest) {
     rest = `${openTag}${rest}`;
+  }
+  if (leadingImgs) {
+    return rest ? `${rest}\n${leadingImgs}` : leadingImgs;
   }
   return rest;
 }
@@ -473,23 +480,113 @@ function parseSolutionsSection(lines: string[]): Map<string, string> {
   return map;
 }
 
+function stripInlineExplanationLabel(rawLine: string): string {
+  const plain = stripAzotaTags(rawLine).trim();
+  if (/^(?:Hướng dẫn giải(?:\s+chi\s+tiết)?|Lời giải(?:\s+chi\s+tiết)?)\s*:?\s*$/i.test(plain)) {
+    return "";
+  }
+  const re =
+    /^\s*(\[(?:![a-z]+)+:\$)?(?:Hướng dẫn giải(?:\s+chi\s+tiết)?|Lời giải(?:\s+chi\s+tiết)?)\s*:\s*(\$\])?\s*/i;
+  const m = rawLine.match(re);
+  if (!m) return rawLine;
+  let rest = rawLine.slice(m[0].length).trim();
+  const openTag = m[1] || "";
+  const closedTag = Boolean(m[2]) || m[0].includes("$]");
+  if (openTag && !closedTag && rest) {
+    rest = `${openTag}${rest}`;
+  }
+  return rest;
+}
+
+function extractTrueFalseFromExplanation(expText: string): string {
+  if (!expText) return "";
+  const lines = expText.split("\n");
+  const found: Partial<Record<"a" | "b" | "c" | "d", "Đ" | "S">> = {};
+  for (const raw of lines) {
+    const plain = stripAzotaTags(raw).trim();
+    const m = plain.match(/^([a-d])[.):\s]+(Đúng|Sai|Đ|S)\b/i);
+    if (m) {
+      const key = m[1].toLowerCase() as "a" | "b" | "c" | "d";
+      const val = m[2].toLowerCase().startsWith("s") ? "S" : "Đ";
+      found[key] = val;
+    }
+  }
+  if (Object.keys(found).length >= 2) {
+    return `${found.a || "Đ"},${found.b || "Đ"},${found.c || "Đ"},${found.d || "Đ"}`;
+  }
+  return "";
+}
+
+function isStandaloneSolutionSectionHeader(
+  allLines: string[],
+  idx: number,
+  answerKeyStart: number
+): boolean {
+  const plain = stripAzotaTags(allLines[idx]).trim();
+  if (!/^(?:HƯỚNG DẪN GIẢI|LỜI GIẢI)\b/i.test(plain)) return false;
+
+  // If this heading appears after an end-of-exam "ĐÁP ÁN" section, it's definitely the solution section
+  if (answerKeyStart !== -1 && idx > answerKeyStart) {
+    return true;
+  }
+
+  // If "--- HẾT ---" appeared earlier in the document, anything after it is an end-of-exam section
+  for (let k = idx - 1; k >= 0; k--) {
+    const prevPlain = stripAzotaTags(allLines[k]).trim();
+    if (/^-+\s*HẾT\s*-+$/i.test(prevPlain)) {
+      return true;
+    }
+  }
+
+  // Inline "Hướng dẫn giải:" inside a question usually ends with ":" and is followed by explanation text
+  // (not "PHẦN I..." or "Câu 1."), and more multiple-choice option lines ("A. ... B. ...") appear later.
+  let nextNonEmpty = "";
+  for (let k = idx + 1; k < allLines.length; k++) {
+    const p = stripAzotaTags(allLines[k]).trim();
+    if (p) {
+      nextNonEmpty = p;
+      break;
+    }
+  }
+
+  const nextStartsSection =
+    /^PHẦN\s+(IV|III|II|I)\b/i.test(nextNonEmpty) || /^Câu\s+1\b[.:]?/i.test(nextNonEmpty);
+  if (!nextStartsSection) {
+    return false;
+  }
+
+  // Ensure there are no multiple-choice A./B. option blocks remaining after this heading
+  // (which would mean we're still in the middle of exam questions)
+  for (let k = idx + 1; k < allLines.length; k++) {
+    const p = stripAzotaTags(allLines[k]).trim();
+    if (/(?:^|\s)A\.\s+.+\s+B\.\s+/.test(p)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export function parseAzotaMarkup(markup: string): ParsedExamOutput {
   const allLines = markup.replace(/\r\n/g, "\n").split("\n");
 
-  // Locate optional sections: "ĐÁP ÁN" table and "HƯỚNG DẪN GIẢI"
+  // Locate optional end-of-exam sections: "ĐÁP ÁN" table and standalone "HƯỚNG DẪN GIẢI"
   let answerKeyStart = -1;
   let solutionStart = -1;
 
   for (let i = 0; i < allLines.length; i++) {
     const plain = stripAzotaTags(allLines[i]);
-    if (solutionStart === -1 && /^HƯỚNG DẪN GIẢI\b/i.test(plain)) {
-      solutionStart = i;
-    } else if (
+    if (
       answerKeyStart === -1 &&
       i > 5 &&
       (/ĐÁP ÁN ĐỀ/i.test(plain) || /^ĐÁP ÁN\s*$/i.test(plain))
     ) {
       answerKeyStart = i;
+    } else if (
+      solutionStart === -1 &&
+      isStandaloneSolutionSectionHeader(allLines, i, answerKeyStart)
+    ) {
+      solutionStart = i;
     }
   }
 
@@ -540,15 +637,26 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
   const flushQuestion = () => {
     if (currentQNum === null || currentQRawLines.length === 0) return;
 
-    // Separate inline "Đáp án:" / "Lời giải:" if present inside a question
+    // Separate inline "Đáp án:" / "Lời giải:" / "Hướng dẫn giải:" if present inside a question
     const bodyLines: string[] = [];
     const inlineExpLines: string[] = [];
     let inInlineExp = false;
 
     for (const ln of currentQRawLines) {
       const plain = stripAzotaTags(ln);
-      if (/^(Đáp án|Lời giải|Hướng dẫn giải)\s*:/i.test(plain)) {
+      if (
+        !inInlineExp &&
+        (/^(?:Đáp án|Lời giải(?:\s+chi\s+tiết)?|Hướng dẫn giải(?:\s+chi\s+tiết)?)\s*:/i.test(
+          plain
+        ) ||
+          /^(?:Hướng dẫn giải(?:\s+chi\s+tiết)?|Lời giải(?:\s+chi\s+tiết)?)\s*$/i.test(plain))
+      ) {
         inInlineExp = true;
+        const cleanedFirst = stripInlineExplanationLabel(ln);
+        if (cleanedFirst) {
+          inlineExpLines.push(cleanedFirst);
+        }
+        continue;
       }
       if (inInlineExp) {
         inlineExpLines.push(ln);
@@ -572,6 +680,13 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
     if (currentType === "multiple_choice") {
       const { stem, options, detectedCorrect } = splitMultipleChoiceOptions(rawBody);
       const fromKey = answerKey.partI.get(currentQNum);
+      let fromExp = "";
+      if (!fromKey && !detectedCorrect && explanation) {
+        const plainExp = stripAzotaTags(explanation);
+        const m =
+          plainExp.match(/(?:Đáp án(?:\s+đúng)?|Chọn(?:\s+đáp án)?)\s*[:\-]?\s*([A-D])\b/i);
+        if (m) fromExp = m[1].toUpperCase();
+      }
       questions.push({
         part: currentPart,
         part_title: currentPartTitle,
@@ -582,13 +697,14 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
         option_b: options.B,
         option_c: options.C,
         option_d: options.D,
-        correct_option: fromKey || detectedCorrect || "A",
+        correct_option: fromKey || detectedCorrect || fromExp || "A",
         explanation,
         points: 0.25,
       });
     } else if (currentType === "true_false") {
       const { stem, options, detectedCorrect } = splitTrueFalseOptions(rawBody);
-      const fromKey = answerKey.partII.get(currentQNum) || detectedCorrect || "Đ,Đ,Đ,Đ";
+      const fromExp = !detectedCorrect ? extractTrueFalseFromExplanation(explanation) : "";
+      const fromKey = answerKey.partII.get(currentQNum) || detectedCorrect || fromExp || "Đ,Đ,Đ,Đ";
       questions.push({
         part: currentPart,
         part_title: currentPartTitle,
@@ -622,8 +738,8 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
       let fromKey = answerKey.partIII.get(currentQNum) || "";
       let shortContent = rawBody;
       if (!fromKey && inlineExp) {
-        const m = stripAzotaTags(inlineExp).match(/Đáp án\s*:\s*([^\n.]+)/i);
-        if (m) fromKey = m[1].trim();
+        const m = stripAzotaTags(inlineExp).match(/Đáp án(?:\s+đúng)?\s*:\s*([^\n]+)/i);
+        if (m) fromKey = m[1].replace(/\.$/, "").trim();
       }
       // Support McMix/SmartTest short-answer format where the trailing line is "A. <answer>"
       if (!fromKey) {
@@ -633,7 +749,7 @@ export function parseAzotaMarkup(markup: string): ParsedExamOutput {
           if (!pl) continue;
           const ansLineMatch = pl.match(/^A\.\s*(.+)$/i);
           if (ansLineMatch) {
-            fromKey = ansLineMatch[1].trim();
+            fromKey = ansLineMatch[1].replace(/\.$/, "").trim();
             rawShortLines.splice(idx, 1);
             shortContent = rawShortLines.join("\n").trim();
           }
