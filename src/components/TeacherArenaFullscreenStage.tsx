@@ -848,8 +848,8 @@ export default function TeacherArenaFullscreenStage({
 
           {isReplaying && (
             <div className="shrink-0 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 px-5 py-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 font-black text-sm">
-                <Sparkles className="w-4 h-4 animate-bounce" />
+              <div className="flex items-center gap-2 font-bold text-sm">
+                <Sparkles className="w-4 h-4" />
                 <span>Đang chạy bảng điểm: {replayLabel}</span>
               </div>
               <div className="flex items-center gap-2">

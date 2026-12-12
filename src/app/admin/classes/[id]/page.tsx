@@ -1,15 +1,28 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import AdminShell, { useTeacherAuth } from "@/components/AdminShell";
 import { useDialog } from "@/components/DialogProvider";
-import ExcelStudentImporter from "@/components/ExcelStudentImporter";
-import StudentRandomGameModal from "@/components/StudentRandomGameModal";
-import ClassQuizGameSetupModal from "@/components/ClassQuizGameSetupModal";
-import ClassroomStatisticsPanel from "@/components/ClassroomStatisticsPanel";
 import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
+
+const ExcelStudentImporter = dynamic(() => import("@/components/ExcelStudentImporter"), {
+  ssr: false,
+});
+const StudentRandomGameModal = dynamic(() => import("@/components/StudentRandomGameModal"), {
+  ssr: false,
+});
+const ClassQuizGameSetupModal = dynamic(() => import("@/components/ClassQuizGameSetupModal"), {
+  ssr: false,
+});
+const ClassroomStatisticsPanel = dynamic(() => import("@/components/ClassroomStatisticsPanel"), {
+  ssr: false,
+  loading: () => (
+    <div className="p-8 text-center text-sm text-slate-400">Đang tải thống kê lớp học...</div>
+  ),
+});
 import {
   ArrowLeft,
   UserPlus,
@@ -282,7 +295,7 @@ function ClassDetailContent({
                 type="button"
                 onClick={() => setShowRandomGame(true)}
                 disabled={students.length === 0}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-azota-600 hover:bg-azota-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
                 title={
                   students.length === 0
                     ? "Cần thêm ít nhất 1 học sinh vào lớp"

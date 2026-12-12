@@ -47,39 +47,39 @@ const ACCENT_MAP: Record<
   }
 > = {
   cyan: {
-    ring: "border-cyan-400/50 shadow-[0_0_45px_rgba(34,211,238,0.22)]",
-    bg: "from-cyan-500/15 via-slate-900/95 to-indigo-950/95",
-    numText: "from-cyan-200 via-sky-300 to-blue-400",
-    badge: "bg-cyan-500/20 border-cyan-400/40 text-cyan-200",
-    bar: "from-cyan-400 to-blue-500",
+    ring: "border-sky-400/40",
+    bg: "bg-slate-900",
+    numText: "text-sky-300",
+    badge: "bg-sky-500/15 border-sky-400/35 text-sky-200",
+    bar: "bg-sky-400",
   },
   violet: {
-    ring: "border-violet-400/50 shadow-[0_0_45px_rgba(167,139,250,0.22)]",
-    bg: "from-violet-500/15 via-slate-900/95 to-indigo-950/95",
-    numText: "from-violet-200 via-purple-300 to-fuchsia-400",
-    badge: "bg-violet-500/20 border-violet-400/40 text-violet-200",
-    bar: "from-violet-400 to-fuchsia-500",
+    ring: "border-blue-400/40",
+    bg: "bg-slate-900",
+    numText: "text-blue-300",
+    badge: "bg-blue-500/15 border-blue-400/35 text-blue-200",
+    bar: "bg-blue-400",
   },
   rose: {
-    ring: "border-rose-400/50 shadow-[0_0_45px_rgba(251,113,133,0.22)]",
-    bg: "from-rose-500/15 via-slate-900/95 to-indigo-950/95",
-    numText: "from-rose-200 via-pink-300 to-orange-300",
-    badge: "bg-rose-500/20 border-rose-400/40 text-rose-200",
-    bar: "from-rose-400 to-orange-400",
+    ring: "border-rose-400/40",
+    bg: "bg-slate-900",
+    numText: "text-rose-300",
+    badge: "bg-rose-500/15 border-rose-400/35 text-rose-200",
+    bar: "bg-rose-400",
   },
   emerald: {
-    ring: "border-emerald-400/50 shadow-[0_0_45px_rgba(52,211,153,0.22)]",
-    bg: "from-emerald-500/15 via-slate-900/95 to-indigo-950/95",
-    numText: "from-emerald-200 via-teal-300 to-cyan-300",
-    badge: "bg-emerald-500/20 border-emerald-400/40 text-emerald-200",
-    bar: "from-emerald-400 to-teal-400",
+    ring: "border-emerald-400/40",
+    bg: "bg-slate-900",
+    numText: "text-emerald-300",
+    badge: "bg-emerald-500/15 border-emerald-400/35 text-emerald-200",
+    bar: "bg-emerald-400",
   },
   amber: {
-    ring: "border-amber-400/60 shadow-[0_0_45px_rgba(251,191,36,0.25)]",
-    bg: "from-amber-500/15 via-slate-900/95 to-indigo-950/95",
-    numText: "from-amber-200 via-yellow-300 to-orange-400",
-    badge: "bg-amber-500/20 border-amber-400/40 text-amber-200",
-    bar: "from-amber-400 to-orange-500",
+    ring: "border-amber-400/45",
+    bg: "bg-slate-900",
+    numText: "text-amber-300",
+    badge: "bg-amber-500/15 border-amber-400/35 text-amber-200",
+    bar: "bg-amber-400",
   },
 };
 
@@ -300,7 +300,7 @@ export default function MysteryNumberStage({
         /* SLIDES 1, 2, 3: Big Number on Top + Short Fun Fact */
         <div
           key={`slide-${slide}`}
-          className={`relative rounded-3xl border-2 bg-gradient-to-br p-8 sm:p-10 text-center space-y-5 overflow-hidden transition-all ${activeAccent.ring} ${activeAccent.bg}`}
+          className={`relative rounded-3xl border p-8 sm:p-10 text-center space-y-5 overflow-hidden transition-colors ${activeAccent.ring} ${activeAccent.bg}`}
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-white/10 text-white/90">
@@ -316,7 +316,7 @@ export default function MysteryNumberStage({
           {/* Giant Number on Top */}
           <div className="py-2">
             <div
-              className={`font-black font-mono text-7xl sm:text-8xl leading-none bg-gradient-to-b bg-clip-text text-transparent drop-shadow-[0_4px_24px_rgba(255,255,255,0.18)] ${activeAccent.numText}`}
+              className={`font-black font-mono tabular-nums text-7xl sm:text-8xl leading-none ${activeAccent.numText}`}
             >
               {currentFact.value}
             </div>
@@ -331,7 +331,7 @@ export default function MysteryNumberStage({
           <div className="pt-2 space-y-2">
             <div className="w-full h-2 rounded-full bg-slate-800/90 overflow-hidden">
               <div
-                className={`h-full bg-gradient-to-r ${activeAccent.bar} transition-all duration-75`}
+                className={`h-full ${activeAccent.bar} transition-[width] duration-75 ease-linear`}
                 style={{ width: `${countdownPct}%` }}
               />
             </div>

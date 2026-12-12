@@ -482,9 +482,9 @@ export default function ExamMixerPanel() {
                         {preview.counts.multiple_choice}
                       </div>
                     </div>
-                    <div className="rounded-xl border border-purple-100 bg-purple-50/50 p-3.5">
-                      <div className="text-xs text-purple-700 font-medium">Phần II · Đúng / Sai</div>
-                      <div className="text-2xl font-bold text-purple-800 mt-0.5">
+                    <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-3.5">
+                      <div className="text-xs text-teal-700 font-medium">Phần II · Đúng / Sai</div>
+                      <div className="text-2xl font-bold text-teal-800 mt-0.5 tabular-nums">
                         {preview.counts.true_false}
                       </div>
                     </div>

@@ -280,9 +280,9 @@ export default function ClassQuizGameSetupModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-100 bg-gradient-to-r from-indigo-50 via-white to-amber-50 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-sm">
+            <div className="w-10 h-10 rounded-xl bg-azota-700 text-white flex items-center justify-center shadow-sm">
               <Trophy className="w-5 h-5 text-amber-300" />
             </div>
             <div>
@@ -820,7 +820,7 @@ export default function ClassQuizGameSetupModal({
               type="button"
               disabled={creating || effectiveQuestions.length === 0}
               onClick={handleStartGame}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 text-white text-sm font-bold shadow-sm transition cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-azota-600 hover:bg-azota-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
             >
               {creating ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

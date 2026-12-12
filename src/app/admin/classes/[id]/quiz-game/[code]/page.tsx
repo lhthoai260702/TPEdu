@@ -1,12 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import AdminShell from "@/components/AdminShell";
 import AzotaRichText, { AssetItem } from "@/components/AzotaRichText";
 import { useDialog } from "@/components/DialogProvider";
-import TeacherArenaFullscreenStage from "@/components/TeacherArenaFullscreenStage";
+
+const TeacherArenaFullscreenStage = dynamic(
+  () => import("@/components/TeacherArenaFullscreenStage"),
+  { ssr: false }
+);
 import { createQuizGameSoundEngine, type QuizGameSoundEngine } from "@/lib/quiz-game-sound";
 import {
   ArrowLeft,
@@ -320,84 +325,117 @@ export default function TeacherQuizGameArenaPage() {
     [stopReplay, getSound]
   );
 
-  const loadState = useCallback(async () => {
-    const res = await fetch(`/api/quiz-games/${code}`);
-    if (res.ok) {
-      const data = await res.json();
-      const nextGame: GameDetail | null = data.game ?? null;
-      const nextLb: LeaderboardEntry[] = data.leaderboard || [];
+  const hasStaticStateRef = useRef(false);
+  const pollInFlightRef = useRef(false);
 
-      // Sound: new student joined waiting lobby
-      if (nextGame?.status === "waiting" && nextGame.is_published !== false) {
-        if (prevLobbyCountRef.current !== null && nextLb.length > prevLobbyCountRef.current) {
-          getSound()?.studentJoin();
+  const loadState = useCallback(
+    async (opts?: { lite?: boolean }) => {
+      const useLite = Boolean(opts?.lite && hasStaticStateRef.current);
+      if (useLite && pollInFlightRef.current) return null;
+      if (useLite) pollInFlightRef.current = true;
+      try {
+        const res = await fetch(`/api/quiz-games/${code}${useLite ? "?lite=1" : ""}`);
+        if (res.ok) {
+          const data = await res.json();
+          const nextGame: GameDetail | null = data.game ?? null;
+          const nextLb: LeaderboardEntry[] = data.leaderboard || [];
+
+          // Sound: new student joined waiting lobby
+          if (nextGame?.status === "waiting" && nextGame.is_published !== false) {
+            if (prevLobbyCountRef.current !== null && nextLb.length > prevLobbyCountRef.current) {
+              getSound()?.studentJoin();
+            }
+            prevLobbyCountRef.current = nextLb.length;
+          } else {
+            prevLobbyCountRef.current = null;
+          }
+
+          // Auto-enter fullscreen presentation stage when teacher opens an active arena
+          if (nextGame?.status === "active") {
+            if (!autoEnteredPresentationRef.current) {
+              autoEnteredPresentationRef.current = true;
+              setPresentationMode(true);
+              setStageView(nextGame.control_mode === "teacher" ? "question" : "leaderboard");
+            }
+          }
+          if (nextGame?.control_mode === "teacher" && nextGame.status === "active") {
+            if (
+              prevQuestionIdxRef.current !== null &&
+              prevQuestionIdxRef.current !== nextGame.current_question_index
+            ) {
+              setAnswerRevealed(false);
+              setJustRevealed(false);
+              allAnsweredChimedIdxRef.current = null;
+            }
+            prevQuestionIdxRef.current = nextGame.current_question_index;
+
+            // Sound: 100% of students answered current question
+            if (
+              nextLb.length > 0 &&
+              nextGame.current_question_answered_count >= nextLb.length &&
+              allAnsweredChimedIdxRef.current !== nextGame.current_question_index
+            ) {
+              allAnsweredChimedIdxRef.current = nextGame.current_question_index;
+              getSound()?.allAnswered();
+            }
+          }
+
+          setGame(nextGame);
+          if (data.assets !== undefined) {
+            setAssets(data.assets || {});
+          }
+          if (data.questions !== undefined) {
+            setQuestions(data.questions || []);
+            hasStaticStateRef.current = true;
+          }
+          setQuestionStats(data.question_stats || {});
+          setLeaderboard(nextLb);
+          if (data.replay_frames !== undefined) {
+            setReplayFrames(data.replay_frames || []);
+          }
+          setRemainingMs(nextGame?.remaining_ms ?? 0);
+          setLoading(false);
+          return data;
         }
-        prevLobbyCountRef.current = nextLb.length;
-      } else {
-        prevLobbyCountRef.current = null;
+        setLoading(false);
+        return null;
+      } finally {
+        if (useLite) pollInFlightRef.current = false;
       }
-
-      // Auto-enter fullscreen presentation stage when teacher opens an active arena
-      if (nextGame?.status === "active") {
-        if (!autoEnteredPresentationRef.current) {
-          autoEnteredPresentationRef.current = true;
-          setPresentationMode(true);
-          setStageView(nextGame.control_mode === "teacher" ? "question" : "leaderboard");
-        }
-      }
-      if (nextGame?.control_mode === "teacher" && nextGame.status === "active") {
-        if (
-          prevQuestionIdxRef.current !== null &&
-          prevQuestionIdxRef.current !== nextGame.current_question_index
-        ) {
-          setAnswerRevealed(false);
-          setJustRevealed(false);
-          allAnsweredChimedIdxRef.current = null;
-        }
-        prevQuestionIdxRef.current = nextGame.current_question_index;
-
-        // Sound: 100% of students answered current question
-        if (
-          nextLb.length > 0 &&
-          nextGame.current_question_answered_count >= nextLb.length &&
-          allAnsweredChimedIdxRef.current !== nextGame.current_question_index
-        ) {
-          allAnsweredChimedIdxRef.current = nextGame.current_question_index;
-          getSound()?.allAnswered();
-        }
-      }
-
-      setGame(nextGame);
-      setAssets(data.assets || {});
-      setQuestions(data.questions || []);
-      setQuestionStats(data.question_stats || {});
-      setLeaderboard(nextLb);
-      setReplayFrames(data.replay_frames || []);
-      setRemainingMs(nextGame?.remaining_ms ?? 0);
-      setLoading(false);
-      return data;
-    }
-    setLoading(false);
-    return null;
-  }, [code, getSound]);
+    },
+    [code, getSound]
+  );
 
   useEffect(() => {
     loadState();
   }, [loadState]);
 
-  // Poll live leaderboard every 2s while lobby is open OR while active (paused during replay)
+  const gameStatus = game?.status;
+  const gameIsPublished = game?.is_published;
+  const gameControlMode = game?.control_mode;
+
+  // Poll live leaderboard every 2s while lobby is open OR while active (paused during replay or hidden tab)
   useEffect(() => {
-    if (!game || isReplaying) return;
+    if (!gameStatus || isReplaying) return;
     const shouldPoll =
-      game.status === "active" || (game.status === "waiting" && game.is_published !== false);
+      gameStatus === "active" || (gameStatus === "waiting" && gameIsPublished !== false);
     if (!shouldPoll) return;
-    const iv = window.setInterval(loadState, 2000);
-    return () => window.clearInterval(iv);
-  }, [game, isReplaying, loadState]);
+    const iv = window.setInterval(() => {
+      if (!document.hidden) loadState({ lite: true });
+    }, 2000);
+    const onVisChange = () => {
+      if (!document.hidden) loadState({ lite: true });
+    };
+    document.addEventListener("visibilitychange", onVisChange);
+    return () => {
+      window.clearInterval(iv);
+      document.removeEventListener("visibilitychange", onVisChange);
+    };
+  }, [gameStatus, gameIsPublished, isReplaying, loadState]);
 
   // Smooth 1-second local countdown (only in auto mode)
   useEffect(() => {
-    if (!game || game.status !== "active" || game.control_mode === "teacher") return;
+    if (gameStatus !== "active" || gameControlMode === "teacher") return;
     const iv = window.setInterval(() => {
       setRemainingMs((prev) => {
         const next = Math.max(0, prev - 1000);
@@ -408,7 +446,7 @@ export default function TeacherQuizGameArenaPage() {
       });
     }, 1000);
     return () => window.clearInterval(iv);
-  }, [game, loadState]);
+  }, [gameStatus, gameControlMode, loadState]);
 
   function copyPlayLink() {
     const url = `${window.location.origin}/quiz-game/${code}`;
@@ -631,7 +669,7 @@ export default function TeacherQuizGameArenaPage() {
                 onClick={() =>
                   enterPresentationMode(isLiveTeacherStage ? "question" : "leaderboard", true)
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-azota-600 hover:bg-azota-700 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
                 <span>
@@ -685,7 +723,7 @@ export default function TeacherQuizGameArenaPage() {
 
             <button
               type="button"
-              onClick={loadState}
+              onClick={() => loadState()}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold transition cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -1102,14 +1140,14 @@ export default function TeacherQuizGameArenaPage() {
                   <div
                     className={`px-5 py-3.5 text-white flex flex-wrap items-center justify-between gap-3 transition-colors duration-300 ${
                       answerRevealed
-                        ? "bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700"
+                        ? "bg-emerald-700"
                         : isPostGameReviewStage
-                          ? "bg-gradient-to-r from-slate-800 via-indigo-900 to-violet-900"
-                          : "bg-gradient-to-r from-indigo-600 to-violet-600"
+                          ? "bg-slate-800"
+                          : "bg-azota-700"
                     }`}
                   >
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="px-3 py-1 rounded-xl bg-white/20 text-xs font-black tracking-wide">
+                      <span className="px-3 py-1 rounded-xl bg-white/15 text-xs font-bold tracking-wide">
                         {isPostGameReviewStage ? "SỬA BÀI · " : "ĐANG MỞ "}
                         CÂU {stageIndex + 1} / {game.total_questions}
                       </span>
@@ -1118,7 +1156,7 @@ export default function TeacherQuizGameArenaPage() {
                         className={`text-xs font-semibold px-2.5 py-1 rounded-xl ${
                           allDoneNow
                             ? "bg-emerald-400/25 text-emerald-100 border border-emerald-300/40"
-                            : "text-indigo-100"
+                            : "text-blue-100"
                         }`}
                       >
                         Đã trả lời:{" "}
@@ -1524,8 +1562,8 @@ export default function TeacherQuizGameArenaPage() {
             {/* Replay Animation Progress Banner */}
             {isReplaying && replayFrames[replayIdx] && (
               <div className="rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-lg">
-                <div className="flex items-center gap-2.5 font-black text-sm">
-                  <Sparkles className="w-5 h-5 animate-bounce" />
+                <div className="flex items-center gap-2.5 font-bold text-sm">
+                  <Sparkles className="w-5 h-5" />
                   <span>Đang chạy bảng điểm: {replayFrames[replayIdx].label}</span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1797,7 +1835,7 @@ export default function TeacherQuizGameArenaPage() {
                               </div>
                               <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                                 <div
-                                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-blue-500 transition-all duration-500"
+                                  className="h-full rounded-full bg-azota-500 transition-[width] duration-300 ease-out"
                                   style={{ width: `${pct}%` }}
                                 />
                               </div>

@@ -166,32 +166,32 @@ type AssignmentFilter = "all" | "todo" | "submitted" | "graded";
 
 const CLASSROOM_THEMES = [
   {
-    bg: "from-blue-500 to-indigo-600",
+    bg: "bg-azota-600",
     soft: "bg-blue-50 text-blue-700 border-blue-200/80",
     ring: "ring-blue-500/20",
   },
   {
-    bg: "from-violet-500 to-purple-600",
-    soft: "bg-violet-50 text-violet-700 border-violet-200/80",
-    ring: "ring-violet-500/20",
+    bg: "bg-teal-600",
+    soft: "bg-teal-50 text-teal-700 border-teal-200/80",
+    ring: "ring-teal-500/20",
   },
   {
-    bg: "from-emerald-500 to-teal-600",
+    bg: "bg-emerald-600",
     soft: "bg-emerald-50 text-emerald-700 border-emerald-200/80",
     ring: "ring-emerald-500/20",
   },
   {
-    bg: "from-amber-500 to-orange-600",
+    bg: "bg-amber-600",
     soft: "bg-amber-50 text-amber-700 border-amber-200/80",
     ring: "ring-amber-500/20",
   },
   {
-    bg: "from-sky-500 to-cyan-600",
+    bg: "bg-sky-600",
     soft: "bg-sky-50 text-sky-700 border-sky-200/80",
     ring: "ring-sky-500/20",
   },
   {
-    bg: "from-rose-500 to-pink-600",
+    bg: "bg-rose-600",
     soft: "bg-rose-50 text-rose-700 border-rose-200/80",
     ring: "ring-rose-500/20",
   },
@@ -501,13 +501,13 @@ export default function StudentPortalPage() {
                       : `Đã nộp ${exam.attempts_used} lần`}
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/70">
                     Chưa làm
                   </span>
                 )}
               </div>
 
-              <h3 className="font-bold text-slate-900 text-sm sm:text-[15px] mt-1.5 leading-snug break-words group-hover:text-indigo-700 transition-colors">
+              <h3 className="font-semibold text-slate-900 text-sm sm:text-[15px] mt-1.5 leading-snug break-words group-hover:text-blue-700 transition-colors">
                 {exam.title}
               </h3>
 
@@ -1061,7 +1061,7 @@ export default function StudentPortalPage() {
                             }`}
                           >
                             <div
-                              className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${theme.bg} text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-sm`}
+                              className={`w-12 h-12 rounded-2xl ${theme.bg} text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-sm`}
                             >
                               {cl.name.slice(0, 4)}
                             </div>
