@@ -42,11 +42,11 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#1e3a8a] via-[#1d4ed8] to-[#2563eb] flex items-center justify-center p-3 sm:p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-6 sm:p-8">
+    <div className="min-h-screen bg-[#f4f6fa] flex items-center justify-center p-3 sm:p-4">
+      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/25 mb-3">
+          <div className="w-12 h-12 rounded-xl bg-azota-600 text-white flex items-center justify-center mb-3">
             <GraduationCap className="w-6 h-6" />
           </div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">TPEdu</h1>
@@ -100,7 +100,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold py-3 sm:py-2.5 rounded-xl text-base sm:text-sm transition shadow-md shadow-blue-600/20 cursor-pointer"
+            className="w-full bg-azota-600 hover:bg-azota-700 disabled:opacity-60 text-white font-semibold py-3 sm:py-2.5 rounded-xl text-base sm:text-sm transition-colors cursor-pointer"
           >
             {loading ? "Đang xử lý..." : "Đăng nhập"}
           </button>

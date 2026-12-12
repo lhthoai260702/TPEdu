@@ -124,9 +124,9 @@ function DashboardContent() {
           {permissions.exams && (
             <Link
               href="/admin/exams"
-              className="bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-indigo-300 hover:shadow-sm transition flex items-center gap-3.5"
+              className="bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-blue-300 hover:shadow-sm transition flex items-center gap-3.5"
             >
-              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                 <FileText className="w-5 h-5" />
               </div>
               <div>
@@ -215,13 +215,13 @@ function DashboardContent() {
         {permissions.exams && (
           <Link
             href="/admin/exams/new"
-            className="group bg-white rounded-2xl p-5 border border-slate-200/80 hover:border-indigo-400 hover:shadow-md transition flex items-start gap-4"
+            className="group bg-white rounded-2xl p-5 border border-slate-200/80 hover:border-blue-400 hover:shadow-md transition flex items-start gap-4"
           >
-            <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 group-hover:bg-indigo-600 group-hover:text-white transition">
+            <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 group-hover:bg-blue-600 group-hover:text-white transition">
               <FileText className="w-6 h-6" />
             </div>
             <div className="min-w-0">
-              <div className="font-bold text-slate-800 group-hover:text-indigo-700 flex items-center gap-1">
+              <div className="font-bold text-slate-800 group-hover:text-blue-700 flex items-center gap-1">
                 <span>Tạo Đề thi</span>
                 <Plus className="w-4 h-4" />
               </div>
@@ -255,13 +255,13 @@ function DashboardContent() {
         {permissions.exam_mixer && (
           <Link
             href="/admin/paper-exams?tab=mixer"
-            className="group bg-white rounded-2xl p-5 border border-slate-200/80 hover:border-violet-400 hover:shadow-md transition flex items-start gap-4"
+            className="group bg-white rounded-2xl p-5 border border-slate-200/80 hover:border-sky-400 hover:shadow-md transition flex items-start gap-4"
           >
-            <div className="w-12 h-12 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0 group-hover:bg-violet-600 group-hover:text-white transition">
+            <div className="w-12 h-12 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0 group-hover:bg-sky-600 group-hover:text-white transition">
               <Shuffle className="w-6 h-6" />
             </div>
             <div className="min-w-0">
-              <div className="font-bold text-slate-800 group-hover:text-violet-700 flex items-center gap-1">
+              <div className="font-bold text-slate-800 group-hover:text-sky-700 flex items-center gap-1">
                 <span>Trộn đề Word</span>
                 <ArrowRight className="w-4 h-4" />
               </div>
@@ -305,7 +305,7 @@ function DashboardContent() {
             <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                 <h3 className="font-bold text-slate-800 flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-indigo-600" />
+                  <FileText className="w-4 h-4 text-blue-600" />
                   <span>Đề thi gần đây</span>
                 </h3>
                 <Link

@@ -157,7 +157,7 @@ export default function ExamClassroomScopePicker({
             onClick={() => handleSelectScope("grade")}
             className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
               scope === "grade"
-                ? "bg-white text-indigo-700 shadow-2xs"
+                ? "bg-white text-blue-700 shadow-2xs"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
@@ -190,8 +190,8 @@ export default function ExamClassroomScopePicker({
                 onClick={() => handleSelectGrade(g)}
                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
                   active
-                    ? "bg-indigo-600 border-indigo-600 text-white"
-                    : "bg-white border-slate-200 text-slate-700 hover:border-indigo-300"
+                    ? "bg-blue-600 border-blue-600 text-white"
+                    : "bg-white border-slate-200 text-slate-700 hover:border-blue-300"
                 }`}
               >
                 {g} ({list.length} lớp)

@@ -234,9 +234,9 @@ export default function MysteryNumberStage({
                 key={idx}
                 className={`min-w-[44px] h-9 px-2.5 rounded-xl border font-mono font-black text-base flex items-center justify-center transition-all ${
                   isCurrent
-                    ? "bg-amber-400 border-amber-200 text-slate-950 scale-110 shadow-[0_0_16px_rgba(251,191,36,0.45)]"
+                    ? "bg-amber-400 border-amber-200 text-slate-950 scale-110"
                     : unlockedChip
-                      ? "bg-indigo-500/30 border-indigo-400/50 text-white"
+                      ? "bg-blue-500/30 border-blue-400/50 text-white"
                       : "bg-slate-800/70 border-white/10 text-slate-500"
                 }`}
               >
@@ -256,7 +256,7 @@ export default function MysteryNumberStage({
                   : slide === s
                     ? "bg-cyan-400 border-cyan-200 text-slate-950 scale-110"
                     : slide > s
-                      ? "bg-indigo-500/40 border-indigo-400/50 text-white"
+                      ? "bg-blue-500/40 border-blue-400/50 text-white"
                       : "bg-slate-800/80 border-white/10 text-slate-500"
               }`}
             >
@@ -268,8 +268,8 @@ export default function MysteryNumberStage({
 
       {/* Main Center Stage Card */}
       {slide === 0 ? (
-        <div className="rounded-3xl border border-indigo-400/30 bg-gradient-to-br from-slate-900/95 via-indigo-950/90 to-slate-950/95 p-8 sm:p-10 text-center space-y-5 shadow-[0_0_40px_rgba(79,70,229,0.2)]">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-400 to-indigo-500 text-slate-950 flex items-center justify-center mx-auto shadow-lg shadow-cyan-500/25">
+        <div className="rounded-3xl border border-blue-400/30 bg-slate-900 p-8 sm:p-10 text-center space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-sky-400 text-slate-950 flex items-center justify-center mx-auto shadow-lg">
             <KeyRound className="w-8 h-8" />
           </div>
           <div className="space-y-2">
@@ -290,7 +290,7 @@ export default function MysteryNumberStage({
           <button
             type="button"
             onClick={onRequestStart}
-            className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base shadow-[0_0_28px_rgba(251,191,36,0.35)] transition cursor-pointer"
+            className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base transition cursor-pointer"
           >
             <Play className="w-4 h-4 fill-current" />
             <span>Bắt đầu ngay!</span>
@@ -354,7 +354,7 @@ export default function MysteryNumberStage({
         /* SLIDE 4: Combine all 3 numbers with random + - x ÷ */
         <div
           key="slide-4"
-          className="relative rounded-3xl border-2 border-amber-400/70 bg-gradient-to-br from-amber-500/20 via-indigo-950/95 to-slate-950/95 p-8 sm:p-10 text-center space-y-5 shadow-[0_0_50px_rgba(251,191,36,0.28)] overflow-hidden"
+          className="relative rounded-3xl border-2 border-amber-400/70 bg-amber-500/20 p-8 sm:p-10 text-center space-y-5 overflow-hidden"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200">
@@ -379,7 +379,7 @@ export default function MysteryNumberStage({
           <div className="pt-2 space-y-2">
             <div className="w-full h-2 rounded-full bg-slate-800/90 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-75"
+                className="h-full bg-amber-400 transition-all duration-75"
                 style={{ width: `${countdownPct}%` }}
               />
             </div>
@@ -402,7 +402,7 @@ export default function MysteryNumberStage({
         /* SLIDE 5: Final STT & Student Reveal */
         <div
           key="slide-5"
-          className="relative rounded-3xl border-2 border-emerald-400/70 bg-gradient-to-br from-emerald-500/20 via-indigo-950/95 to-slate-950/95 p-8 sm:p-10 text-center space-y-4 shadow-[0_0_55px_rgba(52,211,153,0.3)]"
+          className="relative rounded-3xl border-2 border-emerald-400/70 bg-emerald-500/20 p-8 sm:p-10 text-center space-y-4"
         >
           <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-400/20 border border-emerald-400/40 text-emerald-200">
             <Trophy className="w-3.5 h-3.5" />
@@ -413,7 +413,7 @@ export default function MysteryNumberStage({
             {round.formulaSolved}
           </div>
 
-          <div className="inline-flex flex-col items-center justify-center px-8 py-4 rounded-3xl bg-gradient-to-br from-amber-400/25 to-orange-500/25 border-2 border-amber-400 shadow-[0_0_32px_rgba(251,191,36,0.4)]">
+          <div className="inline-flex flex-col items-center justify-center px-8 py-4 rounded-3xl bg-amber-400/25 border-2 border-amber-400">
             <span className="text-xs font-extrabold uppercase tracking-widest text-amber-200">
               Số thứ tự
             </span>
@@ -431,7 +431,7 @@ export default function MysteryNumberStage({
               <button
                 type="button"
                 onClick={onRequestStart}
-                className="inline-flex items-center gap-2 px-7 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base shadow-[0_0_24px_rgba(251,191,36,0.35)] transition cursor-pointer"
+                className="inline-flex items-center gap-2 px-7 py-3 rounded-2xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base transition cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>Chơi lượt tiếp!</span>

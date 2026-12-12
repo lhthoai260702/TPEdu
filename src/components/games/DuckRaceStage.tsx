@@ -339,7 +339,7 @@ export default function DuckRaceStage({
           <span>
             {isRunning
               ? leaders.length > 0
-                ? `Dẫn đầu: ${leaders.map((n, i) => `#${i + 1} ${n}`).join("  ·  ")}`
+                ? `Dẫn đầu: ${leaders.map((n, i) => `#${i + 1} ${n}`).join(" · ")}`
                 : "Các chú vịt đang bứt tốc..."
               : `Đường đua vịt sẵn sàng (${students.length} vận động viên)`}
           </span>
@@ -350,7 +350,7 @@ export default function DuckRaceStage({
       </div>
 
       {/* River Canvas */}
-      <div className="w-full max-w-[760px] rounded-2xl overflow-hidden border-2 border-sky-400/35 shadow-[0_0_35px_rgba(56,189,248,0.2)] bg-sky-900">
+      <div className="w-full max-w-[760px] rounded-2xl overflow-hidden border-2 border-sky-400/35 bg-sky-900">
         <canvas ref={canvasRef} className="w-full h-auto block" />
       </div>
 
@@ -360,7 +360,7 @@ export default function DuckRaceStage({
           type="button"
           disabled={isRunning || students.length === 0}
           onClick={onRequestStart}
-          className="inline-flex items-center gap-2 px-8 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 disabled:opacity-50 text-slate-950 font-extrabold text-sm sm:text-base shadow-lg shadow-amber-500/30 transition cursor-pointer"
+          className="inline-flex items-center gap-2 px-8 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-extrabold text-sm sm:text-base shadow-lg transition cursor-pointer"
         >
           <Flag className="w-5 h-5" />
           <span>

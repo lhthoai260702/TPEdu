@@ -385,7 +385,7 @@ export default function TeacherArenaFullscreenStage({
   const showRunnersUp = ceremonyStage === "idle" || ceremonyStage === "done";
 
   return (
-    <div className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-white flex flex-col select-none">
+    <div className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-slate-950 text-white flex flex-col select-none">
       {/* Confetti overlay canvas */}
       <canvas
         ref={confettiCanvasRef}
@@ -420,7 +420,7 @@ export default function TeacherArenaFullscreenStage({
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-black shrink-0 ${
                 answerRevealed
                   ? "bg-emerald-400 text-slate-950"
-                  : "bg-indigo-500/30 border border-indigo-400/50 text-indigo-100"
+                  : "bg-blue-500/30 border border-blue-400/50 text-blue-100"
               }`}
             >
               <span>
@@ -429,7 +429,7 @@ export default function TeacherArenaFullscreenStage({
             </span>
           )}
 
-          <div className="hidden md:flex items-center gap-2 text-xs text-indigo-200/90 min-w-0">
+          <div className="hidden md:flex items-center gap-2 text-xs text-blue-200/90 min-w-0">
             <span className="font-bold text-white truncate max-w-[220px]">{gameTitle}</span>
             <span className="opacity-40">·</span>
             <span className="shrink-0">{classroomName}</span>
@@ -443,7 +443,7 @@ export default function TeacherArenaFullscreenStage({
               className={`px-2.5 py-1 rounded-xl text-xs font-bold shrink-0 ${
                 allDoneNow
                   ? "bg-emerald-500/25 border border-emerald-400/40 text-emerald-200"
-                  : "bg-white/10 text-indigo-100"
+                  : "bg-white/10 text-blue-100"
               }`}
             >
               Đã trả lời:{" "}
@@ -475,8 +475,8 @@ export default function TeacherArenaFullscreenStage({
                 <Clock className="w-3.5 h-3.5" />
                 <span>{remainingTimeText}</span>
               </span>
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/10 text-indigo-100 text-xs font-bold shrink-0">
-                <Users className="w-3.5 h-3.5 text-indigo-300" />
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/10 text-blue-100 text-xs font-bold shrink-0">
+                <Users className="w-3.5 h-3.5 text-blue-300" />
                 <span>
                   {totalParticipants}/{rosterCount}
                 </span>
@@ -502,7 +502,7 @@ export default function TeacherArenaFullscreenStage({
             onClick={onToggleSound}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
               soundOn
-                ? "bg-violet-500/25 border-violet-400/40 text-violet-100 hover:bg-violet-500/35"
+                ? "bg-sky-500/25 border-sky-400/40 text-sky-100 hover:bg-sky-500/35"
                 : "bg-white/5 border-white/10 text-slate-400 hover:bg-white/10"
             }`}
             title={soundOn ? "Tắt âm thanh" : "Bật âm thanh"}
@@ -542,7 +542,7 @@ export default function TeacherArenaFullscreenStage({
       {/* Optional compact question jumper bar in Post-Game Review mode */}
       {stageView === "question" && isPostGameReviewStage && allQuestions.length > 1 && (
         <div className="shrink-0 px-5 py-2 bg-slate-900/80 border-b border-white/10 flex items-center gap-1.5 overflow-x-auto">
-          <span className="text-[11px] font-bold text-indigo-200 uppercase mr-1 shrink-0">
+          <span className="text-[11px] font-bold text-blue-200 uppercase mr-1 shrink-0">
             Câu:
           </span>
           {allQuestions.map((q, idx) => {
@@ -562,7 +562,7 @@ export default function TeacherArenaFullscreenStage({
                     ? "bg-amber-400 text-slate-950"
                     : qAcc !== null && qAcc < 50
                       ? "bg-rose-500/25 border border-rose-400/40 text-rose-200 hover:bg-rose-500/40"
-                      : "bg-white/10 text-indigo-100 hover:bg-white/20"
+                      : "bg-white/10 text-blue-100 hover:bg-white/20"
                 }`}
               >
                 {idx + 1}
@@ -583,7 +583,7 @@ export default function TeacherArenaFullscreenStage({
           >
             {answerRevealed && (
               <div
-                className={`mb-3 rounded-2xl px-4 py-2 bg-gradient-to-r from-emerald-500 to-teal-500 text-white flex flex-wrap items-center justify-between gap-2 transition-all ${
+                className={`mb-3 rounded-2xl px-4 py-2 bg-emerald-600 text-white flex flex-wrap items-center justify-between gap-2 transition-all ${
                   justRevealed ? "ring-4 ring-emerald-300/80" : ""
                 }`}
               >
@@ -623,7 +623,7 @@ export default function TeacherArenaFullscreenStage({
                       key={opt}
                       className={`relative overflow-hidden rounded-2xl border-2 px-5 py-4 flex items-center justify-between gap-3 transition-all duration-500 ${
                         answerRevealed && isCorrectOpt
-                          ? `bg-gradient-to-r from-emerald-500 to-teal-500 border-emerald-300 text-white shadow-[0_0_36px_rgba(16,185,129,0.55)] scale-[1.015] z-10 ${
+                          ? `bg-emerald-600 border-emerald-300 text-white scale-[1.015] z-10 ${
                               justRevealed ? "ring-4 ring-emerald-300 animate-pulse" : ""
                             }`
                           : answerRevealed
@@ -647,7 +647,7 @@ export default function TeacherArenaFullscreenStage({
                               ? "bg-white text-emerald-700 shadow"
                               : answerRevealed
                                 ? "bg-slate-200 text-slate-500"
-                                : "bg-indigo-600 text-white shadow-sm"
+                                : "bg-blue-600 text-white shadow-sm"
                           }`}
                         >
                           {answerRevealed && isCorrectOpt ? (
@@ -722,7 +722,7 @@ export default function TeacherArenaFullscreenStage({
                               ? isTrueAns
                                 ? "bg-emerald-600 text-white"
                                 : "bg-rose-600 text-white"
-                              : "bg-indigo-600 text-white"
+                              : "bg-blue-600 text-white"
                           }`}
                         >
                           {letter}
@@ -758,7 +758,7 @@ export default function TeacherArenaFullscreenStage({
               <div className="max-w-3xl w-full mx-auto">
                 {answerRevealed ? (
                   <div
-                    className={`rounded-3xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white p-6 sm:p-8 border-2 border-emerald-300 shadow-[0_0_36px_rgba(16,185,129,0.5)] text-center ${
+                    className={`rounded-3xl bg-emerald-600 text-white p-6 sm:p-8 border-2 border-emerald-300 text-center ${
                       justRevealed ? "ring-4 ring-emerald-300" : ""
                     }`}
                   >
@@ -790,7 +790,7 @@ export default function TeacherArenaFullscreenStage({
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-3xl border-2 border-dashed border-white/25 bg-white/5 px-6 py-8 text-center text-sm sm:text-base text-indigo-200">
+                  <div className="rounded-3xl border-2 border-dashed border-white/25 bg-white/5 px-6 py-8 text-center text-sm sm:text-base text-blue-200">
                     Câu hỏi trả lời ngắn — bấm <strong className="text-emerald-300">Hiện đáp án</strong> (hoặc phím <kbd className="px-2 py-0.5 rounded bg-white/15 font-mono text-white">Space</kbd>) để công bố kết quả.
                   </div>
                 )}
@@ -813,8 +813,8 @@ export default function TeacherArenaFullscreenStage({
                 <Clock className="w-3.5 h-3.5" />
                 <span>{remainingTimeText}</span>
               </span>
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/10 text-indigo-100 text-xs font-bold shrink-0">
-                <Users className="w-3.5 h-3.5 text-indigo-300" />
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/10 text-blue-100 text-xs font-bold shrink-0">
+                <Users className="w-3.5 h-3.5 text-blue-300" />
                 <span>
                   {totalParticipants}/{rosterCount}
                 </span>
@@ -838,7 +838,7 @@ export default function TeacherArenaFullscreenStage({
                 type="button"
                 disabled={actionBusy}
                 onClick={onUnfreezeAndReplay}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-xs shadow cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-black text-xs shadow cursor-pointer shrink-0"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Giải băng &amp; Chạy bảng điểm!</span>
@@ -847,7 +847,7 @@ export default function TeacherArenaFullscreenStage({
           )}
 
           {isReplaying && (
-            <div className="shrink-0 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 px-5 py-2.5 flex items-center justify-between gap-3">
+            <div className="shrink-0 rounded-2xl bg-amber-400 text-slate-950 px-5 py-2.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 font-bold text-sm">
                 <Sparkles className="w-4 h-4" />
                 <span>Đang chạy bảng điểm: {replayLabel}</span>
@@ -868,14 +868,14 @@ export default function TeacherArenaFullscreenStage({
           )}
 
           {displayedLeaderboard.length === 0 ? (
-            <div className="text-center py-12 text-indigo-200 text-lg font-semibold">
+            <div className="text-center py-12 text-blue-200 text-lg font-semibold">
               Chưa có học sinh nào ghi điểm.
             </div>
           ) : (
             <>
               {/* Ceremony Banner */}
               {isCeremonyActive && (
-                <div className="shrink-0 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 text-slate-950 px-5 py-2.5 flex items-center justify-between gap-3 shadow-[0_0_30px_rgba(251,191,36,0.45)]">
+                <div className="shrink-0 rounded-2xl bg-amber-400 text-slate-950 px-5 py-2.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2 font-black text-sm sm:text-base tracking-wide">
                     <Sparkles className="w-5 h-5 animate-spin" />
                     <span>
@@ -910,11 +910,11 @@ export default function TeacherArenaFullscreenStage({
                 >
                   {top2 ? (
                     <div
-                      className={`rounded-2xl bg-gradient-to-b from-slate-700/70 to-slate-800/90 border border-slate-400/40 p-4 sm:p-5 text-center space-y-1.5 shadow-xl ${
+                      className={`rounded-2xl bg-slate-800 border border-slate-400/40 p-4 sm:p-5 text-center space-y-1.5 shadow-xl ${
                         ceremonyStage === "rank2" ? "ring-4 ring-slate-300/70" : ""
                       }`}
                     >
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-slate-200 to-slate-400 text-slate-900 font-black text-sm flex items-center justify-center mx-auto">
+                      <div className="w-11 h-11 rounded-2xl bg-slate-300 text-slate-900 font-black text-sm flex items-center justify-center mx-auto">
                         {getInitials(top2.student_name)}
                       </div>
                       <div className="text-[11px] font-black uppercase tracking-wider text-slate-200">
@@ -947,13 +947,13 @@ export default function TeacherArenaFullscreenStage({
                 >
                   {top1 && (
                     <div
-                      className={`rounded-3xl bg-gradient-to-b from-amber-400/30 via-amber-500/15 to-slate-900/90 border-2 border-amber-400 p-5 sm:p-6 text-center space-y-2 shadow-[0_0_40px_rgba(251,191,36,0.35)] ${
+                      className={`rounded-3xl bg-amber-400/30 border-2 border-amber-400 p-5 sm:p-6 text-center space-y-2 ${
                         ceremonyStage === "rank1"
-                          ? "ring-4 ring-amber-300 shadow-[0_0_65px_rgba(251,191,36,0.65)] scale-[1.03]"
+                          ? "ring-4 ring-amber-300 scale-[1.03]"
                           : ""
                       }`}
                     >
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-300 via-yellow-400 to-orange-500 text-slate-950 font-black text-lg flex items-center justify-center mx-auto shadow-lg">
+                      <div className="w-14 h-14 rounded-2xl bg-amber-400 text-slate-950 font-black text-lg flex items-center justify-center mx-auto shadow-lg">
                         {getInitials(top1.student_name)}
                       </div>
                       <span className="inline-flex items-center gap-1 text-xs font-black uppercase tracking-wider px-3 py-0.5 rounded-full bg-amber-400 text-slate-950">
@@ -989,11 +989,11 @@ export default function TeacherArenaFullscreenStage({
                 >
                   {top3 ? (
                     <div
-                      className={`rounded-2xl bg-gradient-to-b from-orange-900/50 to-slate-800/90 border border-orange-400/40 p-4 sm:p-5 text-center space-y-1.5 shadow-xl ${
+                      className={`rounded-2xl bg-orange-900/50 border border-orange-400/40 p-4 sm:p-5 text-center space-y-1.5 shadow-xl ${
                         ceremonyStage === "rank3" ? "ring-4 ring-orange-300/70" : ""
                       }`}
                     >
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-300 to-amber-600 text-slate-950 font-black text-sm flex items-center justify-center mx-auto">
+                      <div className="w-11 h-11 rounded-2xl bg-amber-600 text-slate-950 font-black text-sm flex items-center justify-center mx-auto">
                         {getInitials(top3.student_name)}
                       </div>
                       <div className="text-[11px] font-black uppercase tracking-wider text-orange-200">
@@ -1029,7 +1029,7 @@ export default function TeacherArenaFullscreenStage({
                         className="rounded-xl bg-white/8 border border-white/10 px-4 py-2.5 flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <span className="w-7 h-7 rounded-lg bg-white/15 text-indigo-100 font-black text-xs flex items-center justify-center shrink-0">
+                          <span className="w-7 h-7 rounded-lg bg-white/15 text-blue-100 font-black text-xs flex items-center justify-center shrink-0">
                             {p.rank}
                           </span>
                           <span className="font-bold text-sm text-white truncate">
@@ -1071,7 +1071,7 @@ export default function TeacherArenaFullscreenStage({
               )}
 
               {remainingCount > 0 && showRunnersUp && (
-                <div className="text-center text-xs text-indigo-200/70 shrink-0">
+                <div className="text-center text-xs text-blue-200/70 shrink-0">
                   Và {remainingCount} học sinh khác đang tham gia thi đấu...
                 </div>
               )}
@@ -1094,7 +1094,7 @@ export default function TeacherArenaFullscreenStage({
                 <ChevronLeft className="w-4 h-4" />
                 <span>Câu trước</span>
               </button>
-              <span className="hidden lg:inline text-xs text-indigo-200/60">
+              <span className="hidden lg:inline text-xs text-blue-200/60">
                 Phím tắt: <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-white">Space</kbd> Hiện/Ẩn đáp án
                 {isLiveTeacherStage && stageIndex < totalQuestions - 1 && (
                   <>
@@ -1112,7 +1112,7 @@ export default function TeacherArenaFullscreenStage({
                 className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl text-sm font-black shadow-lg transition cursor-pointer ${
                   answerRevealed
                     ? "bg-white text-emerald-700 hover:bg-emerald-50"
-                    : "bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-[0_0_22px_rgba(52,211,153,0.45)]"
+                    : "bg-emerald-400 hover:bg-emerald-300 text-slate-950"
                 }`}
               >
                 {answerRevealed ? (
@@ -1196,7 +1196,7 @@ export default function TeacherArenaFullscreenStage({
                   <button
                     type="button"
                     onClick={onOpenPostGameReview}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500/30 hover:bg-indigo-500/45 border border-indigo-400/40 text-indigo-100 text-xs font-bold transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-500/30 hover:bg-blue-500/45 border border-blue-400/40 text-blue-100 text-xs font-bold transition cursor-pointer"
                   >
                     <BookOpenCheck className="w-4 h-4" />
                     <span>Sửa bài từng câu</span>
@@ -1205,7 +1205,7 @@ export default function TeacherArenaFullscreenStage({
                     <button
                       type="button"
                       onClick={onTriggerCeremony}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400/25 to-orange-400/25 hover:from-amber-400/35 hover:to-orange-400/35 border border-amber-400/45 text-amber-200 text-xs font-bold transition cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400/25 hover:bg-amber-400 border border-amber-400/45 text-amber-200 text-xs font-bold transition cursor-pointer"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>Vinh danh Top 3</span>
@@ -1231,7 +1231,7 @@ export default function TeacherArenaFullscreenStage({
                   type="button"
                   disabled={actionBusy}
                   onClick={onAdvanceNextQuestion}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-400 hover:brightness-110 disabled:opacity-50 text-slate-950 text-sm font-black shadow-[0_0_24px_rgba(251,191,36,0.45)] transition cursor-pointer"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-amber-400 hover:brightness-110 disabled:opacity-50 text-slate-950 text-sm font-black transition cursor-pointer"
                 >
                   <span>
                     Mở Câu {stageIndex + 2} / {totalQuestions}

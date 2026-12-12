@@ -265,7 +265,7 @@ const AzotaRichText = memo(function AzotaRichText({
                 <span
                   key={key}
                   title={asset?.filename || mKey}
-                  className="inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-700 font-mono align-middle"
+                  className="inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded bg-blue-50 border border-blue-200 text-[11px] text-blue-700 font-mono align-middle"
                 >
                   ∑ {mKey}
                 </span>

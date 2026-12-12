@@ -40,7 +40,7 @@ function getRoleMeta(role: UserInfo["role"]) {
   if (role === "admin") {
     return {
       label: "Quản trị viên",
-      badgeClass: "bg-purple-100 text-purple-700 border-purple-200",
+      badgeClass: "bg-teal-100 text-teal-700 border-teal-200",
       homeHref: "/admin/users",
       homeLabel: "Quay lại Quản trị",
       portalSubtitle: "Quản trị hệ thống (Admin)",
@@ -488,7 +488,7 @@ export default function ProfilePage() {
                 user.role === "superadmin"
                   ? "bg-rose-500"
                   : user.role === "admin"
-                    ? "bg-purple-500"
+                    ? "bg-teal-500"
                     : "bg-blue-500"
               }`}
             >

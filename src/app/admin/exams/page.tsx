@@ -231,7 +231,7 @@ export default function AdminExamsPage() {
         <div>
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700">
+              <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700">
                 {exam.classroom_name || "Giao tự do"}
               </span>
               <span
@@ -248,7 +248,7 @@ export default function AdminExamsPage() {
                   exam.show_answers === 1
                     ? "bg-emerald-50 text-emerald-700"
                     : exam.show_answers === 3
-                    ? "bg-indigo-50 text-indigo-700"
+                    ? "bg-blue-50 text-blue-700"
                     : exam.show_answers === 2
                     ? "bg-blue-50 text-blue-700"
                     : "bg-amber-50 text-amber-700"
@@ -264,7 +264,7 @@ export default function AdminExamsPage() {
               </span>
               {Boolean(exam.shuffle_questions) && (
                 <span
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-purple-50 text-purple-700"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-teal-50 text-teal-700"
                   title="Trộn câu hỏi & đáp án theo phần"
                 >
                   <Shuffle className="w-3 h-3" />

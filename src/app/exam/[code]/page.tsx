@@ -592,7 +592,7 @@ export default function TakeExamPage() {
                 <button
                   type="button"
                   onClick={handleRetake}
-                  className="inline-flex items-center justify-center gap-1.5 px-5 py-3 sm:py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-sm font-semibold transition cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-3 sm:py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-sm font-semibold transition cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>
@@ -695,8 +695,8 @@ export default function TakeExamPage() {
   // Pre-start Info Screen
   if (!started) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-[#172554] via-[#1e40af] to-[#2563eb] flex items-center justify-center p-3 sm:p-4">
-        <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden">
+      <div className="min-h-screen bg-[#f4f6fa] flex items-center justify-center p-3 sm:p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm max-w-lg w-full overflow-hidden">
           <div className="p-5 sm:p-6 bg-blue-50/70 border-b border-blue-100">
             <div className="flex items-center gap-2 text-blue-700 text-xs font-bold uppercase tracking-wider mb-2">
               <GraduationCap className="w-4 h-4 shrink-0" />
@@ -743,7 +743,7 @@ export default function TakeExamPage() {
                 </span>
               )}
               {Boolean(exam.shuffle_questions) && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-semibold">
                   <Shuffle className="w-3.5 h-3.5" />
                   <span>
                     {(() => {
@@ -1033,7 +1033,7 @@ export default function TakeExamPage() {
               II: {
                 title: "PHẦN II · Trắc nghiệm Đúng / Sai",
                 subtitle: "Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn Đúng hoặc Sai.",
-                badge: "bg-indigo-600 text-white",
+                badge: "bg-blue-600 text-white",
               },
               III: {
                 title: "PHẦN III · Trắc nghiệm trả lời ngắn",

@@ -201,12 +201,12 @@ export default function ExamStatisticsPanel({
           {/* Summary KPI Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                 <BarChart3 className="w-5 h-5" />
               </div>
               <div>
                 <div className="text-xs text-slate-500">Điểm trung bình</div>
-                <div className="text-xl font-bold text-indigo-700">
+                <div className="text-xl font-bold text-blue-700">
                   {examStats.summary.avg_score !== null
                     ? `${examStats.summary.avg_score} / 10`
                     : "—"}

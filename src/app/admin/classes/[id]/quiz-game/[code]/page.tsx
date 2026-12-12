@@ -683,7 +683,7 @@ export default function TeacherQuizGameArenaPage() {
               onClick={toggleSound}
               className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
                 soundOn
-                  ? "bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100"
+                  ? "bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100"
                   : "bg-slate-100 border-slate-200 text-slate-500 hover:bg-slate-200"
               }`}
               title={soundOn ? "Đang bật hiệu ứng âm thanh (bấm để tắt)" : "Đang tắt tiếng (bấm để bật)"}
@@ -699,7 +699,7 @@ export default function TeacherQuizGameArenaPage() {
                   enterPresentationMode("leaderboard", true);
                   setCeremonyTrigger((c) => c + 1);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 text-xs font-black shadow-sm transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 text-xs font-black shadow-sm transition cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Vinh danh Top 3</span>
@@ -712,7 +712,7 @@ export default function TeacherQuizGameArenaPage() {
                 onClick={() => (reviewOpen ? setReviewOpen(false) : openPostGameReview())}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
                   reviewOpen
-                    ? "bg-indigo-600 border-indigo-600 text-white shadow-sm"
+                    ? "bg-blue-600 border-blue-600 text-white shadow-sm"
                     : "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100"
                 }`}
               >
@@ -733,7 +733,7 @@ export default function TeacherQuizGameArenaPage() {
             <button
               type="button"
               onClick={copyPlayLink}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-xs font-bold transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 text-xs font-bold transition cursor-pointer"
             >
               {copied ? (
                 <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -757,7 +757,7 @@ export default function TeacherQuizGameArenaPage() {
                 type="button"
                 disabled={actionBusy}
                 onClick={() => sendAction({ action: "open_lobby" })}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-azota-600 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
               >
                 <Users className="w-3.5 h-3.5" />
                 <span>Mở phòng chờ</span>
@@ -779,7 +779,7 @@ export default function TeacherQuizGameArenaPage() {
                   type="button"
                   disabled={actionBusy}
                   onClick={() => sendAction({ action: "start" })}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>Bắt đầu chạy!</span>
@@ -830,8 +830,8 @@ export default function TeacherQuizGameArenaPage() {
         ) : (
           <>
             {/* Hero Status Banner */}
-            <div className="relative rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-violet-950 text-white p-6 shadow-xl border border-indigo-500/30 overflow-hidden">
-              <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-indigo-500/15 blur-3xl" />
+            <div className="relative rounded-3xl bg-slate-900 text-white p-6 shadow-xl border border-blue-500/30 overflow-hidden">
+              <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-blue-500/15 blur-3xl" />
               <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -861,7 +861,7 @@ export default function TeacherQuizGameArenaPage() {
                             : "PHÒNG CHỜ · ĐANG ĐỢI HỌC SINH VÀO"
                           : "ĐÃ KẾT THÚC"}
                     </span>
-                    <span className="text-xs font-semibold text-indigo-200 bg-white/10 px-2.5 py-1 rounded-full">
+                    <span className="text-xs font-semibold text-blue-200 bg-white/10 px-2.5 py-1 rounded-full">
                       {game.total_questions} câu ·{" "}
                       {game.control_mode === "teacher"
                         ? "GV chuyển câu · Vô hạn thời gian"
@@ -875,7 +875,7 @@ export default function TeacherQuizGameArenaPage() {
                     )}
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black tracking-tight">{game.title}</h2>
-                  <p className="text-xs sm:text-sm text-indigo-200/80">
+                  <p className="text-xs sm:text-sm text-blue-200/80">
                     {game.status === "waiting" && game.is_published === false ? (
                       <>
                         Đấu trường đang ở trạng thái <strong>Tắt (ẩn hoàn toàn với học sinh)</strong>.
@@ -903,7 +903,7 @@ export default function TeacherQuizGameArenaPage() {
                     type="button"
                     disabled={actionBusy}
                     onClick={() => sendAction({ action: "open_lobby" })}
-                    className="inline-flex items-center justify-center gap-2 px-7 py-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:brightness-110 text-slate-950 font-black text-base shadow-[0_0_30px_rgba(56,189,248,0.4)] transition cursor-pointer shrink-0"
+                    className="inline-flex items-center justify-center gap-2 px-7 py-4 rounded-2xl bg-sky-400 hover:brightness-110 text-slate-950 font-black text-base transition cursor-pointer shrink-0"
                   >
                     <Users className="w-5 h-5" />
                     <span>Mở phòng chờ cho HS vào!</span>
@@ -916,7 +916,7 @@ export default function TeacherQuizGameArenaPage() {
                       </div>
                       <div className="font-black text-2xl sm:text-3xl mt-0.5 text-amber-300">
                         {leaderboard.length}
-                        <span className="text-sm font-semibold text-indigo-200/70">
+                        <span className="text-sm font-semibold text-blue-200/70">
                           /{game.roster_count}
                         </span>
                       </div>
@@ -925,7 +925,7 @@ export default function TeacherQuizGameArenaPage() {
                       type="button"
                       disabled={actionBusy}
                       onClick={() => sendAction({ action: "start" })}
-                      className="inline-flex items-center justify-center gap-2 px-7 py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:brightness-110 text-slate-950 font-black text-base shadow-[0_0_30px_rgba(52,211,153,0.45)] transition cursor-pointer shrink-0"
+                      className="inline-flex items-center justify-center gap-2 px-7 py-4 rounded-2xl bg-emerald-400 hover:brightness-110 text-slate-950 font-black text-base transition cursor-pointer shrink-0"
                     >
                       <Play className="w-5 h-5 fill-current" />
                       <span>Bắt đầu cuộc thi!</span>
@@ -935,7 +935,7 @@ export default function TeacherQuizGameArenaPage() {
                   <div className="grid grid-cols-3 gap-3 shrink-0">
                     {game.control_mode === "teacher" ? (
                       <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
-                        <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
+                        <div className="text-[11px] uppercase tracking-wider text-blue-200 flex items-center justify-center gap-1">
                           <Sparkles className="w-3.5 h-3.5" /> Câu hiện tại
                         </div>
                         <div className="font-mono font-black text-xl sm:text-2xl mt-1 text-amber-300">
@@ -946,7 +946,7 @@ export default function TeacherQuizGameArenaPage() {
                       </div>
                     ) : (
                       <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
-                        <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
+                        <div className="text-[11px] uppercase tracking-wider text-blue-200 flex items-center justify-center gap-1">
                           <Clock className="w-3.5 h-3.5" /> Còn lại
                         </div>
                         <div
@@ -961,18 +961,18 @@ export default function TeacherQuizGameArenaPage() {
                       </div>
                     )}
                     <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
-                      <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
+                      <div className="text-[11px] uppercase tracking-wider text-blue-200 flex items-center justify-center gap-1">
                         <Users className="w-3.5 h-3.5" /> Tham gia
                       </div>
                       <div className="font-black text-xl sm:text-2xl mt-1">
                         {leaderboard.length}
-                        <span className="text-xs font-semibold text-indigo-200/70">
+                        <span className="text-xs font-semibold text-blue-200/70">
                           /{game.roster_count}
                         </span>
                       </div>
                     </div>
                     <div className="bg-white/10 backdrop-blur border border-white/15 rounded-2xl px-4 py-3 text-center">
-                      <div className="text-[11px] uppercase tracking-wider text-indigo-200 flex items-center justify-center gap-1">
+                      <div className="text-[11px] uppercase tracking-wider text-blue-200 flex items-center justify-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" /> Xong bài
                       </div>
                       <div className="font-black text-xl sm:text-2xl text-emerald-300 mt-1">
@@ -986,11 +986,11 @@ export default function TeacherQuizGameArenaPage() {
 
             {/* Live Lobby Student Roster (while status === "waiting" && is_published) */}
             {game.status === "waiting" && game.is_published !== false && (
-              <div className="bg-white rounded-3xl border border-indigo-200/80 shadow-sm p-6 space-y-5">
+              <div className="bg-white rounded-3xl border border-blue-200/80 shadow-sm p-6 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="font-extrabold text-slate-800 text-base flex items-center gap-2">
-                      <Users className="w-5 h-5 text-indigo-600" />
+                      <Users className="w-5 h-5 text-blue-600" />
                       <span>
                         Học sinh đã vào phòng chờ ({leaderboard.length}/{game.roster_count})
                       </span>
@@ -1001,7 +1001,7 @@ export default function TeacherQuizGameArenaPage() {
                     </p>
                   </div>
                   <div className="w-44">
-                    <div className="flex justify-between text-[11px] font-bold text-indigo-700 mb-1">
+                    <div className="flex justify-between text-[11px] font-bold text-blue-700 mb-1">
                       <span>Tỉ lệ vào phòng</span>
                       <span>
                         {game.roster_count > 0
@@ -1010,9 +1010,9 @@ export default function TeacherQuizGameArenaPage() {
                         %
                       </span>
                     </div>
-                    <div className="h-2 rounded-full bg-indigo-100 overflow-hidden">
+                    <div className="h-2 rounded-full bg-blue-100 overflow-hidden">
                       <div
-                        className="h-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-500"
+                        className="h-full bg-azota-600 transition-all duration-500"
                         style={{
                           width: `${
                             game.roster_count > 0
@@ -1040,9 +1040,9 @@ export default function TeacherQuizGameArenaPage() {
                     {leaderboard.map((st) => (
                       <div
                         key={st.id}
-                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-50/80 border border-indigo-200/80 text-sm font-bold text-indigo-950 shadow-2xs"
+                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-50/80 border border-blue-200/80 text-sm font-bold text-blue-950 shadow-2xs"
                       >
-                        <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-[11px] font-black flex items-center justify-center shrink-0">
+                        <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-[11px] font-black flex items-center justify-center shrink-0">
                           {getInitials(st.student_name)}
                         </span>
                         <span>{st.student_name}</span>
@@ -1132,8 +1132,8 @@ export default function TeacherQuizGameArenaPage() {
                 <div
                   className={`rounded-3xl bg-white border-2 overflow-hidden transition-all duration-300 ${
                     answerRevealed
-                      ? "border-emerald-400 shadow-[0_0_32px_rgba(16,185,129,0.22)]"
-                      : "border-indigo-200 shadow-md"
+                      ? "border-emerald-400"
+                      : "border-blue-200 shadow-md"
                   }`}
                 >
                   {/* Stage Header */}
@@ -1184,7 +1184,7 @@ export default function TeacherQuizGameArenaPage() {
                         className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black shadow transition cursor-pointer ${
                           answerRevealed
                             ? "bg-white text-emerald-700 hover:bg-emerald-50"
-                            : "bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-[0_0_18px_rgba(52,211,153,0.45)]"
+                            : "bg-emerald-400 hover:bg-emerald-300 text-slate-950"
                         }`}
                         title="Phím tắt: Space"
                       >
@@ -1284,7 +1284,7 @@ export default function TeacherQuizGameArenaPage() {
                             onClick={() => stepReviewQuestion(idx)}
                             className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ${
                               active
-                                ? "bg-indigo-600 text-white shadow-xs"
+                                ? "bg-blue-600 text-white shadow-xs"
                                 : qAcc !== null && qAcc < 50
                                   ? "bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100"
                                   : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
@@ -1303,7 +1303,7 @@ export default function TeacherQuizGameArenaPage() {
                     {/* Reveal Attention Banner */}
                     {answerRevealed && (
                       <div
-                        className={`rounded-2xl px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white flex flex-wrap items-center justify-between gap-2 shadow-md transition-all duration-300 ${
+                        className={`rounded-2xl px-4 py-2.5 bg-emerald-600 text-white flex flex-wrap items-center justify-between gap-2 shadow-md transition-all duration-300 ${
                           justRevealed ? "ring-4 ring-emerald-300/80 scale-[1.01]" : ""
                         }`}
                       >
@@ -1341,7 +1341,7 @@ export default function TeacherQuizGameArenaPage() {
                               key={opt}
                               className={`relative overflow-hidden rounded-2xl border-2 transition-all duration-500 px-4 py-3 text-xs sm:text-sm ${
                                 answerRevealed && isCorrectOpt
-                                  ? `bg-gradient-to-r from-emerald-500 to-teal-500 border-emerald-300 text-white shadow-[0_0_28px_rgba(16,185,129,0.45)] scale-[1.02] z-10 ${
+                                  ? `bg-emerald-600 border-emerald-300 text-white scale-[1.02] z-10 ${
                                       justRevealed ? "ring-4 ring-emerald-300 animate-pulse" : ""
                                     }`
                                   : answerRevealed
@@ -1367,7 +1367,7 @@ export default function TeacherQuizGameArenaPage() {
                                         ? "bg-white text-emerald-700 shadow-sm"
                                         : answerRevealed
                                           ? "bg-slate-200 text-slate-500"
-                                          : "bg-indigo-100 text-indigo-700"
+                                          : "bg-blue-100 text-blue-700"
                                     }`}
                                   >
                                     {answerRevealed && isCorrectOpt ? (
@@ -1440,7 +1440,7 @@ export default function TeacherQuizGameArenaPage() {
                                       ? isTrueAns
                                         ? "bg-emerald-600 text-white"
                                         : "bg-rose-600 text-white"
-                                      : "bg-indigo-100 text-indigo-700"
+                                      : "bg-blue-100 text-blue-700"
                                   }`}
                                 >
                                   {letter}
@@ -1479,7 +1479,7 @@ export default function TeacherQuizGameArenaPage() {
                       <div className="space-y-3">
                         {answerRevealed ? (
                           <div
-                            className={`rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white p-5 border-2 border-emerald-300 shadow-[0_0_28px_rgba(16,185,129,0.4)] transition-all duration-300 ${
+                            className={`rounded-2xl bg-emerald-600 text-white p-5 border-2 border-emerald-300 transition-all duration-300 ${
                               justRevealed ? "ring-4 ring-emerald-300 scale-[1.01]" : ""
                             }`}
                           >
@@ -1531,7 +1531,7 @@ export default function TeacherQuizGameArenaPage() {
 
             {/* Freeze / Unfreeze Dramatic Banner */}
             {game.is_frozen && (
-              <div className="rounded-3xl bg-gradient-to-r from-cyan-950 via-sky-900 to-indigo-950 text-white border-2 border-cyan-400/60 p-5 flex flex-wrap items-center justify-between gap-4 shadow-[0_0_35px_rgba(34,211,238,0.2)]">
+              <div className="rounded-3xl bg-azota-800 text-white border-2 border-cyan-400/60 p-5 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5">
                   <div className="w-12 h-12 rounded-2xl bg-cyan-400/20 border border-cyan-300/40 text-cyan-200 flex items-center justify-center shrink-0">
                     <Snowflake className="w-6 h-6 animate-spin" style={{ animationDuration: "8s" }} />
@@ -1551,7 +1551,7 @@ export default function TeacherQuizGameArenaPage() {
                   type="button"
                   disabled={actionBusy}
                   onClick={handleUnfreezeAndReplay}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-sm shadow-[0_0_24px_rgba(251,191,36,0.45)] transition cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-sm transition cursor-pointer shrink-0"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>Bật giải băng &amp; Chạy bảng điểm!</span>
@@ -1561,7 +1561,7 @@ export default function TeacherQuizGameArenaPage() {
 
             {/* Replay Animation Progress Banner */}
             {isReplaying && replayFrames[replayIdx] && (
-              <div className="rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+              <div className="rounded-2xl bg-amber-500 text-slate-950 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-lg">
                 <div className="flex items-center gap-2.5 font-bold text-sm">
                   <Sparkles className="w-5 h-5" />
                   <span>Đang chạy bảng điểm: {replayFrames[replayIdx].label}</span>
@@ -1583,7 +1583,7 @@ export default function TeacherQuizGameArenaPage() {
 
             {/* Redesigned Top 3 Elevated Podium */}
             {displayedLeaderboard.length > 0 && (
-              <div className="rounded-3xl bg-gradient-to-b from-slate-900 via-indigo-950 to-slate-900 p-6 sm:p-8 border border-indigo-500/30 shadow-xl text-white">
+              <div className="rounded-3xl bg-slate-900 p-6 sm:p-8 border border-blue-500/30 shadow-xl text-white">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
                   <div className="flex items-center gap-2">
                     <Crown className="w-5 h-5 text-amber-400" />
@@ -1607,8 +1607,8 @@ export default function TeacherQuizGameArenaPage() {
                   {/* #2 Silver (Left on desktop) */}
                   <div className="order-2 md:order-1">
                     {top2 ? (
-                      <div className="rounded-2xl bg-gradient-to-b from-slate-700/60 to-slate-800/80 border border-slate-400/40 p-5 text-center space-y-2.5 transition-all duration-500">
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-200 to-slate-400 text-slate-900 font-black text-base flex items-center justify-center mx-auto shadow">
+                      <div className="rounded-2xl bg-slate-800 border border-slate-400/40 p-5 text-center space-y-2.5 transition-all duration-500">
+                        <div className="w-12 h-12 rounded-2xl bg-slate-300 text-slate-900 font-black text-base flex items-center justify-center mx-auto shadow">
                           {getInitials(top2.student_name)}
                         </div>
                         <span className="inline-block text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-300/20 text-slate-200">
@@ -1640,8 +1640,8 @@ export default function TeacherQuizGameArenaPage() {
                   {/* #1 Gold (Center & Tallest) */}
                   <div className="order-1 md:order-2">
                     {top1 && (
-                      <div className="relative rounded-3xl bg-gradient-to-b from-amber-400/25 via-amber-500/15 to-slate-900/90 border-2 border-amber-400 p-6 text-center space-y-3 shadow-[0_0_40px_rgba(251,191,36,0.3)] transition-all duration-500">
-                        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 via-yellow-400 to-orange-500 text-slate-950 font-black text-xl flex items-center justify-center mx-auto shadow-lg shadow-amber-500/30">
+                      <div className="relative rounded-3xl bg-amber-400/25 border-2 border-amber-400 p-6 text-center space-y-3 transition-all duration-500">
+                        <div className="w-16 h-16 rounded-2xl bg-amber-400 text-slate-950 font-black text-xl flex items-center justify-center mx-auto shadow-lg">
                           {getInitials(top1.student_name)}
                         </div>
                         <span className="inline-flex items-center gap-1 text-xs font-black uppercase tracking-wider px-3 py-1 rounded-full bg-amber-400 text-slate-950">
@@ -1658,7 +1658,7 @@ export default function TeacherQuizGameArenaPage() {
                           <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/25 border border-emerald-400/40 font-extrabold text-emerald-200">
                             {top1.grade_score} / 10
                           </span>
-                          <span className="text-indigo-200">
+                          <span className="text-blue-200">
                             {top1.correct_count}/{game.total_questions} câu đúng
                           </span>
                           {top1.max_streak >= 2 && (
@@ -1674,8 +1674,8 @@ export default function TeacherQuizGameArenaPage() {
                   {/* #3 Bronze (Right on desktop) */}
                   <div className="order-3">
                     {top3 ? (
-                      <div className="rounded-2xl bg-gradient-to-b from-orange-900/40 to-slate-800/80 border border-orange-400/40 p-5 text-center space-y-2.5 transition-all duration-500">
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-300 to-amber-600 text-slate-950 font-black text-base flex items-center justify-center mx-auto shadow">
+                      <div className="rounded-2xl bg-orange-900/40 border border-orange-400/40 p-5 text-center space-y-2.5 transition-all duration-500">
+                        <div className="w-12 h-12 rounded-2xl bg-amber-600 text-slate-950 font-black text-base flex items-center justify-center mx-auto shadow">
                           {getInitials(top3.student_name)}
                         </div>
                         <span className="inline-block text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-orange-400/20 text-orange-200">
@@ -1811,7 +1811,7 @@ export default function TeacherQuizGameArenaPage() {
 
                             <td className="px-5 py-3.5">
                               <div className="flex items-center gap-2.5">
-                                <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+                                <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0">
                                   {getInitials(p.student_name)}
                                 </div>
                                 <div>
@@ -1855,7 +1855,7 @@ export default function TeacherQuizGameArenaPage() {
                               )}
                             </td>
 
-                            <td className="px-5 py-3.5 text-right font-mono font-black text-indigo-700 text-base">
+                            <td className="px-5 py-3.5 text-right font-mono font-black text-blue-700 text-base">
                               {p.speed_score}
                             </td>
 

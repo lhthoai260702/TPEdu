@@ -93,7 +93,7 @@ function ClassesContent() {
           {activeQuizGames.map((g) => (
             <div
               key={g.id}
-              className="rounded-2xl bg-gradient-to-r from-indigo-950 via-violet-950 to-slate-900 text-white p-4 border border-amber-400/50 shadow-md flex flex-wrap items-center justify-between gap-3"
+              className="rounded-2xl bg-azota-800 text-white p-4 border border-amber-400/45 shadow-sm flex flex-wrap items-center justify-between gap-3"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
@@ -105,12 +105,12 @@ function ClassesContent() {
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                       Đang thi đấu
                     </span>
-                    <span className="text-xs font-semibold text-indigo-200 truncate">
+                    <span className="text-xs font-semibold text-blue-200 truncate">
                       {g.classroom_name}
                     </span>
                   </div>
                   <div className="font-bold text-sm sm:text-base truncate mt-0.5">{g.title}</div>
-                  <div className="text-xs text-indigo-200/80">
+                  <div className="text-xs text-blue-200/80">
                     Mã phòng: <strong className="font-mono text-amber-300">{g.code}</strong> ·{" "}
                     {g.participant_count} học sinh đã tham gia
                   </div>
@@ -215,7 +215,7 @@ function ClassesContent() {
                       <div className="text-[11px] text-slate-500">Học sinh</div>
                     </div>
                     <div>
-                      <div className="text-base font-bold text-indigo-600">{cl.exam_count}</div>
+                      <div className="text-base font-bold text-blue-600">{cl.exam_count}</div>
                       <div className="text-[11px] text-slate-500">Đề thi</div>
                     </div>
                     <div>
@@ -248,7 +248,7 @@ function ClassesContent() {
                       <Link
                         href={`/admin/classes/${cl.id}?picker=1`}
                         onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition"
+                        className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition"
                         title="Mở game gọi tên học sinh lên trả bài"
                       >
                         <Dices className="w-3.5 h-3.5" />

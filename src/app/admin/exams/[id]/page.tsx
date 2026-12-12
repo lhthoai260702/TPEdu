@@ -859,7 +859,7 @@ export default function AdminExamDetailPage() {
                         <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 uppercase flex items-center justify-between">
                           <span>Chọn các lớp thi</span>
                           {canCreateSchoolExam && (
-                            <span className="text-[10px] text-indigo-600 normal-case font-semibold">
+                            <span className="text-[10px] text-blue-600 normal-case font-semibold">
                               Cấp Khối/Trường
                             </span>
                           )}
@@ -1016,7 +1016,7 @@ export default function AdminExamDetailPage() {
                     {normalizeExamResultMode(exam.show_answers) === 1 ? (
                       <Eye className="w-3 h-3 text-emerald-600" />
                     ) : normalizeExamResultMode(exam.show_answers) === 3 ? (
-                      <Clock className="w-3 h-3 text-indigo-600" />
+                      <Clock className="w-3 h-3 text-blue-600" />
                     ) : normalizeExamResultMode(exam.show_answers) === 2 ? (
                       <Award className="w-3 h-3 text-blue-600" />
                     ) : (
@@ -1034,7 +1034,7 @@ export default function AdminExamDetailPage() {
                       normalizeExamResultMode(exam.show_answers) === 1
                         ? "text-emerald-700"
                         : normalizeExamResultMode(exam.show_answers) === 3
-                        ? "text-indigo-700"
+                        ? "text-blue-700"
                         : normalizeExamResultMode(exam.show_answers) === 2
                         ? "text-blue-700"
                         : "text-amber-700"
@@ -1060,14 +1060,14 @@ export default function AdminExamDetailPage() {
                       <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
                         <Shuffle
                           className={`w-3 h-3 ${
-                            exam.shuffle_questions ? "text-indigo-600" : "text-slate-400"
+                            exam.shuffle_questions ? "text-blue-600" : "text-slate-400"
                           }`}
                         />
                         <span>Trộn đề</span>
                       </div>
                       <div
                         className={`text-sm font-semibold truncate ${
-                          exam.shuffle_questions ? "text-indigo-700" : "text-slate-600"
+                          exam.shuffle_questions ? "text-blue-700" : "text-slate-600"
                         }`}
                       >
                         {exam.shuffle_questions
@@ -1081,7 +1081,7 @@ export default function AdminExamDetailPage() {
                     <span
                       className={`w-10 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
                         exam.shuffle_questions
-                          ? "bg-indigo-600 justify-end"
+                          ? "bg-blue-600 justify-end"
                           : "bg-slate-300 justify-start"
                       }`}
                     >
@@ -1125,15 +1125,15 @@ export default function AdminExamDetailPage() {
                                 }}
                                 className={`w-full px-3 py-2 rounded-xl border text-left text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer disabled:opacity-60 ${
                                   checked
-                                    ? "border-indigo-500 bg-indigo-50 text-indigo-900"
-                                    : "border-slate-200 hover:border-indigo-300 text-slate-700"
+                                    ? "border-blue-500 bg-blue-50 text-blue-900"
+                                    : "border-slate-200 hover:border-blue-300 text-slate-700"
                                 }`}
                               >
                                 <span className="flex items-center gap-2">
                                   <span
                                     className={`w-4 h-4 rounded flex items-center justify-center border ${
                                       checked
-                                        ? "bg-indigo-600 border-indigo-600 text-white"
+                                        ? "bg-blue-600 border-blue-600 text-white"
                                         : "border-slate-300 bg-white"
                                     }`}
                                   >
@@ -1160,7 +1160,7 @@ export default function AdminExamDetailPage() {
                               availableShuffleParts.map((p) => p.key)
                             )
                           }
-                          className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer disabled:opacity-50"
+                          className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer disabled:opacity-50"
                         >
                           Trộn tất cả
                         </button>
@@ -1405,12 +1405,12 @@ export default function AdminExamDetailPage() {
             </div>
           </div>
           <div className="bg-white rounded-2xl p-4 border border-slate-200/80 flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
               <BarChart3 className="w-5 h-5" />
             </div>
             <div>
               <div className="text-xs text-slate-500">Điểm trung bình</div>
-              <div className="text-xl font-bold text-indigo-700">{avgScore}</div>
+              <div className="text-xl font-bold text-blue-700">{avgScore}</div>
             </div>
           </div>
           <div className="bg-white rounded-2xl p-4 border border-slate-200/80 flex items-center gap-3.5">
@@ -1715,7 +1715,7 @@ export default function AdminExamDetailPage() {
                       </div>
                       <div className="text-xs text-slate-500">
                         {isBestTab ? "Điểm TB cao nhất lớp: " : `Điểm TB lớp (Lần ${attemptTab}): `}
-                        <strong className="text-indigo-700">
+                        <strong className="text-blue-700">
                           {classAvg === "—" ? "—" : `${classAvg} / 10`}
                         </strong>
                       </div>

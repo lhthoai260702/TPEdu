@@ -315,7 +315,7 @@ export default function ExamMixerPanel() {
   return (
       <div className="space-y-6">
         {/* Intro Banner */}
-        <div className="bg-gradient-to-r from-[#172554] via-blue-900 to-indigo-900 rounded-2xl p-6 text-white shadow-lg">
+        <div className="bg-azota-800 rounded-2xl p-6 text-white shadow-sm">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-start gap-4">
               <div className="w-12 h-12 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
@@ -364,7 +364,7 @@ export default function ExamMixerPanel() {
               <a
                 href="/templates/de-mau-10-11.docx"
                 download="de-mau-hoa-10-11.docx"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
                 title="Tải tệp Word đề mẫu Hóa 10-11 (4 phần gồm Trắc nghiệm, Đúng/Sai, Trả lời ngắn và Tự luận)"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -674,12 +674,12 @@ export default function ExamMixerPanel() {
               </div>
 
               {/* Chọn định dạng đề & mẫu Excel đáp án */}
-              <div className="p-4 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-2.5">
+              <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200/80 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-bold text-slate-800">
                     Định dạng đề &amp; mẫu file Excel đáp án
                   </label>
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-700">
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white border border-blue-200 text-blue-700">
                     Tự nhận diện:{" "}
                     {preview.detectedFormat === "english"
                       ? "Tiếng Anh"
@@ -708,8 +708,8 @@ export default function ExamMixerPanel() {
                     onClick={() => setExamFormat("grade_10_11")}
                     className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                       examFormat === "grade_10_11"
-                        ? "border-indigo-600 bg-white ring-2 ring-indigo-500/20 shadow-xs"
-                        : "border-slate-200 bg-white/70 hover:border-indigo-300"
+                        ? "border-blue-600 bg-white ring-2 ring-blue-500/20 shadow-xs"
+                        : "border-slate-200 bg-white/70 hover:border-blue-300"
                     }`}
                   >
                     <div className="text-xs font-bold text-slate-900">Hóa 10-11 (Tự luận)</div>
@@ -1023,7 +1023,7 @@ export default function ExamMixerPanel() {
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Shuffle className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <Shuffle className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                       <span>
                         <code className="font-semibold">
                           Ma_de_{activeExamCodes[0]?.trim() || "101"}.docx

@@ -345,11 +345,11 @@ export default function ClassQuizGameSetupModal({
               className={`w-full rounded-2xl border-2 border-dashed p-5 text-center transition cursor-pointer ${
                 fileName
                   ? "border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50"
-                  : "border-indigo-300 bg-indigo-50/30 hover:border-indigo-500 hover:bg-indigo-50/60"
+                  : "border-blue-300 bg-blue-50/30 hover:border-blue-500 hover:bg-blue-50/60"
               }`}
             >
               {uploading ? (
-                <div className="flex items-center justify-center gap-2 text-indigo-700 font-semibold text-sm">
+                <div className="flex items-center justify-center gap-2 text-blue-700 font-semibold text-sm">
                   <Loader2 className="w-5 h-5 animate-spin" />
                   <span>Đang đọc và tách câu hỏi từ file Word...</span>
                 </div>
@@ -366,7 +366,7 @@ export default function ClassQuizGameSetupModal({
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-1.5">
-                  <div className="w-11 h-11 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                  <div className="w-11 h-11 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center">
                     <Upload className="w-5 h-5" />
                   </div>
                   <div className="text-sm font-bold text-slate-800">
@@ -391,7 +391,7 @@ export default function ClassQuizGameSetupModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="VD: Kiểm tra miệng Hóa 12 - Chương Ester"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none"
             />
           </div>
 
@@ -414,7 +414,7 @@ export default function ClassQuizGameSetupModal({
                         !hasQuestions
                           ? "opacity-40 cursor-not-allowed border-slate-200 bg-white"
                           : checked
-                          ? "border-indigo-600 bg-indigo-50/80 ring-1 ring-indigo-600 cursor-pointer"
+                          ? "border-blue-600 bg-blue-50/80 ring-1 ring-blue-600 cursor-pointer"
                           : "border-slate-200 hover:border-slate-300 bg-white cursor-pointer"
                       }`}
                     >
@@ -423,7 +423,7 @@ export default function ClassQuizGameSetupModal({
                         <span
                           className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md ${
                             checked && hasQuestions
-                              ? "bg-indigo-600 text-white"
+                              ? "bg-blue-600 text-white"
                               : "bg-slate-100 text-slate-500"
                           }`}
                         >
@@ -435,15 +435,15 @@ export default function ClassQuizGameSetupModal({
                       {checked && hasQuestions && (
                         <div
                           onClick={(e) => e.stopPropagation()}
-                          className="mt-2.5 pt-2 border-t border-indigo-200/70 flex items-center justify-between gap-1.5"
+                          className="mt-2.5 pt-2 border-t border-blue-200/70 flex items-center justify-between gap-1.5"
                         >
-                          <span className="text-[11px] font-semibold text-indigo-800">Số câu:</span>
+                          <span className="text-[11px] font-semibold text-blue-800">Số câu:</span>
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               disabled={currentLimit <= 1}
                               onClick={() => updatePartLimit(p.key, currentLimit - 1)}
-                              className="w-6 h-6 rounded-md bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                              className="w-6 h-6 rounded-md bg-white border border-blue-200 text-blue-700 hover:bg-blue-100 disabled:opacity-35 flex items-center justify-center cursor-pointer"
                             >
                               <Minus className="w-3 h-3" />
                             </button>
@@ -453,13 +453,13 @@ export default function ClassQuizGameSetupModal({
                               max={p.count}
                               value={currentLimit}
                               onChange={(e) => updatePartLimit(p.key, Number(e.target.value))}
-                              className="w-11 h-6 bg-white border border-indigo-200 rounded-md text-center text-xs font-bold text-indigo-900 outline-none focus:ring-1 focus:ring-indigo-500"
+                              className="w-11 h-6 bg-white border border-blue-200 rounded-md text-center text-xs font-bold text-blue-900 outline-none focus:ring-1 focus:ring-blue-500"
                             />
                             <button
                               type="button"
                               disabled={currentLimit >= p.count}
                               onClick={() => updatePartLimit(p.key, currentLimit + 1)}
-                              className="w-6 h-6 rounded-md bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                              className="w-6 h-6 rounded-md bg-white border border-blue-200 text-blue-700 hover:bg-blue-100 disabled:opacity-35 flex items-center justify-center cursor-pointer"
                             >
                               <Plus className="w-3 h-3" />
                             </button>
@@ -476,9 +476,9 @@ export default function ClassQuizGameSetupModal({
                   type="checkbox"
                   checked={randomSample}
                   onChange={(e) => setRandomSample(e.target.checked)}
-                  className="w-3.5 h-3.5 accent-indigo-600 rounded cursor-pointer"
+                  className="w-3.5 h-3.5 accent-blue-600 rounded cursor-pointer"
                 />
-                <Shuffle className="w-3.5 h-3.5 text-indigo-500" />
+                <Shuffle className="w-3.5 h-3.5 text-blue-500" />
                 <span>Lấy ngẫu nhiên câu hỏi trong từng phần (thay vì lấy theo thứ tự từ đầu)</span>
               </label>
             </div>
@@ -488,7 +488,7 @@ export default function ClassQuizGameSetupModal({
           {controlMode === "auto" ? (
             <div>
               <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                <Clock className="w-3.5 h-3.5 text-blue-600" />
                 <span>3. Giới hạn thời gian (mặc định 15 phút)</span>
               </label>
               <div className="flex flex-wrap items-center gap-2">
@@ -499,8 +499,8 @@ export default function ClassQuizGameSetupModal({
                     onClick={() => setDurationMinutes(m)}
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
                       durationMinutes === m
-                        ? "bg-indigo-600 border-indigo-600 text-white shadow-xs"
-                        : "bg-white border-slate-200 text-slate-700 hover:border-indigo-300"
+                        ? "bg-blue-600 border-blue-600 text-white shadow-xs"
+                        : "bg-white border-slate-200 text-slate-700 hover:border-blue-300"
                     }`}
                   >
                     {m} phút
@@ -515,15 +515,15 @@ export default function ClassQuizGameSetupModal({
                     onChange={(e) =>
                       setDurationMinutes(Math.max(1, Math.min(180, Number(e.target.value) || 15)))
                     }
-                    className="w-20 px-2.5 py-2 border border-slate-200 rounded-xl text-sm font-bold text-center text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-20 px-2.5 py-2 border border-slate-200 rounded-xl text-sm font-bold text-center text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <span className="text-xs text-slate-500 font-medium">phút</span>
                 </div>
               </div>
             </div>
           ) : (
-            <div className="px-3.5 py-2.5 rounded-xl bg-violet-50 border border-violet-200 text-xs text-violet-800 flex items-center gap-2">
-              <Clock className="w-4 h-4 text-violet-600 shrink-0" />
+            <div className="px-3.5 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-800 flex items-center gap-2">
+              <Clock className="w-4 h-4 text-sky-600 shrink-0" />
               <span>
                 <strong>Mặc định vô hạn thời gian (∞)</strong> — Giáo viên chủ động bấm chuyển
                 từng câu và kết thúc khi hoàn thành.
@@ -535,7 +535,7 @@ export default function ClassQuizGameSetupModal({
           {filteredQuestions.length > 0 && (
             <div className="space-y-3">
               <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-                <Calculator className="w-3.5 h-3.5 text-indigo-600" />
+                <Calculator className="w-3.5 h-3.5 text-blue-600" />
                 <span>4. Phân bổ điểm trên thang 10 ({filteredQuestions.length} câu đã chọn)</span>
               </label>
 
@@ -545,7 +545,7 @@ export default function ClassQuizGameSetupModal({
                   onClick={() => setScoreMode("equal")}
                   className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                     scoreMode === "equal"
-                      ? "border-indigo-600 bg-indigo-50/80 ring-1 ring-indigo-600"
+                      ? "border-blue-600 bg-blue-50/80 ring-1 ring-blue-600"
                       : "border-slate-200 hover:border-slate-300"
                   }`}
                 >
@@ -559,7 +559,7 @@ export default function ClassQuizGameSetupModal({
                   onClick={() => setScoreMode("custom")}
                   className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                     scoreMode === "custom"
-                      ? "border-indigo-600 bg-indigo-50/80 ring-1 ring-indigo-600"
+                      ? "border-blue-600 bg-blue-50/80 ring-1 ring-blue-600"
                       : "border-slate-200 hover:border-slate-300"
                   }`}
                 >
@@ -589,7 +589,7 @@ export default function ClassQuizGameSetupModal({
                           const v = Math.max(0.05, Number(e.target.value) || 0.05);
                           setCustomPoints((prev) => ({ ...prev, [idx]: v }));
                         }}
-                        className="w-14 px-1.5 py-0.5 border border-slate-200 rounded text-xs font-bold text-right text-slate-800 outline-none focus:ring-1 focus:ring-indigo-500"
+                        className="w-14 px-1.5 py-0.5 border border-slate-200 rounded text-xs font-bold text-right text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
                       />
                     </div>
                   ))}
@@ -652,7 +652,7 @@ export default function ClassQuizGameSetupModal({
             {/* Question Pacing Mode */}
             <div>
               <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
+                <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
                 <span>5. Chế độ chuyển câu hỏi</span>
               </label>
               <div className="grid grid-cols-2 gap-2.5">
@@ -661,7 +661,7 @@ export default function ClassQuizGameSetupModal({
                   onClick={() => setControlMode("auto")}
                   className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                     controlMode === "auto"
-                      ? "border-indigo-500 bg-indigo-50/80 text-indigo-950 ring-1 ring-indigo-500"
+                      ? "border-blue-500 bg-blue-50/80 text-blue-950 ring-1 ring-blue-500"
                       : "border-slate-200 hover:border-slate-300 text-slate-600"
                   }`}
                 >
@@ -679,7 +679,7 @@ export default function ClassQuizGameSetupModal({
                   }}
                   className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                     controlMode === "teacher"
-                      ? "border-violet-500 bg-violet-50/80 text-violet-950 ring-1 ring-violet-500"
+                      ? "border-sky-500 bg-sky-50/80 text-sky-950 ring-1 ring-sky-500"
                       : "border-slate-200 hover:border-slate-300 text-slate-600"
                   }`}
                 >
@@ -738,7 +738,7 @@ export default function ClassQuizGameSetupModal({
                 className={`flex items-start gap-2.5 p-3 rounded-xl border transition select-none ${
                   controlMode === "teacher"
                     ? "border-slate-200 bg-slate-100/80 opacity-60 cursor-not-allowed"
-                    : "border-slate-200 bg-slate-50/70 hover:border-indigo-300 cursor-pointer"
+                    : "border-slate-200 bg-slate-50/70 hover:border-blue-300 cursor-pointer"
                 }`}
               >
                 <input
@@ -746,11 +746,11 @@ export default function ClassQuizGameSetupModal({
                   disabled={controlMode === "teacher"}
                   checked={controlMode === "teacher" ? false : shuffleQuestions}
                   onChange={(e) => setShuffleQuestions(e.target.checked)}
-                  className="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer disabled:cursor-not-allowed"
+                  className="w-4 h-4 mt-0.5 accent-blue-600 rounded cursor-pointer disabled:cursor-not-allowed"
                 />
                 <div>
                   <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Shuffle className="w-3.5 h-3.5 text-indigo-600" />
+                    <Shuffle className="w-3.5 h-3.5 text-blue-600" />
                     <span>Trộn thứ tự câu hỏi</span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
@@ -765,7 +765,7 @@ export default function ClassQuizGameSetupModal({
                 className={`flex items-start gap-2.5 p-3 rounded-xl border transition select-none ${
                   controlMode === "teacher"
                     ? "border-slate-200 bg-slate-100/80 opacity-60 cursor-not-allowed"
-                    : "border-slate-200 bg-slate-50/70 hover:border-indigo-300 cursor-pointer"
+                    : "border-slate-200 bg-slate-50/70 hover:border-blue-300 cursor-pointer"
                 }`}
               >
                 <input
@@ -773,7 +773,7 @@ export default function ClassQuizGameSetupModal({
                   disabled={controlMode === "teacher"}
                   checked={controlMode === "teacher" ? false : showAnswers}
                   onChange={(e) => setShowAnswers(e.target.checked)}
-                  className="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer disabled:cursor-not-allowed"
+                  className="w-4 h-4 mt-0.5 accent-blue-600 rounded cursor-pointer disabled:cursor-not-allowed"
                 />
                 <div>
                   <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">

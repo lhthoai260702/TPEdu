@@ -241,7 +241,7 @@ export default function OmrGraderPanel() {
   return (
       <div className="space-y-6">
         {/* Hero Banner */}
-        <div className="bg-gradient-to-r from-[#172554] via-blue-900 to-indigo-900 rounded-2xl p-6 text-white shadow-lg">
+        <div className="bg-azota-800 rounded-2xl p-6 text-white shadow-sm">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-start gap-4">
               <div className="w-12 h-12 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
@@ -326,7 +326,7 @@ export default function OmrGraderPanel() {
                       </span>
                     )}
                     {tpl.part2Max > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-purple-100/80 text-purple-800 text-[10px] font-semibold">
+                      <span className="px-1.5 py-0.5 rounded bg-teal-100/80 text-teal-800 text-[10px] font-semibold">
                         {tpl.part2Max} Đ/S
                       </span>
                     )}
@@ -570,7 +570,7 @@ export default function OmrGraderPanel() {
                     type="button"
                     onClick={handleRunDemoSheet}
                     disabled={Boolean(gradingProgress)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     Chấm thử phiếu mẫu
@@ -773,7 +773,7 @@ export default function OmrGraderPanel() {
                           <span
                             className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
                               r.score.matchedExamCode
-                                ? "bg-indigo-50 text-indigo-700"
+                                ? "bg-blue-50 text-blue-700"
                                 : "bg-red-50 text-red-700"
                             }`}
                           >
@@ -1026,7 +1026,7 @@ export default function OmrGraderPanel() {
                   {/* Part II Editable */}
                   {keyBook.part2Count > 0 && (
                     <div className="space-y-2">
-                      <div className="text-xs font-bold text-purple-800 uppercase">
+                      <div className="text-xs font-bold text-teal-800 uppercase">
                         Phần II ({reviewingResult.score.part2CorrectSubItems}/
                         {reviewingResult.score.part2TotalQuestions * 4} ý ·{" "}
                         {reviewingResult.score.part2Score} điểm)
@@ -1039,7 +1039,7 @@ export default function OmrGraderPanel() {
                           >
                             <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                               <span>Câu {qIdx + 1}</span>
-                              <span className="text-purple-700">
+                              <span className="text-teal-700">
                                 {reviewingResult.score.part2QuestionScores[qIdx] ?? 0}đ
                               </span>
                             </div>

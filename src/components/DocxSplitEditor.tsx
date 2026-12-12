@@ -1314,11 +1314,11 @@ export default function DocxSplitEditor({
                         onClick={() => setShowAnswers(3)}
                         className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
                           showAnswers === 3
-                            ? "border-indigo-500 bg-indigo-50/80 text-indigo-950 ring-1 ring-indigo-500"
+                            ? "border-blue-500 bg-blue-50/80 text-blue-950 ring-1 ring-blue-500"
                             : "border-slate-200 hover:border-slate-300 text-slate-600"
                         }`}
                       >
-                        <Clock className="w-4 h-4 shrink-0 mt-0.5 text-indigo-600" />
+                        <Clock className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
                         <div>
                           <div className="text-xs font-bold">Mở HDG sau hạn nộp</div>
                           <div className="text-[11px] opacity-80 mt-0.5">
@@ -1364,7 +1364,7 @@ export default function DocxSplitEditor({
                       </button>
                     </div>
                     {showAnswers === 3 && !dueDate && (
-                      <p className="text-[11px] text-indigo-700 bg-indigo-50/80 border border-indigo-200 rounded-lg px-2.5 py-1.5 mt-2">
+                      <p className="text-[11px] text-blue-700 bg-blue-50/80 border border-blue-200 rounded-lg px-2.5 py-1.5 mt-2">
                         Lưu ý: Bạn chưa đặt <strong>Hạn kết thúc</strong> ở trên, nên đáp án &amp; hướng dẫn giải sẽ mở ngay sau khi học sinh nộp bài.
                       </p>
                     )}
@@ -1386,14 +1386,14 @@ export default function DocxSplitEditor({
                       }}
                       className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition cursor-pointer disabled:opacity-50 ${
                         shuffleQuestions
-                          ? "border-indigo-500 bg-indigo-50/80 text-indigo-950 ring-1 ring-indigo-500"
+                          ? "border-blue-500 bg-blue-50/80 text-blue-950 ring-1 ring-blue-500"
                           : "border-slate-200 hover:border-slate-300 text-slate-700"
                       }`}
                     >
                       <div className="flex items-start gap-2.5">
                         <Shuffle
                           className={`w-4 h-4 shrink-0 mt-0.5 ${
-                            shuffleQuestions ? "text-indigo-600" : "text-slate-400"
+                            shuffleQuestions ? "text-blue-600" : "text-slate-400"
                           }`}
                         />
                         <div>
@@ -1410,7 +1410,7 @@ export default function DocxSplitEditor({
                       <span
                         className={`w-10 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
                           shuffleQuestions
-                            ? "bg-indigo-600 justify-end"
+                            ? "bg-blue-600 justify-end"
                             : "bg-slate-300 justify-start"
                         }`}
                       >
@@ -1419,9 +1419,9 @@ export default function DocxSplitEditor({
                     </button>
 
                     {shuffleQuestions && availableShuffleParts.length > 0 && (
-                      <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200/80 space-y-2">
+                      <div className="p-3 rounded-xl bg-blue-50/50 border border-blue-200/80 space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold text-indigo-900 uppercase tracking-wide">
+                          <span className="text-[11px] font-bold text-blue-900 uppercase tracking-wide">
                             Chọn phần muốn trộn
                           </span>
                           <button
@@ -1429,7 +1429,7 @@ export default function DocxSplitEditor({
                             onClick={() =>
                               setShuffleParts(availableShuffleParts.map((p) => p.key))
                             }
-                            className="text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer"
+                            className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
                           >
                             Chọn tất cả
                           </button>
@@ -1444,8 +1444,8 @@ export default function DocxSplitEditor({
                                 onClick={() => toggleShufflePart(part.key)}
                                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
                                   active
-                                    ? "bg-indigo-600 border-indigo-600 text-white shadow-2xs"
-                                    : "bg-white border-slate-200 text-slate-600 hover:border-indigo-300"
+                                    ? "bg-blue-600 border-blue-600 text-white shadow-2xs"
+                                    : "bg-white border-slate-200 text-slate-600 hover:border-blue-300"
                                 }`}
                               >
                                 <Check
@@ -1472,7 +1472,7 @@ export default function DocxSplitEditor({
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-indigo-800/80">
+                        <p className="text-[11px] text-blue-800/80">
                           Các phần không được chọn sẽ giữ nguyên thứ tự câu hỏi và đáp án gốc. Các câu dùng chung dữ kiện trong Phần III luôn được giữ liền nhau.
                         </p>
                       </div>

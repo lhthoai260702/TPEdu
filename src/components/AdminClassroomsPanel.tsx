@@ -951,7 +951,7 @@ export default function AdminClassroomsPanel({
                   className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
                     isReview
                       ? "bg-amber-500 hover:bg-amber-600 text-white shadow-xs"
-                      : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200"
+                      : "bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200"
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
@@ -1184,7 +1184,7 @@ export default function AdminClassroomsPanel({
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="font-bold text-sm text-slate-800 truncate">{subj.name}</span>
                       {!subj.is_default && (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 shrink-0">
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 shrink-0">
                           Môn mới
                         </span>
                       )}

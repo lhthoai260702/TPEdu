@@ -68,10 +68,10 @@ function getActionBadgeStyle(action: string): string {
 
 function getRoleBadge(role: string): { label: string; cls: string } {
   if (role === "superadmin") {
-    return { label: "SuperAdmin", cls: "bg-purple-100 text-purple-700" };
+    return { label: "SuperAdmin", cls: "bg-teal-100 text-teal-700" };
   }
   if (role === "admin") {
-    return { label: "Admin", cls: "bg-indigo-100 text-indigo-700" };
+    return { label: "Admin", cls: "bg-blue-100 text-blue-700" };
   }
   if (role === "teacher") {
     return { label: "Giáo viên", cls: "bg-blue-100 text-blue-700" };
@@ -162,7 +162,7 @@ export default function SuperAdminAuditLogsPanel({
       {/* Header */}
       <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
             <Activity className="w-5 h-5" />
           </div>
           <div>

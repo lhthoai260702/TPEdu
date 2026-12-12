@@ -335,14 +335,14 @@ export default function StudentRandomGameModal({
       />
 
       <div
-        className={`relative w-full bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl border border-indigo-500/30 shadow-2xl flex flex-col overflow-hidden ${
+        className={`relative w-full bg-slate-900 text-white rounded-3xl border border-blue-500/30 shadow-2xl flex flex-col overflow-hidden ${
           isFullscreen ? "h-full max-w-none rounded-none" : "max-w-6xl max-h-[94vh]"
         }`}
       >
         {/* Top Bar */}
         <div className="px-5 py-3.5 border-b border-white/10 bg-white/5 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/20">
+            <div className="w-10 h-10 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center shadow-lg">
               <Dices className="w-5 h-5" />
             </div>
             <div>
@@ -350,7 +350,7 @@ export default function StudentRandomGameModal({
                 <h2 className="font-extrabold text-base sm:text-lg tracking-tight text-white">
                   Gọi Tên Trả Bài
                 </h2>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/30 border border-indigo-400/30 text-indigo-200">
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-500/30 border border-blue-400/30 text-blue-200">
                   {classroomName}
                 </span>
               </div>
@@ -373,7 +373,7 @@ export default function StudentRandomGameModal({
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
                   mode === "duck_race"
-                    ? "bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow"
+                    ? "bg-amber-400 text-slate-950 shadow"
                     : "text-slate-300 hover:text-white"
                 }`}
               >
@@ -389,7 +389,7 @@ export default function StudentRandomGameModal({
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
                   mode === "marble_race"
-                    ? "bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow"
+                    ? "bg-amber-400 text-slate-950 shadow"
                     : "text-slate-300 hover:text-white"
                 }`}
               >
@@ -405,7 +405,7 @@ export default function StudentRandomGameModal({
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
                   mode === "mystery_number"
-                    ? "bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow"
+                    ? "bg-amber-400 text-slate-950 shadow"
                     : "text-slate-300 hover:text-white"
                 }`}
               >
@@ -519,8 +519,8 @@ export default function StudentRandomGameModal({
             {/* Celebratory Result Overlay inside stage */}
             {showSummaryModal && roundWinners.length > 0 && (
               <div className="absolute inset-0 z-30 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="bg-gradient-to-b from-indigo-900 to-slate-900 border-2 border-amber-400/70 rounded-3xl p-6 sm:p-8 max-w-lg w-full text-center shadow-[0_0_60px_rgba(251,191,36,0.3)] space-y-5">
-                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-500 text-slate-950 flex items-center justify-center mx-auto shadow-lg">
+                <div className="bg-azota-800 border-2 border-amber-400/70 rounded-3xl p-6 sm:p-8 max-w-lg w-full text-center space-y-5">
+                  <div className="w-16 h-16 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center mx-auto shadow-lg">
                     <Trophy className="w-9 h-9" />
                   </div>
                   <div>
@@ -604,7 +604,7 @@ export default function StudentRandomGameModal({
               ) : (
                 <>
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold uppercase tracking-wider text-indigo-200">
+                    <label className="text-xs font-bold uppercase tracking-wider text-blue-200">
                       Số học sinh được chọn
                     </label>
                     <span className="text-xs text-slate-400">Tối đa {maxPick}</span>

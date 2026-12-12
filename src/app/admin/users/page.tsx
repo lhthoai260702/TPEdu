@@ -1,18 +1,36 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/utils";
 import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import { useDialog } from "@/components/DialogProvider";
-import SuperAdminResourcesPanel, {
-  type SuperAdminClassroom,
-  type SuperAdminExam,
-  type SuperAdminAssignment,
+import type {
+  SuperAdminClassroom,
+  SuperAdminExam,
+  SuperAdminAssignment,
 } from "@/components/SuperAdminResourcesPanel";
-import AdminClassroomsPanel from "@/components/AdminClassroomsPanel";
-import SuperAdminAuditLogsPanel from "@/components/SuperAdminAuditLogsPanel";
+
+const SuperAdminResourcesPanel = dynamic(() => import("@/components/SuperAdminResourcesPanel"), {
+  ssr: false,
+  loading: () => (
+    <div className="p-8 text-center text-sm text-slate-400">Đang tải quản lý tài nguyên...</div>
+  ),
+});
+const AdminClassroomsPanel = dynamic(() => import("@/components/AdminClassroomsPanel"), {
+  ssr: false,
+  loading: () => (
+    <div className="p-8 text-center text-sm text-slate-400">Đang tải danh sách lớp học...</div>
+  ),
+});
+const SuperAdminAuditLogsPanel = dynamic(() => import("@/components/SuperAdminAuditLogsPanel"), {
+  ssr: false,
+  loading: () => (
+    <div className="p-8 text-center text-sm text-slate-400">Đang tải nhật ký hệ thống...</div>
+  ),
+});
 import {
   ALL_TEACHER_PERMISSIONS,
   EMPTY_TEACHER_PERMISSIONS,
@@ -493,7 +511,7 @@ export default function AdminUsersPage() {
       <header className="bg-[#172554] text-white sticky top-0 z-30 shadow-md">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-purple-500 flex items-center justify-center shadow">
+            <div className="w-9 h-9 rounded-lg bg-teal-500 flex items-center justify-center shadow">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
@@ -898,7 +916,7 @@ export default function AdminUsersPage() {
                             Super Admin
                           </span>
                         ) : u.role === "admin" ? (
-                          <span className="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-purple-50 text-purple-700">
+                          <span className="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-teal-50 text-teal-700">
                             Admin
                           </span>
                         ) : u.role === "teacher" ? (
@@ -918,7 +936,7 @@ export default function AdminUsersPage() {
                               {enabledPerms.map((p) => (
                                 <span
                                   key={p.key}
-                                  className="inline-block px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-50 text-indigo-700"
+                                  className="inline-block px-2 py-0.5 rounded-md text-[11px] font-medium bg-blue-50 text-blue-700"
                                 >
                                   {p.shortLabel}
                                 </span>
@@ -950,7 +968,7 @@ export default function AdminUsersPage() {
                             )}
                             <button
                               onClick={() => openRenameUser(u)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
                               title="Đổi họ và tên"
                             >
                               <Pencil className="w-4 h-4" />
@@ -1068,7 +1086,7 @@ export default function AdminUsersPage() {
           >
             <div className="flex items-start justify-between gap-3 mb-4">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
                   <Pencil className="w-4 h-4" />
                 </div>
                 <div>

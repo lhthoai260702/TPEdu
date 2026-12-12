@@ -284,7 +284,7 @@ function ClassDetailContent({
               <button
                 type="button"
                 onClick={() => setShowQuizSetup(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-sm font-bold shadow-sm transition cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
                 title="Tạo trò chơi đua tốc độ lấy điểm cho cả lớp và xuất Excel"
               >
                 <Trophy className="w-4 h-4" />
@@ -323,7 +323,7 @@ function ClassDetailContent({
             .map((g) => (
             <div
               key={`active-${g.id}`}
-              className="rounded-2xl bg-gradient-to-r from-indigo-950 via-violet-950 to-slate-900 text-white p-4 sm:p-5 border border-amber-400/50 shadow-lg flex flex-wrap items-center justify-between gap-3"
+              className="rounded-2xl bg-azota-800 text-white p-4 sm:p-5 border border-amber-400/45 shadow-sm flex flex-wrap items-center justify-between gap-3"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-11 h-11 rounded-2xl bg-amber-400/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
@@ -337,7 +337,7 @@ function ClassDetailContent({
                   <div className="font-extrabold text-base sm:text-lg truncate mt-1">
                     {g.title}
                   </div>
-                  <div className="text-xs text-indigo-200/85">
+                  <div className="text-xs text-blue-200/85">
                     Mã phòng: <strong className="font-mono text-amber-300">{g.code}</strong> ·{" "}
                     {g.question_count} câu · {g.participant_count} học sinh đã tham gia
                   </div>
@@ -548,7 +548,7 @@ function ClassDetailContent({
                         </span>
                         <Link
                           href={`/admin/classes/${id}/quiz-game/${g.code}`}
-                          className="font-bold text-sm text-slate-800 hover:text-indigo-700 truncate"
+                          className="font-bold text-sm text-slate-800 hover:text-blue-700 truncate"
                         >
                           {g.title}
                         </Link>
@@ -577,7 +577,7 @@ function ClassDetailContent({
                         className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
                           g.status === "active"
                             ? "bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold"
-                            : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700"
+                            : "bg-blue-50 hover:bg-blue-100 text-blue-700"
                         }`}
                       >
                         <ExternalLink className="w-3.5 h-3.5" />

@@ -482,13 +482,13 @@ export default function MarbleRaceStage({
   return (
     <div className="w-full h-full flex flex-col items-center justify-between gap-3">
       {/* Live Leader Bar */}
-      <div className="w-full max-w-[760px] flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-violet-950/70 border border-violet-400/25 text-xs">
-        <div className="flex items-center gap-2 text-violet-200 font-semibold">
+      <div className="w-full max-w-[760px] flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-sky-950/70 border border-sky-400/25 text-xs">
+        <div className="flex items-center gap-2 text-sky-200 font-semibold">
           <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
           <span>
             {isRunning
               ? leadingNames.length > 0
-                ? `Sắp rớt đích: ${leadingNames.map((n, i) => `#${i + 1} ${n}`).join("  ·  ")}`
+                ? `Sắp rớt đích: ${leadingNames.map((n, i) => `#${i + 1} ${n}`).join(" · ")}`
                 : "Các viên bi đang lăn xuống..."
               : `Đường đua bi sẵn sàng (${students.length} viên bi) — Viên nào rớt cổng đáy trước sẽ được chọn!`}
           </span>
@@ -499,7 +499,7 @@ export default function MarbleRaceStage({
       </div>
 
       {/* Marble Physics Canvas */}
-      <div className="w-full max-w-[760px] flex justify-center rounded-2xl overflow-hidden border-2 border-violet-400/35 shadow-[0_0_35px_rgba(139,92,246,0.22)] bg-slate-950">
+      <div className="w-full max-w-[760px] flex justify-center rounded-2xl overflow-hidden border-2 border-sky-400/35 bg-slate-950">
         <canvas ref={canvasRef} className="max-h-[64vh] w-auto max-w-full h-auto block" />
       </div>
 
@@ -509,7 +509,7 @@ export default function MarbleRaceStage({
           type="button"
           disabled={isRunning || students.length === 0}
           onClick={onRequestStart}
-          className="inline-flex items-center gap-2 px-8 py-3 rounded-2xl bg-gradient-to-r from-fuchsia-400 via-amber-400 to-orange-400 hover:from-fuchsia-300 hover:to-orange-300 disabled:opacity-50 text-slate-950 font-extrabold text-sm sm:text-base shadow-lg shadow-amber-500/30 transition cursor-pointer"
+          className="inline-flex items-center gap-2 px-8 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-extrabold text-sm sm:text-base shadow-lg transition cursor-pointer"
         >
           <CircleDot className="w-5 h-5" />
           <span>

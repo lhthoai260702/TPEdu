@@ -350,11 +350,11 @@ export default function NewExamPage() {
                   onClick={() => setShowAnswers(3)}
                   className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
                     showAnswers === 3
-                      ? "border-indigo-500 bg-indigo-50/80 text-indigo-950 ring-1 ring-indigo-500"
+                      ? "border-blue-500 bg-blue-50/80 text-blue-950 ring-1 ring-blue-500"
                       : "border-slate-200 hover:border-slate-300 text-slate-600"
                   }`}
                 >
-                  <Clock className="w-4 h-4 shrink-0 mt-0.5 text-indigo-600" />
+                  <Clock className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
                   <div>
                     <div className="text-xs font-bold">Mở HDG sau hạn nộp</div>
                     <div className="text-[11px] opacity-80 mt-0.5">
@@ -412,7 +412,7 @@ export default function NewExamPage() {
                       setShuffleParts(["I", "II", "III"]);
                     }
                   }}
-                  className="w-4 h-4 accent-indigo-600 rounded"
+                  className="w-4 h-4 accent-blue-600 rounded"
                 />
                 <span>Trộn câu hỏi &amp; đáp án theo phần đã chọn</span>
               </label>
@@ -443,8 +443,8 @@ export default function NewExamPage() {
                         }}
                         className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer ${
                           active
-                            ? "bg-indigo-600 border-indigo-600 text-white"
-                            : "bg-white border-slate-200 text-slate-600 hover:border-indigo-300"
+                            ? "bg-blue-600 border-blue-600 text-white"
+                            : "bg-white border-slate-200 text-slate-600 hover:border-blue-300"
                         }`}
                       >
                         {part.label}

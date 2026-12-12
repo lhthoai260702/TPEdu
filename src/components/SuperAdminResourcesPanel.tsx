@@ -494,7 +494,7 @@ export default function SuperAdminResourcesPanel({
           {activeTab === "classrooms" ? (
             <BookOpen className="w-5 h-5 text-blue-600" />
           ) : activeTab === "exams" ? (
-            <FileText className="w-5 h-5 text-indigo-600" />
+            <FileText className="w-5 h-5 text-blue-600" />
           ) : (
             <ClipboardList className="w-5 h-5 text-emerald-600" />
           )}
@@ -595,7 +595,7 @@ export default function SuperAdminResourcesPanel({
                       <button
                         type="button"
                         onClick={() => setSelectedClassStats(c)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition cursor-pointer"
                         title="Xem thống kê & tổng hợp điểm lớp"
                       >
                         <BarChart3 className="w-3.5 h-3.5" />
@@ -618,7 +618,7 @@ export default function SuperAdminResourcesPanel({
                           setClassGradeDraft(c.grade || "");
                           setClassYearDraft(c.academic_year || "");
                         }}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
                         title="Sửa thông tin lớp"
                       >
                         <Pencil className="w-4 h-4" />
@@ -692,7 +692,7 @@ export default function SuperAdminResourcesPanel({
                           {e.classroom_names.map((cn) => (
                             <span
                               key={cn}
-                              className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-medium text-[11px]"
+                              className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-medium text-[11px]"
                             >
                               {cn}
                             </span>
@@ -723,7 +723,7 @@ export default function SuperAdminResourcesPanel({
                           mode === 1
                             ? "bg-emerald-50 border-emerald-200 text-emerald-700"
                             : mode === 3
-                              ? "bg-indigo-50 border-indigo-200 text-indigo-700"
+                              ? "bg-blue-50 border-blue-200 text-blue-700"
                               : mode === 2
                                 ? "bg-blue-50 border-blue-200 text-blue-700"
                                 : "bg-amber-50 border-amber-200 text-amber-700"
@@ -768,7 +768,7 @@ export default function SuperAdminResourcesPanel({
                             setEditingExam(e);
                             setExamTitleDraft(e.title);
                           }}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
                           title="Đổi tên đề thi"
                         >
                           <Pencil className="w-4 h-4" />
@@ -875,7 +875,7 @@ export default function SuperAdminResourcesPanel({
                           setAssignmentDueDraft(a.due_date || "");
                           setAssignmentMaxScoreDraft(String(a.max_score || 10));
                         }}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
                         title="Sửa bài tập"
                       >
                         <Pencil className="w-4 h-4" />
