@@ -49,7 +49,7 @@ export default function LoginPage() {
           <img
             src="/school-logo.png"
             alt="Logo Trường THCS và THPT Tân Phước"
-            className="w-16 h-16 rounded-full object-contain bg-white shadow-sm ring-2 ring-slate-100 mb-3"
+            className="w-16 h-16 object-contain drop-shadow-sm mb-3"
           />
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">TPEdu</h1>
           <p className="text-xs text-slate-500 mt-0.5">

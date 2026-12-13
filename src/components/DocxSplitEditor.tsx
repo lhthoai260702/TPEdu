@@ -300,7 +300,7 @@ export default function DocxSplitEditor({
             <img
               src="/school-logo.png"
               alt="Logo Trường THCS và THPT Tân Phước"
-              className="w-8 h-8 rounded-full object-contain bg-white ring-1 ring-slate-200 shrink-0"
+              className="w-8 h-8 object-contain shrink-0"
             />
             <span className="hidden sm:inline">TPEdu</span>
           </Link>

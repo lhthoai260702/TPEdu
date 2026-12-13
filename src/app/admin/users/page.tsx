@@ -514,7 +514,7 @@ export default function AdminUsersPage() {
             <img
               src="/school-logo.png"
               alt="Logo Trường THCS và THPT Tân Phước"
-              className="w-9 h-9 rounded-full bg-white p-0.5 object-contain shadow shrink-0"
+              className="w-9 h-9 object-contain drop-shadow-sm shrink-0"
             />
             <div>
               <div className="font-bold text-base leading-none">TPEdu</div>

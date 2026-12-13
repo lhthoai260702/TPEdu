@@ -701,7 +701,7 @@ export default function TakeExamPage() {
               <img
                 src="/school-logo.png"
                 alt="Logo Trường THCS và THPT Tân Phước"
-                className="w-5 h-5 rounded-full object-contain bg-white shrink-0"
+                className="w-5 h-5 object-contain shrink-0"
               />
               <span>TPEdu · Phòng thi trực tuyến</span>
             </div>

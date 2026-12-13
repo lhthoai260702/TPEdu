@@ -721,7 +721,7 @@ export default function StudentPortalPage() {
             <img
               src="/school-logo.png"
               alt="Logo Trường THCS và THPT Tân Phước"
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-contain bg-white ring-1 ring-slate-200 shrink-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow-xs shrink-0"
             />
             <div className="min-w-0">
               <div className="font-extrabold text-slate-900 text-base tracking-tight leading-none">

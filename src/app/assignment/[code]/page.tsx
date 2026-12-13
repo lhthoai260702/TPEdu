@@ -233,7 +233,7 @@ export default function SubmitAssignmentPage() {
               <img
                 src="/school-logo.png"
                 alt="Logo Trường THCS và THPT Tân Phước"
-                className="w-5 h-5 rounded-full object-contain bg-white p-0.5 shrink-0"
+                className="w-5 h-5 object-contain shrink-0"
               />
               <span>TPEdu · Nộp bài tập trực tuyến</span>
             </div>
