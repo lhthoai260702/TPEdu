@@ -196,12 +196,12 @@ export async function POST(
   const newStreak = isFullCorrect ? participant.streak + 1 : 0;
   const newMaxStreak = Math.max(participant.max_streak, newStreak);
 
-  // Ranking Score: 100 base points per correct question + integer time bonus (0..50)
+  // Ranking Score: prioritize accuracy (100 base pts/question) with small speed tie-breaker (0..15)
   let speedPoints = 0;
   if (accuracyRatio > 0) {
     const basePts = Math.round(100 * accuracyRatio);
     const timeFactor = Math.max(0, 1 - timeMs / 30_000);
-    const timeBonus = Math.round(50 * accuracyRatio * timeFactor);
+    const timeBonus = Math.round(15 * accuracyRatio * timeFactor);
     speedPoints = basePts + timeBonus;
   }
 
@@ -271,7 +271,7 @@ export async function POST(
             speed_score, grade_score, total_time_ms, finished_at, joined_at
      FROM quiz_game_participants
      WHERE game_id = ?
-     ORDER BY speed_score DESC, correct_count DESC, total_time_ms ASC, joined_at ASC`,
+     ORDER BY grade_score DESC, correct_count DESC, speed_score DESC, total_time_ms ASC, joined_at ASC`,
     game.id
   );
   const controlMode: "auto" | "teacher" =

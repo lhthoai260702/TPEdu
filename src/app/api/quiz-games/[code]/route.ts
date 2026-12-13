@@ -159,7 +159,7 @@ export async function GET(
               speed_score, grade_score, total_time_ms, finished_at, joined_at
        FROM quiz_game_participants
        WHERE game_id = ?
-       ORDER BY speed_score DESC, correct_count DESC, total_time_ms ASC, joined_at ASC`,
+       ORDER BY grade_score DESC, correct_count DESC, speed_score DESC, total_time_ms ASC, joined_at ASC`,
       game.id
     ),
     db.get<{ c: number }>(

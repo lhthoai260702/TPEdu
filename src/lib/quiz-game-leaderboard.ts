@@ -182,8 +182,9 @@ export function buildQuizLeaderboardState(params: {
     });
 
     rows.sort((a, b) => {
-      if (b.speed_score !== a.speed_score) return b.speed_score - a.speed_score;
+      if (b.grade_score !== a.grade_score) return b.grade_score - a.grade_score;
       if (b.correct_count !== a.correct_count) return b.correct_count - a.correct_count;
+      if (b.speed_score !== a.speed_score) return b.speed_score - a.speed_score;
       if (a.total_time_ms !== b.total_time_ms) return a.total_time_ms - b.total_time_ms;
       return a.joined_at - b.joined_at;
     });
