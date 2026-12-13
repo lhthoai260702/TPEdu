@@ -9,7 +9,6 @@ import { type AssetItem } from "@/components/AzotaRichText";
 import ExamReviewList from "@/components/ExamReviewList";
 import { useDialog } from "@/components/DialogProvider";
 import {
-  GraduationCap,
   LogOut,
   Users,
   FileText,
@@ -719,9 +718,11 @@ export default function StudentPortalPage() {
             onClick={() => setActiveTab("overview")}
             className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
           >
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-azota-600 text-white flex items-center justify-center shrink-0">
-              <GraduationCap className="w-5 h-5" />
-            </div>
+            <img
+              src="/school-logo.png"
+              alt="Logo Trường THCS và THPT Tân Phước"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-contain bg-white ring-1 ring-slate-200 shrink-0"
+            />
             <div className="min-w-0">
               <div className="font-extrabold text-slate-900 text-base tracking-tight leading-none">
                 TPEdu

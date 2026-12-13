@@ -18,7 +18,6 @@ import {
   CheckCircle2,
   Copy,
   Check,
-  GraduationCap,
   ChevronLeft,
   ChevronRight,
   Loader2,
@@ -298,9 +297,11 @@ export default function DocxSplitEditor({
             href="/admin/exams"
             className="flex items-center gap-1.5 text-blue-700 font-bold text-base shrink-0"
           >
-            <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center">
-              <GraduationCap className="w-4 h-4" />
-            </div>
+            <img
+              src="/school-logo.png"
+              alt="Logo Trường THCS và THPT Tân Phước"
+              className="w-8 h-8 rounded-full object-contain bg-white ring-1 ring-slate-200 shrink-0"
+            />
             <span className="hidden sm:inline">TPEdu</span>
           </Link>
 

@@ -230,7 +230,11 @@ export default function SubmitAssignmentPage() {
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="p-4 sm:p-6 bg-azota-700 text-white">
             <div className="flex items-center gap-2 text-xs text-blue-100 mb-2">
-              <ClipboardList className="w-4 h-4 shrink-0" />
+              <img
+                src="/school-logo.png"
+                alt="Logo Trường THCS và THPT Tân Phước"
+                className="w-5 h-5 rounded-full object-contain bg-white p-0.5 shrink-0"
+              />
               <span>TPEdu · Nộp bài tập trực tuyến</span>
             </div>
             <h1 className="text-lg sm:text-xl font-bold break-words">{assignment.title}</h1>

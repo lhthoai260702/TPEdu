@@ -16,7 +16,6 @@ import {
 import { groupQuestionsByContext } from "@/lib/azota-markup";
 import {
   Clock,
-  GraduationCap,
   CheckCircle2,
   XCircle,
   Send,
@@ -699,7 +698,11 @@ export default function TakeExamPage() {
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm max-w-lg w-full overflow-hidden">
           <div className="p-5 sm:p-6 bg-blue-50/70 border-b border-blue-100">
             <div className="flex items-center gap-2 text-blue-700 text-xs font-bold uppercase tracking-wider mb-2">
-              <GraduationCap className="w-4 h-4 shrink-0" />
+              <img
+                src="/school-logo.png"
+                alt="Logo Trường THCS và THPT Tân Phước"
+                className="w-5 h-5 rounded-full object-contain bg-white shrink-0"
+              />
               <span>TPEdu · Phòng thi trực tuyến</span>
             </div>
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 break-words">{exam.title}</h1>

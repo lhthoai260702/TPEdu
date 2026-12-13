@@ -17,7 +17,6 @@ import {
   ScanLine,
   Users,
   LogOut,
-  GraduationCap,
   Menu,
   X,
   ShieldAlert,
@@ -203,9 +202,11 @@ export default function AdminShell({
         {/* Desktop Sidebar */}
         <aside className="hidden md:flex md:flex-col w-64 h-screen sticky top-0 bg-[#172554] text-white shrink-0 shadow-xl">
           <div className="h-16 px-5 flex items-center gap-3 border-b border-white/10">
-            <div className="w-9 h-9 rounded-lg bg-blue-500 flex items-center justify-center shadow">
-              <GraduationCap className="w-5 h-5 text-white" />
-            </div>
+            <img
+              src="/school-logo.png"
+              alt="Logo Trường THCS và THPT Tân Phước"
+              className="w-9 h-9 rounded-full bg-white p-0.5 object-contain shadow shrink-0"
+            />
             <div>
               <div className="font-bold text-lg tracking-tight leading-none">TPEdu</div>
               <div className="text-[11px] text-blue-300 mt-0.5">Tân Phước · Giáo viên</div>
@@ -272,7 +273,11 @@ export default function AdminShell({
             <div className="w-64 bg-[#172554] text-white flex flex-col h-full shadow-2xl">
               <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
                 <div className="flex items-center gap-2.5">
-                  <GraduationCap className="w-6 h-6 text-blue-400" />
+                  <img
+                    src="/school-logo.png"
+                    alt="Logo Trường THCS và THPT Tân Phước"
+                    className="w-8 h-8 rounded-full bg-white p-0.5 object-contain shadow shrink-0"
+                  />
                   <span className="font-bold text-lg">TPEdu</span>
                 </div>
                 <button onClick={() => setMobileOpen(false)} className="p-1 text-blue-200">

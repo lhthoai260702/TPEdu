@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { GraduationCap, Lock, AtSign } from "lucide-react";
+import { Lock, AtSign } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -46,9 +46,11 @@ export default function LoginPage() {
       <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-xl bg-azota-600 text-white flex items-center justify-center mb-3">
-            <GraduationCap className="w-6 h-6" />
-          </div>
+          <img
+            src="/school-logo.png"
+            alt="Logo Trường THCS và THPT Tân Phước"
+            className="w-16 h-16 rounded-full object-contain bg-white shadow-sm ring-2 ring-slate-100 mb-3"
+          />
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">TPEdu</h1>
           <p className="text-xs text-slate-500 mt-0.5">
             Đăng nhập vào hệ thống học tập trực tuyến

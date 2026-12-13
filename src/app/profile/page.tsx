@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowLeft,
-  GraduationCap,
   ShieldCheck,
   LogOut,
   Eye,
@@ -483,21 +482,11 @@ export default function ProfilePage() {
       <header className="bg-[#172554] text-white sticky top-0 z-30 shadow-md">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
           <Link href={roleMeta.homeHref} className="flex items-center gap-2.5">
-            <div
-              className={`w-9 h-9 rounded-lg flex items-center justify-center shadow ${
-                user.role === "superadmin"
-                  ? "bg-rose-500"
-                  : user.role === "admin"
-                    ? "bg-teal-500"
-                    : "bg-blue-500"
-              }`}
-            >
-              {user.role === "admin" || user.role === "superadmin" ? (
-                <ShieldCheck className="w-5 h-5" />
-              ) : (
-                <GraduationCap className="w-5 h-5" />
-              )}
-            </div>
+            <img
+              src="/school-logo.png"
+              alt="Logo Trường THCS và THPT Tân Phước"
+              className="w-9 h-9 rounded-full bg-white p-0.5 object-contain shadow shrink-0"
+            />
             <div>
               <div className="font-bold text-base leading-none">TPEdu</div>
               <div className="text-[11px] text-blue-200 mt-0.5">{roleMeta.portalSubtitle}</div>

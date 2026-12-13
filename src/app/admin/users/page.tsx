@@ -511,9 +511,11 @@ export default function AdminUsersPage() {
       <header className="bg-[#172554] text-white sticky top-0 z-30 shadow-md">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-teal-500 flex items-center justify-center shadow">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
+            <img
+              src="/school-logo.png"
+              alt="Logo Trường THCS và THPT Tân Phước"
+              className="w-9 h-9 rounded-full bg-white p-0.5 object-contain shadow shrink-0"
+            />
             <div>
               <div className="font-bold text-base leading-none">TPEdu</div>
               <div className="text-[11px] text-blue-200 mt-0.5">
