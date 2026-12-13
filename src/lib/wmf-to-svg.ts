@@ -1,214 +1,88 @@
 /**
  * Pure TypeScript Windows Metafile (.wmf) to SVG vector converter
- * tailored for MathType / Word OLE mathematical equations.
+ * tailored for MathType / Word OLE mathematical, chemistry, physics & THPT equations.
  */
 
-const SYMBOL_FONT_MAP: Record<number, string> = {
-  0x20: " ",
-  0x22: "∀",
-  0x24: "∃",
-  0x27: "∋",
-  0x2a: "∗",
-  0x2b: "+",
-  0x2d: "−",
-  0x3d: "=",
-  0x40: "≅",
-  0x41: "Α",
-  0x42: "Β",
-  0x43: "Χ",
-  0x44: "Δ",
-  0x45: "Ε",
-  0x46: "Φ",
-  0x47: "Γ",
-  0x48: "Η",
-  0x49: "Ι",
-  0x4a: "ϑ",
-  0x4b: "Κ",
-  0x4c: "Λ",
-  0x4d: "Μ",
-  0x4e: "Ν",
-  0x4f: "Ο",
-  0x50: "Π",
-  0x51: "Θ",
-  0x52: "Ρ",
-  0x53: "Σ",
-  0x54: "Τ",
-  0x55: "Υ",
-  0x56: "ς",
-  0x57: "Ω",
-  0x58: "Ξ",
-  0x59: "Ψ",
-  0x5a: "Ζ",
-  0x5c: "∴",
-  0x5e: "⊥",
-  0x61: "α",
-  0x62: "β",
-  0x63: "χ",
-  0x64: "δ",
-  0x65: "ε",
-  0x66: "φ",
-  0x67: "γ",
-  0x68: "η",
-  0x69: "ι",
-  0x6a: "ϕ",
-  0x6b: "κ",
-  0x6c: "λ",
-  0x6d: "μ",
-  0x6e: "ν",
-  0x6f: "ο",
-  0x70: "π",
-  0x71: "θ",
-  0x72: "ρ",
-  0x73: "σ",
-  0x74: "τ",
-  0x75: "υ",
-  0x76: "ϖ",
-  0x77: "ω",
-  0x78: "ξ",
-  0x79: "ψ",
-  0x7a: "ζ",
-  0x7e: "∼",
-  0xa1: "ϒ",
-  0xa2: "′",
-  0xa3: "≤",
-  0xa4: "⁄",
-  0xa5: "∞",
-  0xa6: "ƒ",
-  0xab: "↔",
-  0xac: "←",
-  0xad: "↑",
-  0xae: "→",
-  0xaf: "↓",
-  0xb0: "°",
-  0xb1: "±",
-  0xb2: "″",
-  0xb3: "≥",
-  0xb4: "×",
-  0xb5: "∝",
-  0xb6: "∂",
-  0xb7: "·",
-  0xb8: "÷",
-  0xb9: "≠",
-  0xba: "≡",
-  0xbb: "≈",
-  0xbc: "…",
-  0xbd: "│",
-  0xbe: "─",
-  0xc0: "ℵ",
-  0xc1: "ℑ",
-  0xc2: "ℜ",
-  0xc4: "⊗",
-  0xc5: "⊕",
-  0xc6: "∅",
-  0xc7: "∩",
-  0xc8: "∪",
-  0xc9: "⊃",
-  0xca: "⊇",
-  0xcb: "⊄",
-  0xcc: "⊂",
-  0xcd: "⊆",
-  0xce: "∈",
-  0xcf: "∉",
-  0xd0: "∠",
-  0xd1: "∇",
-  0xd5: "∏",
-  0xd6: "√",
-  0xd7: "⋅",
-  0xd8: "¬",
-  0xd9: "∧",
-  0xda: "∨",
-  0xdb: "⇔",
-  0xdc: "⇐",
-  0xdd: "⇑",
-  0xde: "⇒",
-  0xdf: "⇓",
-  0xe0: "◊",
-  0xe1: "⟨",
-  0xe5: "∑",
-  0xe6: "⎛",
-  0xe7: "⎜",
-  0xe8: "⎝",
-  0xe9: "⎡",
-  0xea: "⎢",
-  0xeb: "⎣",
-  0xec: "⎧",
-  0xed: "⎨",
-  0xee: "⎩",
-  0xef: "⎪",
-  0xf1: "⟩",
-  0xf2: "∫",
-  0xf3: "⌠",
-  0xf4: "⎮",
-  0xf5: "⌡",
-  0xf6: "⎞",
-  0xf7: "⎟",
-  0xf8: "⎠",
-  0xf9: "⎤",
-  0xfa: "⎥",
-  0xfb: "⎦",
-  0xfc: "⎫",
-  0xfd: "⎬",
-  0xfe: "⎭",
-};
+import {
+  decodeSymbolBytes,
+  isMtExtraFont,
+  isSpecialSymbolFont,
+  isSymbolFont,
+} from "./symbol-fonts";
 
-const MT_EXTRA_FONT_MAP: Record<number, string> = {
-  0x20: " ",
-  0x23: "↔",
-  0x3c: "⟨",
-  0x3e: "⟩",
-  0x43: "∘",
-  0x44: "△",
-  0x49: "∩",
-  0x4c: "⋯",
-  0x4d: "⋮",
-  0x4e: "⋱",
-  0x4f: "⋰",
-  0x55: "∪",
-  0x61: "⏞",
-  0x62: "⏟",
-  0x63: "⌢",
-  0x64: "⌣",
-  0x66: "⌢",
-  0x68: "ℏ",
-  0x6b: "∠",
-  0x6c: "ℓ",
-  0x6d: "⋯",
-  0x6e: "⋮",
-  0x6f: "⋱",
-  0x70: "↔",
-  0x71: "←",
-  0x72: "→",
-  0x73: "↔",
-  0x74: "←",
-  0x75: "─",
-  0x76: "─",
-  0x77: "→",
-  0x7a: "⃗",
-  0xa1: "ℝ",
-  0xa2: "ℤ",
-  0xa3: "ℂ",
-  0xa4: "ℚ",
-  0xa5: "ℕ",
-};
+const MATH_FONT_STACK =
+  "Cambria Math, STIX Two Math, STIXGeneral, Apple Symbols, Segoe UI Symbol, DejaVu Sans, Times New Roman, serif";
 
 function decodeWmfText(bytes: Buffer, fontFace: string): string {
-  const isMtExtra = /mt\s*extra|euclid\s*extra/i.test(fontFace);
-  const isSymbol = !isMtExtra && /symbol/i.test(fontFace);
-  let out = "";
-  for (let i = 0; i < bytes.length; i++) {
-    const code = bytes[i];
-    if (code === 0) break;
-    if (isMtExtra && MT_EXTRA_FONT_MAP[code] !== undefined) {
-      out += MT_EXTRA_FONT_MAP[code];
-    } else if (isSymbol && SYMBOL_FONT_MAP[code] !== undefined) {
-      out += SYMBOL_FONT_MAP[code];
-    } else if (code === 0x2d && isSymbol) {
-      out += "−";
-    } else {
-      out += String.fromCharCode(code);
-    }
+  return decodeSymbolBytes(bytes, fontFace);
+}
+
+/**
+ * Renders crisp vector SVG chemical equilibrium / bidirectional arrows:
+ * - "harpoons-rl" (⇌, MT Extra 0x83): top harpoon pointing right, bottom harpoon pointing left
+ * - "harpoons-lr" (⇋, MT Extra 0x84): top harpoon pointing left, bottom harpoon pointing right
+ * - "arrows-lr"   (⇆, MT Extra 0x85): top arrow pointing left, bottom arrow pointing right
+ * - "arrows-rl"   (⇄, MT Extra 0x86): top arrow pointing right, bottom arrow pointing left
+ */
+function renderEquilibriumArrowSvg(
+  x1: number,
+  x2: number,
+  midY: number,
+  fontSize: number,
+  color: string,
+  variant: "harpoons-rl" | "harpoons-lr" | "arrows-lr" | "arrows-rl"
+): string {
+  const sw = Math.max(12, Math.round(fontSize * 0.048));
+  const gap = Math.max(24, Math.round(fontSize * 0.11));
+  const headLen = Math.max(38, Math.round(fontSize * 0.22));
+  const headH = Math.max(28, Math.round(fontSize * 0.14));
+  const topY = midY - gap;
+  const botY = midY + gap;
+  const startX = x1 + Math.round(sw * 0.6);
+  const endX = Math.max(startX + headLen + 20, x2 - Math.round(sw * 0.6));
+
+  const parts: string[] = [
+    `<line x1="${startX}" y1="${topY}" x2="${endX}" y2="${topY}" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" />`,
+    `<line x1="${startX}" y1="${botY}" x2="${endX}" y2="${botY}" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" />`,
+  ];
+
+  if (variant === "harpoons-rl") {
+    // Top harpoon pointing right (barb upward)
+    parts.push(
+      `<polyline points="${endX - headLen},${topY - headH} ${endX},${topY}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+    // Bottom harpoon pointing left (barb downward)
+    parts.push(
+      `<polyline points="${startX + headLen},${botY + headH} ${startX},${botY}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+  } else if (variant === "harpoons-lr") {
+    // Top harpoon pointing left (barb upward)
+    parts.push(
+      `<polyline points="${startX + headLen},${topY - headH} ${startX},${topY}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+    // Bottom harpoon pointing right (barb downward)
+    parts.push(
+      `<polyline points="${endX - headLen},${botY + headH} ${endX},${botY}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+  } else if (variant === "arrows-rl") {
+    const halfH = Math.round(headH * 0.72);
+    parts.push(
+      `<polyline points="${endX - headLen},${topY - halfH} ${endX},${topY} ${endX - headLen},${topY + halfH}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+    parts.push(
+      `<polyline points="${startX + headLen},${botY - halfH} ${startX},${botY} ${startX + headLen},${botY + halfH}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+  } else {
+    const halfH = Math.round(headH * 0.72);
+    parts.push(
+      `<polyline points="${startX + headLen},${topY - halfH} ${startX},${topY} ${startX + headLen},${topY + halfH}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+    parts.push(
+      `<polyline points="${endX - headLen},${botY - halfH} ${endX},${botY} ${endX - headLen},${botY + halfH}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`
+    );
   }
-  return out;
+
+  return parts.join("");
 }
 
 function renderVectorArrowSvg(
@@ -503,8 +377,8 @@ export function wmfToSvg(buf: Buffer): string {
           const hasDx = dxOff + len * 2 <= recordEnd;
 
           if (txt) {
-            const isMtExtra = /mt\s*extra|euclid\s*extra/i.test(curFont.face);
-            const isSymbol = !isMtExtra && /symbol/i.test(curFont.face);
+            const isMtExtra = isMtExtraFont(curFont.face);
+            const isSymbol = isSymbolFont(curFont.face);
             const isBaseline = (textAlign & 0x18) === 0x18;
             const baselineAttr = isBaseline ? "" : ` dominant-baseline="text-before-edge"`;
             const anchor =
@@ -515,18 +389,43 @@ export function wmfToSvg(buf: Buffer): string {
                 : "";
             const fontStyle = curFont.italic ? ' font-style="italic"' : "";
             const fontWeight = curFont.weight >= 600 ? ' font-weight="bold"' : "";
-            const fontFamily = /symbol|extra/i.test(curFont.face)
-              ? "Times New Roman, STIXGeneral, Cambria Math, serif"
+            const fontFamily = isSpecialSymbolFont(curFont.face)
+              ? MATH_FONT_STACK
               : "Times New Roman, Georgia, serif";
             const fontSize = Math.round(curFont.size * 0.92);
             const arrowMidY = isBaseline
               ? Math.round(y - curFont.size * 0.27)
               : Math.round(y + curFont.size * 0.55);
 
+            const eqVariant = (code: number) =>
+              code === 0x83 || code === 0x8f
+                ? "harpoons-rl"
+                : code === 0x84
+                ? "harpoons-lr"
+                : code === 0x85
+                ? "arrows-lr"
+                : code === 0x86
+                ? "arrows-rl"
+                : null;
+
             if (hasDx) {
               let cx = x;
               for (let i = 0; i < txt.length; i++) {
                 const code = rawBytes[i];
+                // Render crisp vector chemical equilibrium / bidirectional arrows for MT Extra 0x83-0x86
+                const eqVar = isMtExtra ? eqVariant(code) : null;
+                if (eqVar) {
+                  const dx = buf.readInt16LE(dxOff + i * 2);
+                  const maxViewX = winOrgX + (Math.abs(winExtX) || 1000) - Math.max(40, Math.round(curFont.size * 0.1));
+                  const desiredEnd = cx + Math.max(dx > 0 ? dx : Math.round(curFont.size * 1.1), Math.round(curFont.size * 0.95));
+                  const clampedEnd = Math.min(desiredEnd, maxViewX);
+                  elements.push(
+                    renderEquilibriumArrowSvg(cx, clampedEnd, arrowMidY, curFont.size, textColor, eqVar)
+                  );
+                  cx += dx;
+                  continue;
+                }
+
                 // Detect MathType Symbol extended arrow runs:
                 // e.g. [0xbe]+ 0xae (long ->), 0xac [0xbe]+ (long <-), 0xac [0xbe]+ 0xae (long <->), or [0xbe]+
                 if (
@@ -589,6 +488,14 @@ export function wmfToSvg(buf: Buffer): string {
                 cx += dx;
               }
               if (useCp) curX = cx;
+            } else if (isMtExtra && rawBytes.length === 1 && eqVariant(rawBytes[0])) {
+              const eqVar = eqVariant(rawBytes[0])!;
+              const maxViewX = winOrgX + (Math.abs(winExtX) || 1000) - Math.max(40, Math.round(curFont.size * 0.1));
+              const clampedEnd = Math.min(x + Math.round(curFont.size * 1.15), maxViewX);
+              elements.push(
+                renderEquilibriumArrowSvg(x, clampedEnd, arrowMidY, curFont.size, textColor, eqVar)
+              );
+              if (useCp) curX = clampedEnd;
             } else {
               elements.push(
                 `<text x="${x}" y="${y}" font-size="${fontSize}" font-family="${fontFamily}" fill="${textColor}"${fontStyle}${fontWeight}${anchor}${baselineAttr}>${escapeXml(
@@ -611,10 +518,13 @@ export function wmfToSvg(buf: Buffer): string {
         const y = buf.readInt16LE(p + 2 + paddedLen);
         const x = buf.readInt16LE(p + 4 + paddedLen);
         if (txt) {
+          const fontFamily = isSpecialSymbolFont(curFont.face)
+            ? MATH_FONT_STACK
+            : "Times New Roman, Georgia, serif";
           elements.push(
             `<text x="${x}" y="${y}" font-size="${Math.round(
               curFont.size * 0.92
-            )}" font-family="Times New Roman, Georgia, serif" fill="${textColor}">${escapeXml(
+            )}" font-family="${fontFamily}" fill="${textColor}">${escapeXml(
               txt
             )}</text>`
           );

@@ -5,6 +5,7 @@ import crypto from "crypto";
 import { wmfToSvg } from "./wmf-to-svg";
 import { emfToPng } from "./emf-to-png";
 import { uploadFile } from "./storage";
+import { decodeDocxRunText, decodeDocxSymTag } from "./symbol-fonts";
 
 export interface DocxAsset {
   type: "image" | "mathml" | "mathtype";
@@ -654,21 +655,45 @@ export async function convertDocxToAzota(
   let assetCounter = 0;
   const assets: Record<string, DocxAsset> = {};
 
+  function extractRunFont(rPrNode: OrderedNode | undefined): string {
+    if (!rPrNode) return "";
+    const rPrChildren = getChildren(rPrNode, "w:rPr");
+    const rFonts = findChild(rPrChildren, "w:rFonts");
+    if (!rFonts) return "";
+    return (
+      getAttr(rFonts, "w:ascii") ||
+      getAttr(rFonts, "w:hAnsi") ||
+      getAttr(rFonts, "w:cs") ||
+      ""
+    );
+  }
+
   async function processRun(runNode: OrderedNode, segments: Segment[]) {
     const children = getChildren(runNode, "w:r");
     const rPr = findChild(children, "w:rPr");
     const flags = extractRunFlags(rPr);
     const flagsKey = flags.join("");
+    const runFont = extractRunFont(rPr);
 
     for (const child of children) {
       const tag = getTagName(child);
       if (!tag || tag === "w:rPr") continue;
 
       if (tag === "w:t") {
-        const text = extractTextContent(getChildren(child, "w:t"));
+        const rawText = extractTextContent(getChildren(child, "w:t"));
+        const text = decodeDocxRunText(rawText, runFont);
         if (text) {
           segments.push({ kind: "text", text, flagsKey });
         }
+      } else if (tag === "w:sym") {
+        const symFont = getAttr(child, "w:font") || runFont || "Symbol";
+        const symChar = getAttr(child, "w:char") || "";
+        const decoded = decodeDocxSymTag(symFont, symChar);
+        if (decoded) {
+          segments.push({ kind: "text", text: decoded, flagsKey });
+        }
+      } else if (tag === "w:noBreakHyphen") {
+        segments.push({ kind: "text", text: "-", flagsKey });
       } else if (tag === "w:tab") {
         segments.push({ kind: "raw", text: "\t", flagsKey: "" });
       } else if (tag === "w:br" || tag === "w:cr") {
