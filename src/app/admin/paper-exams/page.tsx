@@ -1,11 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import AdminShell, { useTeacherAuth } from "@/components/AdminShell";
-import ExamMixerPanel from "@/components/ExamMixerPanel";
-import OmrGraderPanel from "@/components/OmrGraderPanel";
 import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import { Shuffle, ScanLine } from "lucide-react";
+
+const ExamMixerPanel = dynamic(() => import("@/components/ExamMixerPanel"), {
+  ssr: false,
+  loading: () => (
+    <div className="p-8 text-center text-sm text-slate-400">Đang tải công cụ trộn đề...</div>
+  ),
+});
+
+const OmrGraderPanel = dynamic(() => import("@/components/OmrGraderPanel"), {
+  ssr: false,
+  loading: () => (
+    <div className="p-8 text-center text-sm text-slate-400">Đang tải công cụ chấm phiếu OMR...</div>
+  ),
+});
 
 type PaperTab = "mixer" | "omr";
 
@@ -81,16 +94,8 @@ function PaperExamsContent() {
         )}
       </div>
 
-      {canMixer && (
-        <div className={activeTab === "mixer" ? "block" : "hidden"}>
-          <ExamMixerPanel />
-        </div>
-      )}
-      {canOmr && (
-        <div className={activeTab === "omr" ? "block" : "hidden"}>
-          <OmrGraderPanel />
-        </div>
-      )}
+      {canMixer && activeTab === "mixer" && <ExamMixerPanel />}
+      {canOmr && activeTab === "omr" && <OmrGraderPanel />}
     </div>
   );
 }

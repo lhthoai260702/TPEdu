@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/password-hash";
 import { getDb } from "@/lib/db";
 import { recordAuditLog } from "@/lib/audit-log";
 import {
@@ -117,7 +117,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const passwordHash = bcrypt.hashSync(password, 10);
+  const passwordHash = await hashPassword(password);
   const passwordEncrypted = encryptPasswordForVault(password);
   const permissionsJson =
     role === "teacher"
@@ -293,7 +293,7 @@ export async function PATCH(request: Request) {
         { status: 400 }
       );
     }
-    const passwordHash = bcrypt.hashSync(newPassword, 10);
+    const passwordHash = await hashPassword(newPassword);
     const passwordEncrypted = encryptPasswordForVault(newPassword);
     await db.run(
       "UPDATE users SET password_hash = ?, password_encrypted = ? WHERE id = ?",

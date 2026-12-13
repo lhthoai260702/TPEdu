@@ -1,13 +1,8 @@
-import { createClient, type Client, type InValue, type Row, type Transaction } from "@libsql/client";
-import path from "path";
-import fs from "fs";
-import bcrypt from "bcryptjs";
+import { createClient as createWebClient, type Client, type InValue, type Row, type Transaction } from "@libsql/client/web";
+import { hashPassword } from "./password-hash";
 import { encryptPasswordForVault } from "./password-vault";
 import { DEFAULT_THPT_SUBJECTS, GRADE_OPTIONS } from "./classroom-constants";
 import { splitMultipleChoiceOptions } from "./azota-markup";
-
-const DB_DIR = path.join(process.cwd(), "data");
-const DB_PATH = path.join(DB_DIR, "azota-lite.db");
 
 const SCHEMA_VERSION = 14;
 
@@ -103,7 +98,7 @@ function createDbClient(client: Client): DbClient {
   };
 }
 
-async function initSchema(db: DbClient) {
+async function initSchema(db: DbClient, skipLegacyMigrations = false) {
   await db.exec(`
     PRAGMA foreign_keys = ON;
 
@@ -371,6 +366,15 @@ async function initSchema(db: DbClient) {
     INSERT OR IGNORE INTO exam_classrooms (exam_id, classroom_id)
     SELECT id, classroom_id FROM exams WHERE classroom_id IS NOT NULL;
   `);
+
+  if (skipLegacyMigrations) {
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS _app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT OR REPLACE INTO _app_meta (key, value) VALUES ('migrate_v9_subjects_done', '1');
+      INSERT OR REPLACE INTO _app_meta (key, value) VALUES ('migrate_v11_repair_split_options_done', '1');
+    `);
+    return;
+  }
 
   // Safe migrations for existing databases created before multi-type exam support
   const quizGameCols = await db.all<{ name: string }>("PRAGMA table_info(quiz_games)");
@@ -718,8 +722,9 @@ async function performOneTimeResetV6IfNeeded(db: DbClient): Promise<boolean> {
   );
   if (flag?.value === "1") return false;
 
-  // Drop all application tables in strict child-to-parent FK order (100% Turso/LibSQL safe)
+  // Drop all application tables in a single batched exec (1 HTTP subrequest on Turso/Cloudflare Workers)
   const dropOrder = [
+    "audit_logs",
     "quiz_game_answers",
     "quiz_game_participants",
     "quiz_game_questions",
@@ -732,6 +737,8 @@ async function performOneTimeResetV6IfNeeded(db: DbClient): Promise<boolean> {
     "assignment_submissions",
     "assignments",
     "students",
+    "classroom_teachers",
+    "classroom_subjects",
     "classrooms",
     "sessions",
     "rate_limits",
@@ -739,9 +746,13 @@ async function performOneTimeResetV6IfNeeded(db: DbClient): Promise<boolean> {
     "users_old",
     "exam_questions_old",
   ];
-  for (const tbl of dropOrder) {
-    await db.run(`DROP TABLE IF EXISTS ${tbl}`);
-  }
+  await db.exec(
+    [
+      "PRAGMA foreign_keys = OFF;",
+      ...dropOrder.map((tbl) => `DROP TABLE IF EXISTS ${tbl};`),
+      "PRAGMA foreign_keys = ON;",
+    ].join("\n")
+  );
 
   return true;
 }
@@ -754,7 +765,7 @@ async function seedInitialAdminsV6(db: DbClient) {
     "INSERT OR IGNORE INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
     "Super Admin",
     "superadmin",
-    bcrypt.hashSync(superadminPassword, 10),
+    await hashPassword(superadminPassword),
     encryptPasswordForVault(superadminPassword),
     "superadmin"
   );
@@ -763,7 +774,7 @@ async function seedInitialAdminsV6(db: DbClient) {
     "INSERT OR IGNORE INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
     "Quản trị viên",
     "admin",
-    bcrypt.hashSync(adminPassword, 10),
+    await hashPassword(adminPassword),
     encryptPasswordForVault(adminPassword),
     "admin"
   );
@@ -783,7 +794,7 @@ async function ensureAdminUser(db: DbClient) {
       "INSERT OR IGNORE INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
       "Super Admin",
       "superadmin",
-      bcrypt.hashSync(superPw, 10),
+      await hashPassword(superPw),
       encryptPasswordForVault(superPw),
       "superadmin"
     );
@@ -795,7 +806,7 @@ async function ensureAdminUser(db: DbClient) {
   if (!existing) {
     const initialAdminPassword =
       process.env.ADMIN_INITIAL_PASSWORD || "*2iBf35&a8znCz#$";
-    const adminHash = bcrypt.hashSync(initialAdminPassword, 10);
+    const adminHash = await hashPassword(initialAdminPassword);
     await db.run(
       "INSERT OR IGNORE INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, ?)",
       "Quản trị viên",
@@ -815,8 +826,8 @@ async function seedDemoData(db: DbClient) {
   const userCount = await db.get<{ count: number }>("SELECT COUNT(*) as count FROM users");
   if ((userCount?.count ?? 0) > 0) return;
 
-  const teacherHash = bcrypt.hashSync("123456", 10);
-  const studentHash = bcrypt.hashSync("123456", 10);
+  const teacherHash = await hashPassword("123456");
+  const studentHash = await hashPassword("123456");
 
   const teacherRes = await db.run(
     "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
@@ -1029,20 +1040,33 @@ async function seedDemoData(db: DbClient) {
   );
 }
 
-function getRawClient(): Client {
+async function getRawClient(): Promise<Client> {
   if (!global.__azotaLibsqlClient) {
     const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
     if (tursoUrl) {
-      global.__azotaLibsqlClient = createClient({
+      // Use HTTP/Web client so Cloudflare Workers never loads native SQLite bindings
+      global.__azotaLibsqlClient = createWebClient({
         url: tursoUrl,
         authToken: process.env.TURSO_AUTH_TOKEN?.trim(),
       });
     } else {
-      if (!fs.existsSync(DB_DIR)) {
-        fs.mkdirSync(DB_DIR, { recursive: true });
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(
+          "Thiếu biến môi trường TURSO_DATABASE_URL trên Production. Vui lòng cấu hình TURSO_DATABASE_URL và TURSO_AUTH_TOKEN trong Cloudflare Workers."
+        );
       }
-      global.__azotaLibsqlClient = createClient({
-        url: `file:${DB_PATH}`,
+      const [{ createClient: createNodeClient }, fs, path] = await Promise.all([
+        import("@libsql/client"),
+        import("fs"),
+        import("path"),
+      ]);
+      const dbDir = path.join(process.cwd(), "data");
+      const dbPath = path.join(dbDir, "azota-lite.db");
+      if (!fs.existsSync(dbDir)) {
+        fs.mkdirSync(dbDir, { recursive: true });
+      }
+      global.__azotaLibsqlClient = createNodeClient({
+        url: `file:${dbPath}`,
       });
     }
   }
@@ -1051,7 +1075,7 @@ function getRawClient(): Client {
 
 export async function getDb(): Promise<DbClient> {
   if (!global.__azotaDbClient) {
-    global.__azotaDbClient = createDbClient(getRawClient());
+    global.__azotaDbClient = createDbClient(await getRawClient());
   }
   const db = global.__azotaDbClient;
 
@@ -1060,8 +1084,6 @@ export async function getDb(): Promise<DbClient> {
       global.__azotaInitPromise = (async () => {
         if (!process.env.TURSO_DATABASE_URL?.trim()) {
           await db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
-        } else {
-          await db.exec("PRAGMA foreign_keys = ON;");
         }
 
         let currentVersion = 0;
@@ -1076,18 +1098,15 @@ export async function getDb(): Promise<DbClient> {
 
         if (currentVersion < SCHEMA_VERSION) {
           const didReset = await performOneTimeResetV6IfNeeded(db);
-          await initSchema(db);
+          await initSchema(db, didReset);
           if (didReset) {
             await seedInitialAdminsV6(db);
           } else {
             await ensureAdminUser(db);
           }
           await db.exec(
-            "CREATE TABLE IF NOT EXISTS _app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
-          );
-          await db.run(
-            "INSERT OR REPLACE INTO _app_meta (key, value) VALUES ('schema_version', ?)",
-            String(SCHEMA_VERSION)
+            `CREATE TABLE IF NOT EXISTS _app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT OR REPLACE INTO _app_meta (key, value) VALUES ('schema_version', '${SCHEMA_VERSION}');`
           );
         }
         global.__azotaSchemaVersion = SCHEMA_VERSION;

@@ -56,12 +56,12 @@ export async function GET(request: Request) {
     params.push(action);
   }
   if (from) {
-    conditions.push("date(created_at) >= date(?)");
-    params.push(from);
+    conditions.push("created_at >= ?");
+    params.push(`${from} 00:00:00`);
   }
   if (to) {
-    conditions.push("date(created_at) <= date(?)");
-    params.push(to);
+    conditions.push("created_at <= ?");
+    params.push(`${to} 23:59:59`);
   }
   if (q) {
     conditions.push(
@@ -140,7 +140,7 @@ export async function DELETE(request: Request) {
   } else if (olderThanDays > 0) {
     const days = Math.max(1, Math.floor(olderThanDays));
     const res = await db.run(
-      `DELETE FROM audit_logs WHERE datetime(created_at) < datetime('now', ?)`,
+      `DELETE FROM audit_logs WHERE created_at < datetime('now', ?)`,
       `-${days} days`
     );
     deleted = res.changes;

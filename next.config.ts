@@ -1,4 +1,9 @@
 import type { NextConfig } from "next";
+import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
+
+if (process.env.NODE_ENV === "development") {
+  initOpenNextCloudflareForDev();
+}
 
 const nextConfig: NextConfig = {
   images: {
@@ -29,6 +34,16 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/uploads/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+          },
+        ],
+      },
+      {
+        source: "/api/uploads/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           {

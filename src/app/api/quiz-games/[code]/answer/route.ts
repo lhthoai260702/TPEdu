@@ -46,8 +46,8 @@ export async function POST(
     `SELECT g.*, cl.name as classroom_name
      FROM quiz_games g
      JOIN classrooms cl ON cl.id = g.classroom_id
-     WHERE UPPER(g.code) = UPPER(?)`,
-    code
+     WHERE g.code = ?`,
+    code.trim().toUpperCase()
   );
 
   if (!game) {

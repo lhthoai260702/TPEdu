@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/password-hash";
 import { getDb } from "@/lib/db";
 import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser, isAdminRole } from "@/lib/auth";
@@ -207,11 +207,11 @@ export async function POST(
 
   // Pre-compute password hashes outside or cached in a map so repeated passwords are fast
   const passwordHashCache = new Map<string, string>();
-  function getPasswordHash(rawPassword: string): string {
+  async function getPasswordHash(rawPassword: string): Promise<string> {
     const pwd = rawPassword || "123456";
     let hashed = passwordHashCache.get(pwd);
     if (!hashed) {
-      hashed = bcrypt.hashSync(pwd, 10);
+      hashed = await hashPassword(pwd);
       passwordHashCache.set(pwd, hashed);
     }
     return hashed;
@@ -254,7 +254,7 @@ export async function POST(
           userId = existingUser.id;
         } else {
           const rawPwd = st.password || "123456";
-          const passwordHash = getPasswordHash(rawPwd);
+          const passwordHash = await getPasswordHash(rawPwd);
           const passwordEncrypted = encryptPasswordForVault(rawPwd);
           const userRes = await tx.run(
             insertUserSql,

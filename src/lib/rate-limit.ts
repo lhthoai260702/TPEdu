@@ -18,15 +18,15 @@ function getMemoryStore(): Map<string, RateLimitEntry> {
 }
 
 /**
- * Extracts client IP preferring trusted proxy headers (Vercel / Cloudflare)
+ * Extracts client IP preferring trusted proxy headers (Cloudflare / Vercel)
  * before falling back to generic x-forwarded-for.
  */
 export function getClientIp(request: Request): string {
-  const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
-  if (vercelIp) return vercelIp;
-
   const cfIp = request.headers.get("cf-connecting-ip")?.trim();
   if (cfIp) return cfIp;
+
+  const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (vercelIp) return vercelIp;
 
   const realIp = request.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;

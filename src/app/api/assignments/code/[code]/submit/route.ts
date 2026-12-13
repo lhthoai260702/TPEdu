@@ -94,8 +94,8 @@ export async function POST(
     `SELECT a.*, cl.name as classroom_name
      FROM assignments a
      LEFT JOIN classrooms cl ON cl.id = a.classroom_id
-     WHERE UPPER(a.share_code) = UPPER(?)`,
-    code
+     WHERE a.share_code = ?`,
+    code.trim().toUpperCase()
   );
 
   if (!assignment) {

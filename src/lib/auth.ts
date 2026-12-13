@@ -74,6 +74,8 @@ function shouldUseSecureCookie(request?: Request): boolean {
   if (process.env.COOKIE_SECURE === "true") return true;
   if (process.env.COOKIE_SECURE === "false") return false;
   if (request) {
+    const cfVisitor = request.headers.get("cf-visitor");
+    if (cfVisitor && cfVisitor.includes('"https"')) return true;
     const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
     if (proto === "https") return true;
     try {

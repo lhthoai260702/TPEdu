@@ -42,7 +42,7 @@ interface QuizGameRow {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ code: string }> }
 ) {
   const user = await getCurrentUser();
@@ -51,14 +51,20 @@ export async function GET(
   }
 
   const { code } = await context.params;
+  const normalizedCode = code.trim().toUpperCase();
+  const isLite = new URL(request.url).searchParams.get("lite") === "1";
   const db = await getDb();
 
   const game = await db.get<QuizGameRow>(
-    `SELECT g.*, cl.name as classroom_name
+    `SELECT g.id, g.classroom_id, g.teacher_id, g.title, g.code, g.status, g.is_published,
+            g.duration_minutes, g.shuffle_questions, g.show_answers, g.control_mode,
+            g.current_question_index, g.freeze_last_n, g.leaderboard_unfrozen,
+            g.selected_parts_json, ${isLite ? "'{}' as assets_json" : "g.assets_json"},
+            g.started_at, g.ends_at, g.created_at, cl.name as classroom_name
      FROM quiz_games g
      JOIN classrooms cl ON cl.id = g.classroom_id
-     WHERE UPPER(g.code) = UPPER(?)`,
-    code
+     WHERE g.code = ?`,
+    normalizedCode
   );
 
   if (!game) {
@@ -119,27 +125,48 @@ export async function GET(
     }
   }
 
-  const rawQuestions = await db.all<{
-    id: number;
-    order_index: number;
-    part: string;
-    question_type: "multiple_choice" | "true_false" | "short_answer";
-    content: string;
-    option_a: string;
-    option_b: string;
-    option_c: string;
-    option_d: string;
-    points: number;
-    correct_option?: string;
-  }>(
-    `SELECT id, order_index, part, question_type, content,
-            option_a, option_b, option_c, option_d, points
-            ${isTeacherOwner ? ", correct_option" : ""}
-     FROM quiz_game_questions
-     WHERE game_id = ?
-     ORDER BY order_index ASC`,
-    game.id
-  );
+  const [rawQuestions, participants, rosterCountRow] = await Promise.all([
+    db.all<{
+      id: number;
+      order_index: number;
+      part: string;
+      question_type: "multiple_choice" | "true_false" | "short_answer";
+      content: string;
+      option_a: string;
+      option_b: string;
+      option_c: string;
+      option_d: string;
+      points: number;
+      correct_option?: string;
+    }>(
+      isLite
+        ? `SELECT id, order_index, part, question_type, points
+                  ${isTeacherOwner ? ", correct_option" : ""}
+           FROM quiz_game_questions
+           WHERE game_id = ?
+           ORDER BY order_index ASC`
+        : `SELECT id, order_index, part, question_type, content,
+                  option_a, option_b, option_c, option_d, points
+                  ${isTeacherOwner ? ", correct_option" : ""}
+           FROM quiz_game_questions
+           WHERE game_id = ?
+           ORDER BY order_index ASC`,
+      game.id
+    ),
+    db.all<RawParticipantRow>(
+      `SELECT id, student_user_id, student_name, student_class, answers_json,
+              answered_count, correct_count, streak, max_streak,
+              speed_score, grade_score, total_time_ms, finished_at, joined_at
+       FROM quiz_game_participants
+       WHERE game_id = ?
+       ORDER BY speed_score DESC, correct_count DESC, total_time_ms ASC, joined_at ASC`,
+      game.id
+    ),
+    db.get<{ c: number }>(
+      "SELECT COUNT(*) as c FROM students WHERE classroom_id = ?",
+      game.classroom_id
+    ),
+  ]);
 
   const controlMode: "auto" | "teacher" =
     game.control_mode === "teacher" ? "teacher" : "auto";
@@ -152,19 +179,11 @@ export async function GET(
 
   // Deterministically shuffle question order per student when shuffle_questions is enabled (never in teacher control mode)
   const questions =
-    !isTeacherOwner && controlMode !== "teacher" && Boolean(game.shuffle_questions)
-      ? shuffleArray(rawQuestions, createSeededRng(game.id * 100003 + user.id * 7919))
-      : rawQuestions;
-
-  const participants = await db.all<RawParticipantRow>(
-    `SELECT id, student_user_id, student_name, student_class, answers_json,
-            answered_count, correct_count, streak, max_streak,
-            speed_score, grade_score, total_time_ms, finished_at, joined_at
-     FROM quiz_game_participants
-     WHERE game_id = ?
-     ORDER BY speed_score DESC, correct_count DESC, total_time_ms ASC, joined_at ASC`,
-    game.id
-  );
+    isLite
+      ? undefined
+      : !isTeacherOwner && controlMode !== "teacher" && Boolean(game.shuffle_questions)
+        ? shuffleArray(rawQuestions, createSeededRng(game.id * 100003 + user.id * 7919))
+        : rawQuestions;
 
   const lbState = buildQuizLeaderboardState({
     questions: rawQuestions.map((q) => ({
@@ -178,8 +197,27 @@ export async function GET(
     freezeLastN,
     leaderboardUnfrozen,
     status: game.status,
-    includeReplayFrames: isTeacherOwner,
+    includeReplayFrames: isTeacherOwner && !isLite,
   });
+
+  // Parse answers_json at most once per participant for stats & myProgress
+  const parsedAnswersByUserId = new Map<
+    number,
+    Record<string, { answer?: string; is_correct?: boolean; accuracy_ratio?: number }>
+  >();
+  if (isTeacherOwner || controlMode === "teacher") {
+    for (const p of participants) {
+      try {
+        const parsed = JSON.parse(p.answers_json || "{}");
+        parsedAnswersByUserId.set(
+          p.student_user_id,
+          parsed && typeof parsed === "object" ? parsed : {}
+        );
+      } catch {
+        parsedAnswersByUserId.set(p.student_user_id, {});
+      }
+    }
+  }
 
   // Count how many students answered the currently active question (for teacher-paced mode)
   // and build per-question answer distribution stats for the teacher screen
@@ -214,16 +252,7 @@ export async function GET(
     }
 
     for (const p of participants) {
-      let parsed: Record<
-        string,
-        { answer?: string; is_correct?: boolean; accuracy_ratio?: number }
-      > = {};
-      try {
-        parsed = JSON.parse(p.answers_json || "{}");
-      } catch {
-        parsed = {};
-      }
-      if (!parsed || typeof parsed !== "object") continue;
+      const parsed = parsedAnswersByUserId.get(p.student_user_id) || {};
 
       for (const [qKey, rec] of Object.entries(parsed)) {
         const q = qById.get(qKey);
@@ -290,21 +319,12 @@ export async function GET(
   } else if (controlMode === "teacher" && rawQuestions[currentQuestionIndex]) {
     const activeQId = String(rawQuestions[currentQuestionIndex].id);
     for (const p of participants) {
-      try {
-        const parsed = JSON.parse(p.answers_json || "{}");
-        if (parsed && typeof parsed === "object" && activeQId in parsed) {
-          currentQuestionAnsweredCount += 1;
-        }
-      } catch {
-        // ignore
+      const parsed = parsedAnswersByUserId.get(p.student_user_id);
+      if (parsed && activeQId in parsed) {
+        currentQuestionAnsweredCount += 1;
       }
     }
   }
-
-  const rosterCountRow = await db.get<{ c: number }>(
-    "SELECT COUNT(*) as c FROM students WHERE classroom_id = ?",
-    game.classroom_id
-  );
 
   let myProgress: {
     answered_count: number;
@@ -324,11 +344,14 @@ export async function GET(
 
     if (me) {
       const rankEntry = lbState.leaderboard.find((p) => p.student_user_id === user.id);
-      let parsedAnswers: Record<string, unknown> = {};
-      try {
-        parsedAnswers = JSON.parse(me.answers_json || "{}");
-      } catch {
-        parsedAnswers = {};
+      let parsedAnswers: Record<string, unknown> =
+        parsedAnswersByUserId.get(me.student_user_id) || {};
+      if (!parsedAnswersByUserId.has(me.student_user_id)) {
+        try {
+          parsedAnswers = JSON.parse(me.answers_json || "{}");
+        } catch {
+          parsedAnswers = {};
+        }
       }
       myProgress = {
         answered_count: me.answered_count,
@@ -345,11 +368,13 @@ export async function GET(
     }
   }
 
-  let assets: Record<string, unknown> = {};
-  try {
-    assets = JSON.parse(game.assets_json || "{}");
-  } catch {
-    assets = {};
+  let assets: Record<string, unknown> | undefined = undefined;
+  if (!isLite) {
+    try {
+      assets = JSON.parse(game.assets_json || "{}");
+    } catch {
+      assets = {};
+    }
   }
 
   return NextResponse.json({
@@ -379,13 +404,15 @@ export async function GET(
           : game.status === "waiting"
             ? game.duration_minutes * 60 * 1000
             : Math.max(0, game.ends_at - now),
-      total_questions: questions.length,
+      total_questions: rawQuestions.length,
       roster_count: rosterCountRow?.c ?? 0,
     },
-    assets,
-    questions: !isTeacherOwner && game.status === "waiting" ? [] : questions,
+    ...(assets !== undefined ? { assets } : {}),
+    ...(questions !== undefined
+      ? { questions: !isTeacherOwner && game.status === "waiting" ? [] : questions }
+      : {}),
     leaderboard: lbState.leaderboard,
-    replay_frames: lbState.replay_frames,
+    ...(lbState.replay_frames !== undefined ? { replay_frames: lbState.replay_frames } : {}),
     question_stats: isTeacherOwner ? questionStats : undefined,
     myProgress,
     isTeacher: isTeacherOwner,
@@ -413,8 +440,8 @@ export async function PATCH(
     control_mode?: string;
     current_question_index: number;
   }>(
-    "SELECT id, teacher_id, title, status, duration_minutes, control_mode, current_question_index FROM quiz_games WHERE UPPER(code) = UPPER(?)",
-    code
+    "SELECT id, teacher_id, title, status, duration_minutes, control_mode, current_question_index FROM quiz_games WHERE code = ?",
+    code.trim().toUpperCase()
   );
 
   if (!game || (!isAdminRole(user.role) && game.teacher_id !== user.id)) {
@@ -516,8 +543,8 @@ export async function DELETE(
   const db = await getDb();
 
   const game = await db.get<{ id: number; teacher_id: number; title: string }>(
-    "SELECT id, teacher_id, title FROM quiz_games WHERE UPPER(code) = UPPER(?)",
-    code
+    "SELECT id, teacher_id, title FROM quiz_games WHERE code = ?",
+    code.trim().toUpperCase()
   );
 
   if (!game || (!isAdminRole(user.role) && game.teacher_id !== user.id)) {

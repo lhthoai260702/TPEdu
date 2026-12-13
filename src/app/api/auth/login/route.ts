@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
+import {
+  hashPassword,
+  needsPasswordRehash,
+  verifyPassword,
+} from "@/lib/password-hash";
 import { getDb } from "@/lib/db";
 import { createSession, type UserRole } from "@/lib/auth";
 import { parseTeacherPermissions } from "@/lib/teacher-permissions";
@@ -11,7 +15,7 @@ import {
 } from "@/lib/rate-limit";
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-const MAX_IP_FAILURES = 10;
+const MAX_IP_FAILURES = 60; // Friendly for shared school Wi-Fi / computer labs while still blocking brute-force
 const MAX_ACCOUNT_IP_FAILURES = 5;
 
 export async function POST(request: Request) {
@@ -61,11 +65,11 @@ export async function POST(request: Request) {
       role: UserRole;
       permissions_json: string | null;
     }>(
-      "SELECT id, name, email, password_hash, role, permissions_json FROM users WHERE LOWER(email) = ?",
+      "SELECT id, name, email, password_hash, role, permissions_json FROM users WHERE email = ?",
       username
     );
 
-    if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+    if (!user || !(await verifyPassword(password, user.password_hash))) {
       await Promise.all([
         recordRateLimitFailure(ipFailKey, LOGIN_WINDOW_MS),
         recordRateLimitFailure(accountFailKey, LOGIN_WINDOW_MS),
@@ -74,6 +78,16 @@ export async function POST(request: Request) {
         { error: "Tên đăng nhập hoặc mật khẩu không chính xác." },
         { status: 401 }
       );
+    }
+
+    // Transparently upgrade legacy bcrypt hashes to native Web Crypto PBKDF2
+    if (needsPasswordRehash(user.password_hash)) {
+      try {
+        const upgradedHash = await hashPassword(password);
+        await db.run("UPDATE users SET password_hash = ? WHERE id = ?", upgradedHash, user.id);
+      } catch {
+        // non-fatal; user can still log in
+      }
     }
 
     // Only reset the per-account/IP counter on success; keep the IP-wide failure counter

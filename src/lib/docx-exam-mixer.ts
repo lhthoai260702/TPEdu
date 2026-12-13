@@ -2,8 +2,6 @@ import JSZip from "jszip";
 import { XMLBuilder, XMLParser } from "fast-xml-parser";
 import * as XLSX from "xlsx";
 import crypto from "crypto";
-import fs from "fs";
-import path from "path";
 
 export type MixPartType = "multiple_choice" | "true_false" | "short_answer" | "essay";
 

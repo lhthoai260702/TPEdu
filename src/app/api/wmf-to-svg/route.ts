@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import fs from "fs";
-import path from "path";
 import { wmfToSvg } from "@/lib/wmf-to-svg";
 import { getCurrentUser } from "@/lib/auth";
+import { readUploadedFile } from "@/lib/storage";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -13,34 +12,38 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const relPath = url.searchParams.get("path") || "";
 
-  // Restrict strictly to public/uploads/docx/ and .wmf/.emf files
-  if (!relPath.startsWith("/uploads/docx/") || relPath.includes("..") || relPath.includes("\0")) {
+  if (relPath.includes("..") || relPath.includes("\0")) {
     return NextResponse.json({ error: "Invalid path" }, { status: 400 });
   }
 
-  const allowedRoot = path.resolve(process.cwd(), "public", "uploads", "docx");
-  const fullPath = path.resolve(process.cwd(), "public", relPath.replace(/^\/+/, ""));
-  if (!fullPath.startsWith(allowedRoot + path.sep)) {
+  // Restrict strictly to uploads/docx/ (.wmf or .emf)
+  let relativeKey = "";
+  if (relPath.startsWith("/uploads/docx/")) {
+    relativeKey = relPath.slice("/uploads/".length);
+  } else if (relPath.startsWith("/api/uploads/docx/")) {
+    relativeKey = relPath.slice("/api/uploads/".length);
+  } else {
     return NextResponse.json({ error: "Invalid path" }, { status: 400 });
   }
 
-  const ext = path.extname(fullPath).toLowerCase();
-  if (ext !== ".wmf" && ext !== ".emf") {
+  const lower = relativeKey.toLowerCase();
+  if (!lower.endsWith(".wmf") && !lower.endsWith(".emf")) {
     return NextResponse.json({ error: "Unsupported file type" }, { status: 400 });
   }
 
-  if (!fs.existsSync(fullPath)) {
+  const file = await readUploadedFile(relativeKey);
+  if (!file) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const buf = fs.readFileSync(fullPath);
-  const svg = wmfToSvg(buf);
+  const svg = wmfToSvg(file.data);
 
   return new NextResponse(svg, {
     status: 200,
     headers: {
       "Content-Type": "image/svg+xml; charset=utf-8",
-      "Cache-Control": "no-cache",
+      "Cache-Control": "public, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

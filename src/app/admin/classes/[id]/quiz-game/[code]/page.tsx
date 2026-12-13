@@ -414,7 +414,7 @@ export default function TeacherQuizGameArenaPage() {
   const gameIsPublished = game?.is_published;
   const gameControlMode = game?.control_mode;
 
-  // Poll live leaderboard every 2s while lobby is open OR while active (paused during replay or hidden tab)
+  // Poll live leaderboard every 3.5s while lobby is open OR while active (paused during replay or hidden tab)
   useEffect(() => {
     if (!gameStatus || isReplaying) return;
     const shouldPoll =
@@ -422,7 +422,7 @@ export default function TeacherQuizGameArenaPage() {
     if (!shouldPoll) return;
     const iv = window.setInterval(() => {
       if (!document.hidden) loadState({ lite: true });
-    }, 2000);
+    }, 3500);
     const onVisChange = () => {
       if (!document.hidden) loadState({ lite: true });
     };

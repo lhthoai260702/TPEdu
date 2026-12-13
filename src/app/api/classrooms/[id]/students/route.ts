@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/password-hash";
 import { getDb } from "@/lib/db";
 import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser, invalidateUserSessions, isAdminRole } from "@/lib/auth";
@@ -217,7 +217,7 @@ export async function POST(
       linkedUserId = matchedUser.id;
     } else {
       const effectivePassword = rawPassword || "123456";
-      const passwordHash = bcrypt.hashSync(effectivePassword, 10);
+      const passwordHash = await hashPassword(effectivePassword);
       const passwordEncrypted = encryptPasswordForVault(effectivePassword);
       const userRes = await db.run(
         "INSERT INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, 'student')",
@@ -342,7 +342,7 @@ export async function PATCH(
       );
     }
 
-    const passwordHash = bcrypt.hashSync(newPassword, 10);
+    const passwordHash = await hashPassword(newPassword);
     const passwordEncrypted = encryptPasswordForVault(newPassword);
     const userRes = await db.run(
       "INSERT INTO users (name, email, password_hash, password_encrypted, role) VALUES (?, ?, ?, ?, 'student')",
@@ -382,7 +382,7 @@ export async function PATCH(
     );
   }
 
-  const passwordHash = bcrypt.hashSync(newPassword, 10);
+  const passwordHash = await hashPassword(newPassword);
   const passwordEncrypted = encryptPasswordForVault(newPassword);
   await db.run(
     "UPDATE users SET password_hash = ?, password_encrypted = ? WHERE id = ?",

@@ -294,7 +294,14 @@ const gameControlMode = game?.control_mode;
       gameStatus === "waiting" ||
       (gameStatus === "active" && (finished || gameControlMode === "teacher"));
     if (!shouldPoll) return;
-    const intervalMs = gameStatus === "waiting" || gameControlMode === "teacher" ? 1800 : 3000;
+    const baseIntervalMs =
+      gameStatus === "waiting"
+        ? 4000
+        : gameControlMode === "teacher"
+          ? 3500
+          : 10000;
+    // Spread requests across clients (±15% jitter) to avoid burst spikes on Cloudflare/Turso
+    const intervalMs = Math.round(baseIntervalMs * (0.85 + Math.random() * 0.3));
     const iv = window.setInterval(() => {
     if (!document.hidden) loadGame(false);
   }, intervalMs);

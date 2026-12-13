@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword, verifyPassword } from "@/lib/password-hash";
 import { getDb } from "@/lib/db";
 import { getCurrentUser, invalidateUserSessions, type UserRole } from "@/lib/auth";
 import { encryptPasswordForVault } from "@/lib/password-vault";
@@ -74,7 +74,7 @@ export async function PATCH(request: Request) {
         );
       }
 
-      if (!bcrypt.compareSync(currentPassword, userRow.password_hash)) {
+      if (!(await verifyPassword(currentPassword, userRow.password_hash))) {
         return NextResponse.json(
           { error: "Mật khẩu hiện tại không chính xác." },
           { status: 400 }
@@ -88,7 +88,7 @@ export async function PATCH(request: Request) {
         );
       }
 
-      newPasswordHash = bcrypt.hashSync(newPassword, 10);
+      newPasswordHash = await hashPassword(newPassword);
       newPasswordEncrypted = encryptPasswordForVault(newPassword);
     }
 

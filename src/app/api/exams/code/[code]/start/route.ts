@@ -32,8 +32,8 @@ export async function POST(
   }>(
     `SELECT id, teacher_id, classroom_id, duration_minutes, max_attempts, start_time, due_date
      FROM exams
-     WHERE UPPER(share_code) = UPPER(?) AND is_published = 1`,
-    code
+     WHERE share_code = ? AND is_published = 1`,
+    code.trim().toUpperCase()
   );
 
   if (!exam) {
