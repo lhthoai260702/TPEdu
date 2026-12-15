@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 
 // ============================================================================
 // Exact QM 2025 - A4 bubble geometry (normalized to the 4 outer corner squares)
@@ -368,7 +367,10 @@ export interface GradedSheetResult {
 // 1. Parse QM 2025 Answer Key Excel (Dap_an_excel_app_QM_2025.xlsx)
 // ============================================================================
 
-export function parseQm2025AnswerKeyExcel(arrayBuffer: ArrayBuffer): ParsedAnswerKeyBook {
+export async function parseQm2025AnswerKeyExcel(
+  arrayBuffer: ArrayBuffer
+): Promise<ParsedAnswerKeyBook> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: "array" });
   const sheetName = wb.SheetNames[0];
   if (!sheetName) {
@@ -1612,7 +1614,8 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
 // 6. Export Graded Results to Excel
 // ============================================================================
 
-export function exportGradesToExcel(results: GradedSheetResult[]): void {
+export async function exportGradesToExcel(results: GradedSheetResult[]): Promise<void> {
+  const XLSX = await import("xlsx");
   const header = [
     "STT",
     "Tên tệp ảnh",

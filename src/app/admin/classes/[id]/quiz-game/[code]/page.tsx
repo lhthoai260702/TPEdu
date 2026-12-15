@@ -433,20 +433,31 @@ export default function TeacherQuizGameArenaPage() {
     };
   }, [gameStatus, gameIsPublished, isReplaying, loadState]);
 
+  const timerExpiredFiredRef = useRef(false);
+
   // Smooth 1-second local countdown (only in auto mode)
   useEffect(() => {
-    if (gameStatus !== "active" || gameControlMode === "teacher") return;
+    if (gameStatus !== "active" || gameControlMode === "teacher") {
+      timerExpiredFiredRef.current = false;
+      return;
+    }
     const iv = window.setInterval(() => {
-      setRemainingMs((prev) => {
-        const next = Math.max(0, prev - 1000);
-        if (next === 0) {
-          loadState();
-        }
-        return next;
-      });
+      setRemainingMs((prev) => Math.max(0, prev - 1000));
     }, 1000);
     return () => window.clearInterval(iv);
-  }, [gameStatus, gameControlMode, loadState]);
+  }, [gameStatus, gameControlMode]);
+
+  useEffect(() => {
+    if (gameStatus !== "active" || gameControlMode === "teacher") return;
+    if (remainingMs > 0) {
+      timerExpiredFiredRef.current = false;
+      return;
+    }
+    if (!timerExpiredFiredRef.current) {
+      timerExpiredFiredRef.current = true;
+      loadState();
+    }
+  }, [remainingMs, gameStatus, gameControlMode, loadState]);
 
   function copyPlayLink() {
     const url = `${window.location.origin}/quiz-game/${code}`;

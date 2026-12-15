@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canShowExamAnswers, canShowExamScore, parseDueDateMs, parseStartTimeMs } from "@/lib/utils";
+import { finalizeExpiredAttemptsForUser } from "@/lib/exam-attempt-finalize";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -10,6 +11,7 @@ export async function GET() {
   }
 
   const db = await getDb();
+  await finalizeExpiredAttemptsForUser(db, user.id);
 
   const [classrooms, examHistoryRows, assignmentHistory] = await Promise.all([
     db.all<{ id: number }>(
@@ -155,13 +157,7 @@ export async function GET() {
         ...classIds
       ),
       (async () => {
-        await db.run(
-          `UPDATE quiz_games SET status = 'finished'
-           WHERE classroom_id IN (${placeholders}) AND status = 'active' AND COALESCE(control_mode, 'auto') != 'teacher' AND ends_at <= ?`,
-          ...classIds,
-          nowMs
-        );
-        return db.all<{
+        const rows = await db.all<{
           id: number;
           title: string;
           code: string;
@@ -190,6 +186,22 @@ export async function GET() {
           user.id,
           ...classIds
         );
+
+        // Only write UPDATE when an active auto-timed game has actually expired (avoids 30+ useless writes on page load)
+        const expiredGameIds = rows
+          .filter((g) => g.status === "active" && g.control_mode !== "teacher" && g.ends_at <= nowMs)
+          .map((g) => g.id);
+        if (expiredGameIds.length > 0) {
+          const expPlaceholders = expiredGameIds.map(() => "?").join(",");
+          await db.run(
+            `UPDATE quiz_games SET status = 'finished' WHERE id IN (${expPlaceholders}) AND status = 'active'`,
+            ...expiredGameIds
+          );
+          for (const g of rows) {
+            if (expiredGameIds.includes(g.id)) g.status = "finished";
+          }
+        }
+        return rows;
       })(),
     ]);
 

@@ -105,8 +105,13 @@ export function buildQuizLeaderboardState(params: {
         : participants.some((p) => p.answered_count > freezeThreshold)));
 
   const isFrozen = freezeTriggered && !leaderboardUnfrozen;
+  const needsReplayFrames = includeReplayFrames && effectiveFreezeN > 0 && leaderboardUnfrozen;
+  const needsAnswerParsing = isFrozen || needsReplayFrames;
 
   const parsedParticipants = participants.map((p) => {
+    if (!needsAnswerParsing) {
+      return { p, orderedRecords: [] as Array<{ qId: number; step: number; rec: StoredAnswerRecord }> };
+    }
     const answersMap = parseAnswersMap(p.answers_json);
     const orderedRecords = Object.entries(answersMap).map(([qIdStr, rec], idx) => {
       const qId = Number(qIdStr);

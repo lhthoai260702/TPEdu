@@ -57,6 +57,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "user.reset_password": "Đổi mật khẩu tài khoản",
   "user.delete": "Xóa tài khoản",
   "system.prune_logs": "Dọn nhật ký cũ",
+  "exam_archive.download": "Tải bản mã hóa đề trộn",
+  "exam_archive.delete": "Xóa bản lưu đề trộn",
 };
 
 /**

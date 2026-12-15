@@ -111,7 +111,10 @@ function ClassDetailContent({
   }, []);
 
   const loadData = useCallback(async () => {
-    const res = await fetch(`/api/classrooms/${id}`);
+    const [res, gamesRes] = await Promise.all([
+      fetch(`/api/classrooms/${id}`),
+      canClassroomGames ? fetch(`/api/classrooms/${id}/quiz-games`) : Promise.resolve(null),
+    ]);
     if (res.ok) {
       const data = await res.json();
       setClassroom(data.classroom);
@@ -120,13 +123,10 @@ function ClassDetailContent({
       }
       setStudents(data.students || []);
     }
-    if (canClassroomGames) {
-      const gamesRes = await fetch(`/api/classrooms/${id}/quiz-games`);
-      if (gamesRes.ok) {
-        const gData = await gamesRes.json();
-        setQuizGames(gData.games || []);
-      }
-    } else {
+    if (gamesRes && gamesRes.ok) {
+      const gData = await gamesRes.json();
+      setQuizGames(gData.games || []);
+    } else if (!canClassroomGames) {
       setQuizGames([]);
     }
   }, [id, canClassroomGames, onTitleChange]);

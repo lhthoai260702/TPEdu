@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/utils";
+import { clearClientCache } from "@/lib/client-cache";
 import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import { useDialog } from "@/components/DialogProvider";
 import type {
@@ -31,6 +32,15 @@ const SuperAdminAuditLogsPanel = dynamic(() => import("@/components/SuperAdminAu
     <div className="p-8 text-center text-sm text-slate-400">Đang tải nhật ký hệ thống...</div>
   ),
 });
+const SuperAdminExamArchivesPanel = dynamic(
+  () => import("@/components/SuperAdminExamArchivesPanel"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-8 text-center text-sm text-slate-400">Đang tải kho đề mã hóa...</div>
+    ),
+  }
+);
 import {
   ALL_TEACHER_PERMISSIONS,
   EMPTY_TEACHER_PERMISSIONS,
@@ -61,6 +71,7 @@ import {
   ClipboardList,
   Pencil,
   Activity,
+  Lock,
 } from "lucide-react";
 
 interface UserRecord {
@@ -189,11 +200,11 @@ export default function AdminUsersPage() {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<UserRecord | null>(null);
   const [mainTab, setMainTabState] = useState<
-    "users" | "classrooms" | "exams" | "assignments" | "audit_logs"
+    "users" | "classrooms" | "exams" | "assignments" | "audit_logs" | "exam_archives"
   >("users");
 
   const setMainTab = useCallback(
-    (next: "users" | "classrooms" | "exams" | "assignments" | "audit_logs") => {
+    (next: "users" | "classrooms" | "exams" | "assignments" | "audit_logs" | "exam_archives") => {
       setMainTabState(next);
       pushUrlParams({
         tab: next === "users" ? null : next,
@@ -214,7 +225,8 @@ export default function AdminUsersPage() {
         tabParam === "classrooms" ||
         tabParam === "exams" ||
         tabParam === "assignments" ||
-        tabParam === "audit_logs"
+        tabParam === "audit_logs" ||
+        tabParam === "exam_archives"
       ) {
         setMainTabState(tabParam);
       } else {
@@ -226,6 +238,7 @@ export default function AdminUsersPage() {
     return () => window.removeEventListener("popstate", syncTabFromUrl);
   }, []);
   const [auditLogCount, setAuditLogCount] = useState<number | null>(null);
+  const [examArchiveCount, setExamArchiveCount] = useState<number | null>(null);
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [allClassrooms, setAllClassrooms] = useState<SuperAdminClassroom[]>([]);
   const [classroomCount, setClassroomCount] = useState<number>(0);
@@ -296,21 +309,35 @@ export default function AdminUsersPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => r.json())
-      .then((d) => {
-        if (!d.user) {
+    let active = true;
+    Promise.all([
+      fetch("/api/auth/me").then((r) => r.json()),
+      fetch("/api/admin/users").then(async (r) => (r.ok ? r.json() : null)),
+    ])
+      .then(([d, usersData]) => {
+        if (!active) return;
+        if (!d?.user) {
           router.replace("/login");
         } else if (d.user.role !== "admin" && d.user.role !== "superadmin") {
           router.replace(d.user.role === "teacher" ? "/admin/dashboard-welcome" : "/student");
         } else {
           setCurrentUser(d.user);
-          loadUsers();
+          if (usersData) {
+            setUsers(usersData.users || []);
+          } else {
+            loadUsers();
+          }
           if (d.user.role === "superadmin") {
             loadResources();
           }
         }
+      })
+      .catch(() => {
+        if (active) router.replace("/login");
       });
+    return () => {
+      active = false;
+    };
   }, [router, loadUsers, loadResources]);
 
   async function handleCreateUser(e: React.FormEvent) {
@@ -496,6 +523,7 @@ export default function AdminUsersPage() {
   }
 
   async function handleLogout() {
+    clearClientCache();
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();
@@ -585,6 +613,12 @@ export default function AdminUsersPage() {
                       count: auditLogCount,
                       icon: Activity,
                     },
+                    {
+                      id: "exam_archives" as const,
+                      label: "Kho đề trộn",
+                      count: examArchiveCount,
+                      icon: Lock,
+                    },
                   ]
                 : []),
             ].map((item) => {
@@ -621,6 +655,14 @@ export default function AdminUsersPage() {
         {mainTab === "classrooms" &&
         (currentUser?.role === "superadmin" || currentUser?.role === "admin") ? (
           <AdminClassroomsPanel onCountChange={setClassroomCount} />
+        ) : mainTab === "exam_archives" && currentUser?.role === "superadmin" ? (
+          <SuperAdminExamArchivesPanel
+            onCountChange={setExamArchiveCount}
+            onToast={(msg) => {
+              setToastMsg(msg);
+              setTimeout(() => setToastMsg(""), 4000);
+            }}
+          />
         ) : mainTab === "audit_logs" && currentUser?.role === "superadmin" ? (
           <SuperAdminAuditLogsPanel
             onCountChange={setAuditLogCount}

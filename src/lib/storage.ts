@@ -221,7 +221,10 @@ export async function readUploadedFile(
     }
   }
 
-  // 3. Local dev fallback
+  // 3. Local dev fallback (skip dynamic fs import on production / Workers)
+  if (process.env.NODE_ENV === "production" || process.env.TURSO_DATABASE_URL?.trim()) {
+    return null;
+  }
   try {
     const [fs, path] = await Promise.all([import("fs"), import("path")]);
     const allowedRoot = path.resolve(process.cwd(), "public", "uploads");

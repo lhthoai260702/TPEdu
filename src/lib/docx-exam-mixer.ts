@@ -2410,10 +2410,10 @@ export async function generateMixedExamZip(
   bundleZip.file(excelFileName, excelBuf);
   fileNames.push(excelFileName);
 
+  // .docx and .xlsx files are already ZIP-compressed; STORE avoids wasting CPU/RAM re-compressing them
   const zipBuffer = await bundleZip.generateAsync({
     type: "nodebuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 },
+    compression: "STORE",
   });
 
   return {

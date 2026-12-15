@@ -146,53 +146,70 @@ export async function GET(
     ...examFilter.params
   );
 
-  const exams = await Promise.all(
-    rawExams.map(async (e) => {
-      const subs = await db.all<{
-        student_user_id: number | null;
-        student_name: string;
-        score: number;
-      }>(
-        `SELECT student_user_id, student_name, score
-         FROM exam_submissions
-         WHERE exam_id = ?
-           AND (
-             LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))
-             OR student_user_id IN (
-               SELECT s.user_id FROM students s WHERE s.classroom_id = ? AND s.user_id IS NOT NULL
-             )
-           )`,
-        e.id,
-        classroom!.name,
-        classroomId
+  const rawExamIds = rawExams.map((e) => e.id);
+  const allExamSubs =
+    rawExamIds.length > 0
+      ? await db.all<{
+          exam_id: number;
+          student_user_id: number | null;
+          student_name: string;
+          score: number;
+        }>(
+          `SELECT exam_id, student_user_id, student_name, score
+           FROM exam_submissions
+           WHERE exam_id IN (${rawExamIds.map(() => "?").join(",")})
+             AND (
+               LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))
+               OR student_user_id IN (
+                 SELECT s.user_id FROM students s WHERE s.classroom_id = ? AND s.user_id IS NOT NULL
+               )
+             )`,
+          ...rawExamIds,
+          classroom!.name,
+          classroomId
+        )
+      : [];
+
+  const subsByExamId = new Map<
+    number,
+    Array<{ student_user_id: number | null; student_name: string; score: number }>
+  >();
+  for (const s of allExamSubs) {
+    let arr = subsByExamId.get(s.exam_id);
+    if (!arr) {
+      arr = [];
+      subsByExamId.set(s.exam_id, arr);
+    }
+    arr.push(s);
+  }
+
+  const exams = rawExams.map((e) => {
+    const subs = subsByExamId.get(e.id) || [];
+    const studentKeys = new Set<string>();
+    for (const s of subs) {
+      studentKeys.add(
+        s.student_user_id
+          ? `u:${s.student_user_id}`
+          : `n:${(s.student_name || "").trim().toLowerCase()}`
       );
+    }
 
-      const studentKeys = new Set<string>();
-      for (const s of subs) {
-        studentKeys.add(
-          s.student_user_id
-            ? `u:${s.student_user_id}`
-            : `n:${(s.student_name || "").trim().toLowerCase()}`
-        );
-      }
+    const avgScore =
+      subs.length > 0
+        ? Math.round((subs.reduce((sum, s) => sum + s.score, 0) / subs.length) * 100) / 100
+        : null;
+    const maxScore = subs.length > 0 ? Math.max(...subs.map((s) => s.score)) : null;
+    const minScore = subs.length > 0 ? Math.min(...subs.map((s) => s.score)) : null;
 
-      const avgScore =
-        subs.length > 0
-          ? Math.round((subs.reduce((sum, s) => sum + s.score, 0) / subs.length) * 100) / 100
-          : null;
-      const maxScore = subs.length > 0 ? Math.max(...subs.map((s) => s.score)) : null;
-      const minScore = subs.length > 0 ? Math.min(...subs.map((s) => s.score)) : null;
-
-      return {
-        ...e,
-        submission_count: subs.length,
-        unique_students: studentKeys.size,
-        avg_score: avgScore,
-        max_score: maxScore,
-        min_score: minScore,
-      };
-    })
-  );
+    return {
+      ...e,
+      submission_count: subs.length,
+      unique_students: studentKeys.size,
+      avg_score: avgScore,
+      max_score: maxScore,
+      min_score: minScore,
+    };
+  });
 
   const assignments = await db.all(
     `SELECT a.id, a.title, a.share_code, COALESCE(a.subject_name, '') as subject_name,

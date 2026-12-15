@@ -35,8 +35,8 @@ export async function GET(
      FROM assignments a
      LEFT JOIN classrooms cl ON cl.id = a.classroom_id
      LEFT JOIN users u ON u.id = a.teacher_id
-     WHERE UPPER(a.share_code) = UPPER(?)`,
-    code
+     WHERE a.share_code = ?`,
+    code.trim().toUpperCase()
   );
 
   if (!assignment) {

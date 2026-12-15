@@ -107,8 +107,8 @@ export async function POST(request: Request) {
 
   const db = await getDb();
   const existing = await db.get(
-    "SELECT id FROM users WHERE LOWER(email) = ?",
-    username
+    "SELECT id FROM users WHERE email = ?",
+    username.trim().toLowerCase()
   );
   if (existing) {
     return NextResponse.json(
@@ -357,6 +357,7 @@ export async function DELETE(request: Request) {
           targetId
         );
   if (res.changes > 0 && targetUser) {
+    clearUserSessionCache(targetId);
     await recordAuditLog(db, {
       actor: currentUser,
       action: "user.delete",

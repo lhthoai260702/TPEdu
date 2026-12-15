@@ -4,7 +4,7 @@ import { encryptPasswordForVault } from "./password-vault";
 import { DEFAULT_THPT_SUBJECTS, GRADE_OPTIONS } from "./classroom-constants";
 import { splitMultipleChoiceOptions } from "./azota-markup";
 
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 16;
 
 export interface RunResult {
   changes: number;
@@ -254,7 +254,10 @@ async function initSchema(db: DbClient, skipLegacyMigrations = false) {
       student_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       started_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL,
-      submitted_at INTEGER
+      submitted_at INTEGER,
+      draft_answers_json TEXT DEFAULT NULL,
+      draft_updated_at INTEGER DEFAULT NULL,
+      student_class TEXT DEFAULT ''
     );
 
     CREATE TABLE IF NOT EXISTS quiz_games (
@@ -328,11 +331,43 @@ async function initSchema(db: DbClient, skipLegacyMigrations = false) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS uploaded_files (
+      key TEXT PRIMARY KEY,
+      content_type TEXT NOT NULL,
+      data_base64 TEXT NOT NULL,
+      size INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS exam_mixer_archives (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      teacher_id INTEGER NOT NULL,
+      teacher_name TEXT NOT NULL,
+      teacher_email TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      file_size INTEGER NOT NULL DEFAULT 0,
+      sha256 TEXT NOT NULL,
+      subject TEXT NOT NULL DEFAULT '',
+      exam_name TEXT NOT NULL DEFAULT '',
+      exam_format TEXT NOT NULL DEFAULT '',
+      exam_codes_json TEXT NOT NULL DEFAULT '[]',
+      algorithm TEXT NOT NULL DEFAULT 'RSA-OAEP-256+AES-256-GCM',
+      key_fingerprint TEXT NOT NULL DEFAULT '',
+      encrypted_key_b64 TEXT NOT NULL,
+      iv_b64 TEXT NOT NULL,
+      ciphertext_b64 TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_exam_mixer_archives_created_at ON exam_mixer_archives(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_exam_mixer_archives_teacher_sha ON exam_mixer_archives(teacher_id, sha256);
+
     CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_id ON audit_logs(actor_id);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_entity_type ON audit_logs(entity_type);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
 
+    CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
     CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
     CREATE INDEX IF NOT EXISTS idx_rate_limits_reset_at ON rate_limits(reset_at);
@@ -349,6 +384,14 @@ async function initSchema(db: DbClient, skipLegacyMigrations = false) {
     CREATE INDEX IF NOT EXISTS idx_exam_submissions_exam_student ON exam_submissions(exam_id, student_user_id);
     CREATE INDEX IF NOT EXISTS idx_exam_submissions_student_id ON exam_submissions(student_user_id);
     CREATE INDEX IF NOT EXISTS idx_exam_attempts_lookup ON exam_attempts(exam_id, student_user_id, submitted_at, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_exam_attempts_user_pending ON exam_attempts(student_user_id, submitted_at, expires_at);
+    UPDATE exam_attempts
+    SET submitted_at = expires_at
+    WHERE submitted_at IS NULL
+      AND id NOT IN (
+        SELECT MAX(id) FROM exam_attempts WHERE submitted_at IS NULL GROUP BY exam_id, student_user_id
+      );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_exam_attempts_active_unique ON exam_attempts(exam_id, student_user_id) WHERE submitted_at IS NULL;
     CREATE INDEX IF NOT EXISTS idx_assignments_teacher_id ON assignments(teacher_id);
     CREATE INDEX IF NOT EXISTS idx_assignments_classroom_id ON assignments(classroom_id);
     CREATE INDEX IF NOT EXISTS idx_assignment_submissions_assign_status ON assignment_submissions(assignment_id, status);
@@ -357,6 +400,7 @@ async function initSchema(db: DbClient, skipLegacyMigrations = false) {
     CREATE INDEX IF NOT EXISTS idx_quiz_games_teacher_status ON quiz_games(teacher_id, status);
     CREATE INDEX IF NOT EXISTS idx_quiz_game_questions_game_order ON quiz_game_questions(game_id, order_index);
     CREATE INDEX IF NOT EXISTS idx_quiz_game_participants_rank ON quiz_game_participants(game_id, speed_score DESC, correct_count DESC, total_time_ms ASC);
+    CREATE INDEX IF NOT EXISTS idx_quiz_game_participants_grade_rank ON quiz_game_participants(game_id, grade_score DESC, correct_count DESC, speed_score DESC);
 
     UPDATE exams SET share_code = UPPER(share_code) WHERE share_code != UPPER(share_code);
     UPDATE assignments SET share_code = UPPER(share_code) WHERE share_code != UPPER(share_code);
@@ -503,6 +547,23 @@ async function initSchema(db: DbClient, skipLegacyMigrations = false) {
   if (!quizColsV9.some((c) => c.name === "subject_name")) {
     await db.exec("ALTER TABLE quiz_games ADD COLUMN subject_name TEXT DEFAULT ''");
   }
+
+  const attemptColsV16 = await db.all<{ name: string }>("PRAGMA table_info(exam_attempts)");
+  if (!attemptColsV16.some((c) => c.name === "draft_answers_json")) {
+    await db.exec("ALTER TABLE exam_attempts ADD COLUMN draft_answers_json TEXT DEFAULT NULL");
+  }
+  if (!attemptColsV16.some((c) => c.name === "draft_updated_at")) {
+    await db.exec("ALTER TABLE exam_attempts ADD COLUMN draft_updated_at INTEGER DEFAULT NULL");
+  }
+  if (!attemptColsV16.some((c) => c.name === "student_class")) {
+    await db.exec("ALTER TABLE exam_attempts ADD COLUMN student_class TEXT DEFAULT ''");
+  }
+
+  await db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_exams_subject_id ON exams(subject_id);
+    CREATE INDEX IF NOT EXISTS idx_assignments_subject_id ON assignments(subject_id);
+    CREATE INDEX IF NOT EXISTS idx_quiz_games_subject_id ON quiz_games(subject_id);
+  `);
 
   await migrateExistingDataToV9(db);
   await migrateRepairSplitOptionsV11(db);
@@ -1110,6 +1171,9 @@ export async function getDb(): Promise<DbClient> {
           );
         }
         global.__azotaSchemaVersion = SCHEMA_VERSION;
+        global.__azotaAttemptDraftColsReady = true;
+        global.__azotaUploadedFilesTableReady = true;
+        global.__azotaExamMixerArchivesTableReady = true;
       })().catch((err) => {
         global.__azotaInitPromise = undefined;
         throw err;

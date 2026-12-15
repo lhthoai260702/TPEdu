@@ -9,6 +9,30 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  async redirects() {
+    return [
+      {
+        source: "/vi/admin/dashboard-welcome",
+        destination: "/admin/dashboard-welcome",
+        permanent: false,
+      },
+      {
+        source: "/admin/statistics",
+        destination: "/admin/classes",
+        permanent: false,
+      },
+      {
+        source: "/admin/omr-grader",
+        destination: "/admin/paper-exams?tab=omr",
+        permanent: false,
+      },
+      {
+        source: "/admin/exam-mixer",
+        destination: "/admin/paper-exams?tab=mixer",
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {

@@ -95,8 +95,10 @@ export async function createSession(userId: number, request?: Request): Promise<
     .replace("T", " ")
     .slice(0, 19);
 
-  // Clean up expired sessions opportunistically
-  await db.run("DELETE FROM sessions WHERE expires_at <= datetime('now')");
+  // Clean up expired sessions opportunistically (~2% of logins) to avoid write spikes when a class logs in together
+  if (Math.random() < 0.02) {
+    await db.run("DELETE FROM sessions WHERE expires_at <= datetime('now')");
+  }
 
   await db.run(
     "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",

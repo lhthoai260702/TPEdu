@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser, isAdminRole } from "@/lib/auth";
 import { getTeacherClassroomAccess } from "@/lib/classroom-access";
+import { finalizeExpiredAttemptsForExam } from "@/lib/exam-attempt-finalize";
 
 function normalizeShortAnswer(val: string): string {
   return val.trim().toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
@@ -30,6 +31,9 @@ export async function GET(
   const classroomId = classroomIdParam ? Number(classroomIdParam) : null;
 
   const db = await getDb();
+  if (Number.isInteger(examId) && examId > 0) {
+    await finalizeExpiredAttemptsForExam(db, examId);
+  }
 
   let classroom: { id: number; name: string } | null = null;
   let teacherAssignedSubjects: string[] = [];
@@ -54,23 +58,39 @@ export async function GET(
   const examRow = await db.get<{
     id: number;
     teacher_id: number;
+    classroom_id: number | null;
     subject_name: string;
     title: string;
     share_code: string;
     duration_minutes: number;
     assets_json: string;
   }>(
-    `SELECT id, teacher_id, COALESCE(subject_name, '') as subject_name, title, share_code, duration_minutes, assets_json
+    `SELECT id, teacher_id, classroom_id, COALESCE(subject_name, '') as subject_name, title, share_code, duration_minutes, assets_json
      FROM exams
      WHERE id = ?`,
     examId
   );
+
+  let isExamAssignedToClassroom = false;
+  if (examRow && classroom) {
+    if (examRow.classroom_id === classroom.id) {
+      isExamAssignedToClassroom = true;
+    } else {
+      const link = await db.get<{ exam_id: number }>(
+        "SELECT exam_id FROM exam_classrooms WHERE exam_id = ? AND classroom_id = ? LIMIT 1",
+        examId,
+        classroom.id
+      );
+      isExamAssignedToClassroom = Boolean(link);
+    }
+  }
 
   const canAccessExam =
     examRow &&
     (isAdmin ||
       examRow.teacher_id === user.id ||
       (classroom &&
+        isExamAssignedToClassroom &&
         teacherAssignedSubjects.includes(examRow.subject_name.trim().toLowerCase())));
 
   if (!canAccessExam || !examRow) {

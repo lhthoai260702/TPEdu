@@ -121,11 +121,54 @@ export async function POST(
     );
   }
 
-  const findUserByUsernameSql = "SELECT id, role FROM users WHERE LOWER(email) = ?";
-  const findStudentInClassByUserOrEmailSql =
-    "SELECT id FROM students WHERE classroom_id = ? AND ((user_id IS NOT NULL AND user_id = ?) OR (email != '' AND LOWER(email) = ?))";
-  const findStudentInClassByNameSql =
-    "SELECT id FROM students WHERE classroom_id = ? AND LOWER(full_name) = ? AND email = ''";
+  // Batch-load existing users & current class roster in 2 queries instead of 2N-4N per-row queries
+  const uniqueUsernames = Array.from(
+    new Set(
+      parsed.students
+        .map((st) => st.username.trim().toLowerCase())
+        .filter((u) => u.length > 0)
+    )
+  );
+
+  const existingUsersByEmail = new Map<string, { id: number; role: string }>();
+  const chunkSize = 400;
+  const userLookupPromises: Promise<Array<{ id: number; email: string; role: string }>>[] = [];
+  for (let i = 0; i < uniqueUsernames.length; i += chunkSize) {
+    const chunk = uniqueUsernames.slice(i, i + chunkSize);
+    userLookupPromises.push(
+      db.all<{ id: number; email: string; role: string }>(
+        `SELECT id, email, role FROM users WHERE email IN (${chunk.map(() => "?").join(",")})`,
+        ...chunk
+      )
+    );
+  }
+
+  const [existingClassStudents, ...userChunks] = await Promise.all([
+    db.all<{ id: number; user_id: number | null; email: string; full_name: string }>(
+      "SELECT id, user_id, COALESCE(email, '') as email, full_name FROM students WHERE classroom_id = ?",
+      classroomId
+    ),
+    ...userLookupPromises,
+  ]);
+
+  for (const chunkRows of userChunks) {
+    for (const u of chunkRows) {
+      existingUsersByEmail.set(u.email.trim().toLowerCase(), { id: u.id, role: u.role });
+    }
+  }
+
+  const classUserIds = new Set<number>();
+  const classEmails = new Set<string>();
+  const classNoEmailNames = new Set<string>();
+  for (const s of existingClassStudents) {
+    if (s.user_id !== null) classUserIds.add(s.user_id);
+    const em = s.email.trim().toLowerCase();
+    if (em) {
+      classEmails.add(em);
+    } else {
+      classNoEmailNames.add(s.full_name.trim().toLowerCase());
+    }
+  }
 
   if (isPreview) {
     const seenUsernames = new Set<string>();
@@ -142,21 +185,15 @@ export async function POST(
           note = "Trùng tên đăng nhập trong file";
         } else {
           seenUsernames.add(usernameLower);
-          const existingUser = await db.get<{ id: number; role: string }>(
-            findUserByUsernameSql,
-            usernameLower
-          );
+          const existingUser = existingUsersByEmail.get(usernameLower);
 
           if (existingUser && existingUser.role !== "student") {
             status = "conflict_role";
             note = "Tên đăng nhập thuộc tài khoản giáo viên/quản trị";
           } else {
-            const inClass = await db.get(
-              findStudentInClassByUserOrEmailSql,
-              classroomId,
-              existingUser?.id ?? -1,
-              usernameLower
-            );
+            const inClass =
+              (existingUser && classUserIds.has(existingUser.id)) ||
+              classEmails.has(usernameLower);
             if (inClass) {
               status = "duplicate_in_class";
               note = "Đã có trong lớp";
@@ -167,12 +204,7 @@ export async function POST(
           }
         }
       } else {
-        const inClass = await db.get(
-          findStudentInClassByNameSql,
-          classroomId,
-          st.full_name.toLowerCase()
-        );
-        if (inClass) {
+        if (classNoEmailNames.has(st.full_name.trim().toLowerCase())) {
           status = "duplicate_in_class";
           note = "Đã có trong lớp";
         } else {
@@ -205,16 +237,31 @@ export async function POST(
   const insertStudentSql =
     "INSERT INTO students (classroom_id, user_id, student_code, full_name, email) VALUES (?, ?, ?, ?, ?)";
 
-  // Pre-compute password hashes outside or cached in a map so repeated passwords are fast
-  const passwordHashCache = new Map<string, string>();
-  async function getPasswordHash(rawPassword: string): Promise<string> {
-    const pwd = rawPassword || "123456";
-    let hashed = passwordHashCache.get(pwd);
-    if (!hashed) {
-      hashed = await hashPassword(pwd);
-      passwordHashCache.set(pwd, hashed);
+  // Pre-compute a UNIQUE salted PBKDF2 hash per new student outside the DB transaction
+  const newUsernamesToHash = new Map<string, string>();
+  for (const st of parsed.students) {
+    const fullName = st.full_name.trim();
+    const usernameLower = st.username.trim().toLowerCase();
+    if (!fullName || !usernameLower) continue;
+    if (existingUsersByEmail.has(usernameLower) || newUsernamesToHash.has(usernameLower)) continue;
+    newUsernamesToHash.set(usernameLower, st.password || "123456");
+  }
+
+  const precomputedHashes = new Map<string, { hash: string; encrypted: string }>();
+  const hashEntries = Array.from(newUsernamesToHash.entries());
+  const HASH_BATCH = 20;
+  for (let i = 0; i < hashEntries.length; i += HASH_BATCH) {
+    const batch = hashEntries.slice(i, i + HASH_BATCH);
+    const results = await Promise.all(
+      batch.map(async ([usernameLower, rawPwd]) => ({
+        usernameLower,
+        hash: await hashPassword(rawPwd),
+        encrypted: encryptPasswordForVault(rawPwd),
+      }))
+    );
+    for (const r of results) {
+      precomputedHashes.set(r.usernameLower, { hash: r.hash, encrypted: r.encrypted });
     }
-    return hashed;
   }
 
   let imported = 0;
@@ -236,10 +283,7 @@ export async function POST(
       }
 
       if (usernameLower) {
-        const existingUser = await tx.get<{ id: number; role: string }>(
-          findUserByUsernameSql,
-          usernameLower
-        );
+        const existingUser = existingUsersByEmail.get(usernameLower);
 
         if (existingUser && existingUser.role !== "student") {
           errors.push(
@@ -253,48 +297,43 @@ export async function POST(
         if (existingUser) {
           userId = existingUser.id;
         } else {
-          const rawPwd = st.password || "123456";
-          const passwordHash = await getPasswordHash(rawPwd);
-          const passwordEncrypted = encryptPasswordForVault(rawPwd);
+          const creds = precomputedHashes.get(usernameLower) ?? {
+            hash: await hashPassword(st.password || "123456"),
+            encrypted: encryptPasswordForVault(st.password || "123456"),
+          };
           const userRes = await tx.run(
             insertUserSql,
             fullName,
             usernameLower,
-            passwordHash,
-            passwordEncrypted
+            creds.hash,
+            creds.encrypted
           );
           userId = Number(userRes.lastInsertRowid);
+          existingUsersByEmail.set(usernameLower, { id: userId, role: "student" });
           accountsCreated++;
         }
 
-        const alreadyInClass = await tx.get(
-          findStudentInClassByUserOrEmailSql,
-          classroomId,
-          userId,
-          usernameLower
-        );
-        if (alreadyInClass) {
+        if (classUserIds.has(userId) || classEmails.has(usernameLower)) {
           skipped++;
           continue;
         }
 
         await tx.run(insertStudentSql, classroomId, userId, studentCode, fullName, usernameLower);
+        classUserIds.add(userId);
+        classEmails.add(usernameLower);
         if (existingUser) {
           linkedExisting++;
         }
         imported++;
       } else {
-        const alreadyInClass = await tx.get(
-          findStudentInClassByNameSql,
-          classroomId,
-          fullName.toLowerCase()
-        );
-        if (alreadyInClass) {
+        const nameLower = fullName.toLowerCase();
+        if (classNoEmailNames.has(nameLower)) {
           skipped++;
           continue;
         }
 
         await tx.run(insertStudentSql, classroomId, null, studentCode, fullName, "");
+        classNoEmailNames.add(nameLower);
         imported++;
       }
     }

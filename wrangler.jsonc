@@ -26,7 +26,10 @@
   //   }
   // ],
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
   },
   "vars": {
     "COOKIE_SECURE": "true"

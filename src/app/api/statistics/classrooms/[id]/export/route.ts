@@ -169,31 +169,51 @@ export async function POST(
     studentByNameLower.set(entry.fullName.toLowerCase(), entry);
   }
 
-  // Load chronological submissions per exam for this classroom
+  // Load chronological submissions for all selected exams in a single batched query
   const examSubsByStudent = new Map<number, Map<string, number[]>>();
   const examAttemptCounts = new Map<number, number>();
 
+  const selectedExamIds = selectedExams.map((e) => e.id);
+  const allSubs =
+    selectedExamIds.length > 0
+      ? await db.all<{
+          id: number;
+          exam_id: number;
+          student_user_id: number | null;
+          student_name: string;
+          score: number;
+        }>(
+          `SELECT id, exam_id, student_user_id, student_name, score
+           FROM exam_submissions
+           WHERE exam_id IN (${selectedExamIds.map(() => "?").join(",")})
+             AND (
+               LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))
+               OR student_user_id IN (
+                 SELECT s.user_id FROM students s WHERE s.classroom_id = ? AND s.user_id IS NOT NULL
+               )
+             )
+           ORDER BY id ASC`,
+          ...selectedExamIds,
+          classroom.name,
+          classroomId
+        )
+      : [];
+
+  const subsGroupedByExam = new Map<
+    number,
+    Array<{ id: number; student_user_id: number | null; student_name: string; score: number }>
+  >();
+  for (const s of allSubs) {
+    let arr = subsGroupedByExam.get(s.exam_id);
+    if (!arr) {
+      arr = [];
+      subsGroupedByExam.set(s.exam_id, arr);
+    }
+    arr.push(s);
+  }
+
   for (const exam of selectedExams) {
-    const subs = await db.all<{
-      id: number;
-      student_user_id: number | null;
-      student_name: string;
-      score: number;
-    }>(
-      `SELECT id, student_user_id, student_name, score
-       FROM exam_submissions
-       WHERE exam_id = ?
-         AND (
-           LOWER(TRIM(COALESCE(student_class, ''))) = LOWER(TRIM(?))
-           OR student_user_id IN (
-             SELECT s.user_id FROM students s WHERE s.classroom_id = ? AND s.user_id IS NOT NULL
-           )
-         )
-       ORDER BY id ASC`,
-      exam.id,
-      classroom.name,
-      classroomId
-    );
+    const subs = subsGroupedByExam.get(exam.id) || [];
 
     const perStudent = new Map<string, number[]>();
     let maxRecorded = 0;

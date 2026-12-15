@@ -1,10 +1,45 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { getDb, type DbExecutor } from "@/lib/db";
 import { getCurrentUser, isAdminRole } from "@/lib/auth";
 import {
   buildQuizLeaderboardState,
   type RawParticipantRow,
 } from "@/lib/quiz-game-leaderboard";
+
+interface SlimQuizQuestion {
+  id: number;
+  order_index: number;
+  question_type: "multiple_choice" | "true_false" | "short_answer";
+  correct_option: string;
+  points: number;
+}
+
+const QUIZ_Q_CACHE_TTL_MS = 60_000;
+const quizQuestionsCache = new Map<number, { data: SlimQuizQuestion[]; cachedAt: number }>();
+
+async function getCachedQuizQuestions(
+  db: DbExecutor,
+  gameId: number
+): Promise<SlimQuizQuestion[]> {
+  const now = Date.now();
+  const cached = quizQuestionsCache.get(gameId);
+  if (cached && now - cached.cachedAt < QUIZ_Q_CACHE_TTL_MS) {
+    return cached.data;
+  }
+  const rows = await db.all<SlimQuizQuestion>(
+    `SELECT id, order_index, question_type, correct_option, points
+     FROM quiz_game_questions
+     WHERE game_id = ?
+     ORDER BY order_index ASC`,
+    gameId
+  );
+  if (quizQuestionsCache.size >= 10) {
+    const oldestKey = quizQuestionsCache.keys().next().value;
+    if (oldestKey !== undefined) quizQuestionsCache.delete(oldestKey);
+  }
+  quizQuestionsCache.set(gameId, { data: rows, cachedAt: now });
+  return rows;
+}
 
 function normalizeShortAnswer(val: string): string {
   return val.trim().toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
@@ -23,13 +58,15 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ code: string }> }
 ) {
-  const user = await getCurrentUser();
+  const [{ code }, user, db, body] = await Promise.all([
+    context.params,
+    getCurrentUser(),
+    getDb(),
+    request.json().catch(() => ({})),
+  ]);
   if (!user) {
     return NextResponse.json({ error: "Vui lòng đăng nhập." }, { status: 401 });
   }
-
-  const { code } = await context.params;
-  const db = await getDb();
 
   const game = await db.get<{
     id: number;
@@ -43,7 +80,9 @@ export async function POST(
     freeze_last_n?: number;
     leaderboard_unfrozen?: number;
   }>(
-    `SELECT g.*, cl.name as classroom_name
+    `SELECT g.id, g.classroom_id, g.status, g.ends_at, g.show_answers, g.control_mode,
+            g.current_question_index, g.freeze_last_n, g.leaderboard_unfrozen,
+            cl.name as classroom_name
      FROM quiz_games g
      JOIN classrooms cl ON cl.id = g.classroom_id
      WHERE g.code = ?`,
@@ -66,34 +105,44 @@ export async function POST(
     );
   }
 
-  // Verify classroom membership
-  const enrolled = await db.get(
-    `SELECT id FROM students
-     WHERE classroom_id = ? AND (user_id = ? OR (user_id IS NULL AND LOWER(email) = LOWER(?)))`,
-    game.classroom_id,
-    user.id,
-    user.email
-  );
+  const questionId = Number(body.question_id);
+  const answerRaw = String(body.answer || "").trim();
+  const timeMs = Math.max(200, Math.min(300_000, Math.round(Number(body.time_ms) || 5000)));
 
-  if (!enrolled && !isAdminRole(user.role) && user.role !== "teacher") {
+  const isStaff = isAdminRole(user.role) || user.role === "teacher";
+
+  // Parallelize enrollment check, cached slim questions, and participant lookup
+  const [enrolled, questions, existingParticipant] = await Promise.all([
+    isStaff
+      ? Promise.resolve({ id: 1 })
+      : db.get(
+          `SELECT id FROM students
+           WHERE classroom_id = ? AND (user_id = ? OR (user_id IS NULL AND LOWER(email) = LOWER(?)))`,
+          game.classroom_id,
+          user.id,
+          user.email
+        ),
+    getCachedQuizQuestions(db, game.id),
+    db.get<{
+      id: number;
+      answers_json: string;
+      streak: number;
+      max_streak: number;
+    }>(
+      `SELECT id, answers_json, streak, max_streak
+       FROM quiz_game_participants
+       WHERE game_id = ? AND student_user_id = ?`,
+      game.id,
+      user.id
+    ),
+  ]);
+
+  if (!enrolled && !isStaff) {
     return NextResponse.json(
       { error: "Bạn không thuộc lớp học đang tổ chức trò chơi này." },
       { status: 403 }
     );
   }
-
-  const body = await request.json().catch(() => ({}));
-  const questionId = Number(body.question_id);
-  const answerRaw = String(body.answer || "").trim();
-  const timeMs = Math.max(200, Math.min(300_000, Math.round(Number(body.time_ms) || 5000)));
-
-  const questions = await db.all<{
-    id: number;
-    order_index: number;
-    question_type: "multiple_choice" | "true_false" | "short_answer";
-    correct_option: string;
-    points: number;
-  }>("SELECT * FROM quiz_game_questions WHERE game_id = ? ORDER BY order_index ASC", game.id);
 
   const question = questions.find((q) => q.id === questionId);
   if (!question) {
@@ -114,28 +163,31 @@ export async function POST(
     }
   }
 
-  // Ensure participant row exists
-  await db.run(
-    `INSERT OR IGNORE INTO quiz_game_participants
-     (game_id, student_user_id, student_name, student_class, joined_at)
-     VALUES (?, ?, ?, ?, ?)`,
-    game.id,
-    user.id,
-    user.name,
-    game.classroom_name,
-    now
-  );
-
-  const participant = await db.get<{
-    id: number;
-    answers_json: string;
-    streak: number;
-    max_streak: number;
-  }>(
-    "SELECT * FROM quiz_game_participants WHERE game_id = ? AND student_user_id = ?",
-    game.id,
-    user.id
-  );
+  let participant = existingParticipant;
+  if (!participant) {
+    await db.run(
+      `INSERT OR IGNORE INTO quiz_game_participants
+       (game_id, student_user_id, student_name, student_class, joined_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      game.id,
+      user.id,
+      user.name,
+      game.classroom_name,
+      now
+    );
+    participant = await db.get<{
+      id: number;
+      answers_json: string;
+      streak: number;
+      max_streak: number;
+    }>(
+      `SELECT id, answers_json, streak, max_streak
+       FROM quiz_game_participants
+       WHERE game_id = ? AND student_user_id = ?`,
+      game.id,
+      user.id
+    );
+  }
 
   if (!participant) {
     return NextResponse.json({ error: "Không thể khởi tạo người chơi." }, { status: 500 });
@@ -264,9 +316,12 @@ export async function POST(
 
   const showAnswers = game.control_mode !== "teacher" && Boolean(game.show_answers);
 
-  // Compute student's live rank (respecting freeze setting)
+  // Compute student's live rank without pulling heavy answers_json unless freeze mode is active
+  const needsFrozenAnswers =
+    Number(game.freeze_last_n || 0) > 0 && !Boolean(game.leaderboard_unfrozen);
   const allParticipants = await db.all<RawParticipantRow>(
-    `SELECT id, student_user_id, student_name, student_class, answers_json,
+    `SELECT id, student_user_id, student_name, student_class,
+            ${needsFrozenAnswers ? "answers_json" : "'{}' as answers_json"},
             answered_count, correct_count, streak, max_streak,
             speed_score, grade_score, total_time_ms, finished_at, joined_at
      FROM quiz_game_participants

@@ -44,10 +44,17 @@ export async function POST(request: Request) {
     const buffer = Buffer.from(await file.arrayBuffer());
     const preview = await previewExamDocx(buffer);
 
-    return NextResponse.json({
-      fileName: file.name,
-      preview,
-    });
+    return NextResponse.json(
+      {
+        fileName: file.name,
+        preview,
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
   } catch (err) {
     console.error("Exam mixer parse error:", err);
     return NextResponse.json(

@@ -99,7 +99,7 @@ export default function MysteryNumberStage({
   const [winner, setWinner] = useState<StageStudent | null>(null);
   // slide: 0 = idle, 1 = number 1, 2 = number 2, 3 = number 3, 4 = formula, 5 = final STT reveal
   const [slide, setSlide] = useState<number>(0);
-  const [countdownPct, setCountdownPct] = useState<number>(100);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
 
   const lastRunSignalRef = useRef<number>(runSignal);
   const timersRef = useRef<number[]>([]);
@@ -131,7 +131,7 @@ export default function MysteryNumberStage({
       finishedRef.current = true;
       clearAllTimers();
       setSlide(5);
-      setCountdownPct(0);
+      if (progressBarRef.current) progressBarRef.current.style.width = "0%";
       if (soundOn) onLockSound(5);
 
       const t = window.setTimeout(() => {
@@ -158,7 +158,7 @@ export default function MysteryNumberStage({
     setWinner(picked);
     setRound(eqRound);
     setSlide(1);
-    setCountdownPct(100);
+    if (progressBarRef.current) progressBarRef.current.style.width = "100%";
     if (soundOn) onLockSound(0);
 
     // Schedule slides 2, 3, 4, 5 automatically every 3 seconds
@@ -196,21 +196,27 @@ export default function MysteryNumberStage({
     finishRound,
   ]);
 
-  // Smooth countdown progress bar for slides 1..4
+  // Smooth 60fps countdown progress bar for slides 1..4 without React re-renders
   useEffect(() => {
     if (slide < 1 || slide > 4) {
-      setCountdownPct(0);
+      if (progressBarRef.current) progressBarRef.current.style.width = "0%";
       return;
     }
     const start = performance.now();
-    setCountdownPct(100);
-    const id = window.setInterval(() => {
-      const elapsed = performance.now() - start;
+    if (progressBarRef.current) progressBarRef.current.style.width = "100%";
+    let rafId = 0;
+    const tick = (now: number) => {
+      const elapsed = now - start;
       const remain = Math.max(0, 100 - (elapsed / SLIDE_DURATION_MS) * 100);
-      setCountdownPct(remain);
-      if (remain <= 0) window.clearInterval(id);
-    }, 40);
-    return () => window.clearInterval(id);
+      if (progressBarRef.current) {
+        progressBarRef.current.style.width = `${remain}%`;
+      }
+      if (remain > 0) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
   }, [slide]);
 
   const currentFact =
@@ -331,8 +337,9 @@ export default function MysteryNumberStage({
           <div className="pt-2 space-y-2">
             <div className="w-full h-2 rounded-full bg-slate-800/90 overflow-hidden">
               <div
-                className={`h-full ${activeAccent.bar} transition-[width] duration-75 ease-linear`}
-                style={{ width: `${countdownPct}%` }}
+                ref={progressBarRef}
+                className={`h-full ${activeAccent.bar}`}
+                style={{ width: "100%" }}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] text-slate-400">
@@ -379,8 +386,9 @@ export default function MysteryNumberStage({
           <div className="pt-2 space-y-2">
             <div className="w-full h-2 rounded-full bg-slate-800/90 overflow-hidden">
               <div
-                className="h-full bg-amber-400 transition-all duration-75"
-                style={{ width: `${countdownPct}%` }}
+                ref={progressBarRef}
+                className="h-full bg-amber-400"
+                style={{ width: "100%" }}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] text-amber-200/80">

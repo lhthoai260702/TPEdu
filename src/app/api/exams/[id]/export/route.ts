@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { getDb } from "@/lib/db";
 import { getCurrentUser, isAdminRole } from "@/lib/auth";
 import { formatDateTime, formatDuration } from "@/lib/utils";
+import { finalizeExpiredAttemptsForExam } from "@/lib/exam-attempt-finalize";
 
 function toAsciiSlug(input: string): string {
   return input
@@ -117,6 +118,8 @@ export async function GET(
   if (!exam) {
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
   }
+
+  await finalizeExpiredAttemptsForExam(db, examId);
 
   const url = new URL(request.url);
   const attemptParam = (url.searchParams.get("attempt") || "best").trim().toLowerCase();

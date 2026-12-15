@@ -108,7 +108,7 @@ export default function OmrGraderPanel() {
     setExcelError(null);
     try {
       const buf = await file.arrayBuffer();
-      const parsed = parseQm2025AnswerKeyExcel(buf);
+      const parsed = await parseQm2025AnswerKeyExcel(buf);
       setKeyBook(parsed);
       setExcelName(file.name);
       // Re-score any already-uploaded sheets if teacher replaces the answer key

@@ -270,6 +270,67 @@ export default function TakeExamPage() {
     return () => window.clearTimeout(timeoutId);
   }, [answers, started, result, currentAttemptId, getDraftKey]);
 
+  // Feature 1b: Periodically sync draft answers to the server (every 25–33s, only when changed)
+  // so the server can auto-grade the student's work if time expires while offline or during an outage.
+  const latestAnswersRef = useRef<Record<string, string>>(answers);
+  const lastSyncedJsonRef = useRef<string>("");
+
+  useEffect(() => {
+    latestAnswersRef.current = answers;
+  }, [answers]);
+
+  useEffect(() => {
+    if (!started || result || !currentAttemptId) return;
+
+    const syncDraftToServer = (useKeepalive = false) => {
+      if (hasSubmittedRef.current) return;
+      const currentAnswers = latestAnswersRef.current;
+      const serialized = JSON.stringify(currentAnswers);
+      if (serialized === lastSyncedJsonRef.current) return;
+      // Don't bother syncing an empty draft before student answers anything
+      if (Object.keys(currentAnswers).length === 0) return;
+
+      const body = JSON.stringify({
+        attempt_id: currentAttemptId,
+        answers: currentAnswers,
+        student_class: studentClass,
+      });
+
+      fetch(`/api/exams/code/${code}/draft`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        keepalive: useKeepalive,
+      })
+        .then((res) => {
+          if (res.ok) {
+            lastSyncedJsonRef.current = serialized;
+          }
+        })
+        .catch(() => {
+          // Ignore transient network errors; next interval will retry
+        });
+    };
+
+    // Spread sync intervals across 25–33s so 30+ students don't hit the server together
+    const intervalMs = 25000 + Math.floor(Math.random() * 8000);
+    const intervalId = window.setInterval(() => syncDraftToServer(false), intervalMs);
+
+    const handleVisibility = () => {
+      if (document.hidden) syncDraftToServer(true);
+    };
+    const handlePageHide = () => syncDraftToServer(true);
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("pagehide", handlePageHide);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("pagehide", handlePageHide);
+    };
+  }, [started, result, currentAttemptId, code, studentClass]);
+
   // Feature 2: Warn student before closing tab / refreshing / leaving during active exam
   useEffect(() => {
     if (!started || result) return;
@@ -281,47 +342,97 @@ export default function TakeExamPage() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [started, result]);
 
-  const submitExam = useCallback(async () => {
-    if (hasSubmittedRef.current || !exam) return;
-    hasSubmittedRef.current = true;
-    setSubmitting(true);
+  const submitExam = useCallback(
+    async (options?: { isAuto?: boolean }) => {
+      if (hasSubmittedRef.current || !exam) return;
+      hasSubmittedRef.current = true;
+      setSubmitting(true);
 
-    const elapsed = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
-    const res = await fetch(`/api/exams/code/${code}/submit`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        student_name: studentName,
-        student_class: studentClass,
-        answers,
-        duration_seconds: elapsed,
-      }),
-    });
-    const data = await res.json();
-    setSubmitting(false);
-    if (res.ok) {
-      if (currentAttemptId) {
-        try {
-          localStorage.removeItem(getDraftKey(currentAttemptId));
-        } catch {
-          // ignore
+      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+      try {
+        // Spread auto-submits across 0–3.5s when timer expires so 30+ students don't burst the same millisecond
+        if (options?.isAuto) {
+          const jitterMs = Math.floor(Math.random() * 3500);
+          await sleep(jitterMs);
         }
+
+        const elapsed = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
+        const payload = JSON.stringify({
+          student_name: studentName,
+          student_class: studentClass,
+          answers,
+          duration_seconds: elapsed,
+        });
+
+        const maxAttempts = 3;
+        let lastError = "Hệ thống đang bận, vui lòng bấm Nộp bài lại.";
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          try {
+            const res = await fetch(`/api/exams/code/${code}/submit`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: payload,
+            });
+
+            const text = await res.text();
+            let data: Record<string, unknown> = {};
+            try {
+              data = text ? JSON.parse(text) : {};
+            } catch {
+              data = {};
+            }
+
+            if (res.ok) {
+              if (currentAttemptId) {
+                try {
+                  localStorage.removeItem(getDraftKey(currentAttemptId));
+                } catch {
+                  // ignore
+                }
+              }
+              setActiveAttempt(null);
+              setCurrentAttemptId(null);
+              setResult(data as unknown as GradedResult);
+              if (data.attempt_info) {
+                setAttemptInfo(data.attempt_info as AttemptInfo);
+              }
+              return;
+            }
+
+            // Retry transient 5xx / Cloudflare 1102 / 429 errors automatically
+            const isTransient = res.status >= 500 || res.status === 429;
+            lastError =
+              typeof data.error === "string" && data.error
+                ? data.error
+                : isTransient
+                ? "Máy chủ đang quá tải tạm thời. Vui lòng thử nộp lại."
+                : "Lỗi khi nộp bài.";
+
+            if (!isTransient || attempt === maxAttempts) {
+              break;
+            }
+          } catch {
+            lastError = "Mất kết nối mạng tạm thời khi nộp bài. Vui lòng thử lại.";
+            if (attempt === maxAttempts) break;
+          }
+
+          await sleep(800 * attempt + Math.floor(Math.random() * 700));
+        }
+
+        hasSubmittedRef.current = false;
+        await dialog.alert({
+          title: "Nộp bài thất bại",
+          message: lastError,
+          variant: "error",
+        });
+      } finally {
+        setSubmitting(false);
       }
-      setActiveAttempt(null);
-      setCurrentAttemptId(null);
-      setResult(data);
-      if (data.attempt_info) {
-        setAttemptInfo(data.attempt_info);
-      }
-    } else {
-      hasSubmittedRef.current = false;
-      await dialog.alert({
-        title: "Nộp bài thất bại",
-        message: data.error || "Lỗi khi nộp bài.",
-        variant: "error",
-      });
-    }
-  }, [answers, code, currentAttemptId, dialog, exam, getDraftKey, studentClass, studentName]);
+    },
+    [answers, code, currentAttemptId, dialog, exam, getDraftKey, studentClass, studentName]
+  );
 
   const submitExamRef = useRef(submitExam);
   useEffect(() => {
@@ -329,24 +440,39 @@ export default function TakeExamPage() {
   }, [submitExam]);
 
   const handleTimerExpire = useCallback(() => {
-    submitExamRef.current();
+    submitExamRef.current({ isAuto: true });
   }, []);
 
   async function beginExamAttempt(): Promise<boolean> {
     if (!exam || attemptInfo?.is_locked || starting) return false;
     setStarting(true);
     try {
-      const res = await fetch(`/api/exams/code/${code}/start`, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
+      let res: Response | null = null;
+      let data: Record<string, unknown> = {};
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        res = await fetch(`/api/exams/code/${code}/start`, { method: "POST" });
+        const text = await res.text();
+        try {
+          data = text ? JSON.parse(text) : {};
+        } catch {
+          data = {};
+        }
+        if (res.ok || res.status < 500 || attempt === 2) break;
+        await new Promise((r) => setTimeout(r, 700 + Math.floor(Math.random() * 600)));
+      }
+      if (!res || !res.ok) {
         await dialog.alert({
           title: "Không thể bắt đầu làm bài",
-          message: data.error || "Vui lòng thử lại sau.",
+          message:
+            (typeof data.error === "string" && data.error) ||
+            "Máy chủ đang bận, vui lòng bấm thử lại.",
           variant: "error",
         });
         return false;
       }
-      const fetchedQuestions: ExamQuestion[] = data.questions || [];
+      const fetchedQuestions: ExamQuestion[] = Array.isArray(data.questions)
+        ? (data.questions as ExamQuestion[])
+        : [];
       setRawQuestions(fetchedQuestions);
       setQuestions(
         prepareExamQuestions(
@@ -356,22 +482,41 @@ export default function TakeExamPage() {
           parseShuffleParts(exam.shuffle_parts_json)
         )
       );
-      const attemptId = Number(data.attempt?.id) || null;
+      const attemptObj = data.attempt as
+        | {
+            id?: number;
+            started_at?: number;
+            expires_at?: number;
+            remaining_seconds?: number;
+            draft_answers?: Record<string, string> | null;
+          }
+        | undefined;
+      const attemptId = Number(attemptObj?.id) || null;
       setCurrentAttemptId(attemptId);
 
-      // Restore draft answers for this attempt if available
+      // Restore draft answers: merge server draft & localStorage draft (local wins if newer/richer)
       let restoredAnswers: Record<string, string> = {};
+      const serverDraft =
+        attemptObj?.draft_answers && typeof attemptObj.draft_answers === "object"
+          ? attemptObj.draft_answers
+          : null;
+      if (serverDraft) {
+        restoredAnswers = { ...serverDraft };
+        lastSyncedJsonRef.current = JSON.stringify(serverDraft);
+      } else {
+        lastSyncedJsonRef.current = "";
+      }
       if (attemptId) {
         try {
           const rawDraft = localStorage.getItem(getDraftKey(attemptId));
           if (rawDraft) {
             const parsed = JSON.parse(rawDraft);
             if (parsed && typeof parsed === "object") {
-              restoredAnswers = parsed as Record<string, string>;
+              restoredAnswers = { ...restoredAnswers, ...(parsed as Record<string, string>) };
             }
           }
         } catch {
-          restoredAnswers = {};
+          // ignore
         }
       }
       setAnswers(restoredAnswers);
@@ -380,7 +525,7 @@ export default function TakeExamPage() {
           .length
       );
 
-      const remaining = Number(data.attempt?.remaining_seconds);
+      const remaining = Number(attemptObj?.remaining_seconds);
       setInitialSeconds(
         Number.isFinite(remaining) && remaining > 0
           ? remaining

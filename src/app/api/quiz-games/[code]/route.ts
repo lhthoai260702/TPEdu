@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { getDb, type DbExecutor } from "@/lib/db";
 import { recordAuditLog } from "@/lib/audit-log";
 import { getCurrentUser, isAdminRole } from "@/lib/auth";
 import { shuffleArray } from "@/lib/exam-shuffle";
@@ -7,6 +7,107 @@ import {
   buildQuizLeaderboardState,
   type RawParticipantRow,
 } from "@/lib/quiz-game-leaderboard";
+
+interface QuizQuestionRow {
+  id: number;
+  order_index: number;
+  part: string;
+  question_type: "multiple_choice" | "true_false" | "short_answer";
+  content: string;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+  points: number;
+  correct_option?: string;
+}
+
+const QUIZ_META_CACHE_TTL_MS = 60_000;
+const quizQuestionsCache = new Map<string, { data: QuizQuestionRow[]; cachedAt: number }>();
+const rosterCountCache = new Map<number, { count: number; cachedAt: number }>();
+const enrollmentCache = new Map<string, { enrolled: boolean; cachedAt: number }>();
+
+async function getCachedQuizGameQuestions(
+  db: DbExecutor,
+  gameId: number,
+  isLite: boolean,
+  isTeacherOwner: boolean
+): Promise<QuizQuestionRow[]> {
+  const key = `${gameId}:${isLite ? "L" : "F"}:${isTeacherOwner ? "T" : "S"}`;
+  const now = Date.now();
+  const cached = quizQuestionsCache.get(key);
+  if (cached && now - cached.cachedAt < QUIZ_META_CACHE_TTL_MS) {
+    return cached.data;
+  }
+  const rows = await db.all<QuizQuestionRow>(
+    isLite
+      ? `SELECT id, order_index, part, question_type, points
+                ${isTeacherOwner ? ", correct_option" : ""}
+         FROM quiz_game_questions
+         WHERE game_id = ?
+         ORDER BY order_index ASC`
+      : `SELECT id, order_index, part, question_type, content,
+                option_a, option_b, option_c, option_d, points
+                ${isTeacherOwner ? ", correct_option" : ""}
+         FROM quiz_game_questions
+         WHERE game_id = ?
+         ORDER BY order_index ASC`,
+    gameId
+  );
+  if (quizQuestionsCache.size >= 16) {
+    const oldestKey = quizQuestionsCache.keys().next().value;
+    if (oldestKey !== undefined) quizQuestionsCache.delete(oldestKey);
+  }
+  quizQuestionsCache.set(key, { data: rows, cachedAt: now });
+  return rows;
+}
+
+async function getCachedRosterCount(db: DbExecutor, classroomId: number): Promise<number> {
+  const now = Date.now();
+  const cached = rosterCountCache.get(classroomId);
+  if (cached && now - cached.cachedAt < QUIZ_META_CACHE_TTL_MS) {
+    return cached.count;
+  }
+  const row = await db.get<{ c: number }>(
+    "SELECT COUNT(*) as c FROM students WHERE classroom_id = ?",
+    classroomId
+  );
+  const count = row?.c ?? 0;
+  if (rosterCountCache.size >= 30) {
+    const oldestKey = rosterCountCache.keys().next().value;
+    if (oldestKey !== undefined) rosterCountCache.delete(oldestKey);
+  }
+  rosterCountCache.set(classroomId, { count, cachedAt: now });
+  return count;
+}
+
+async function getCachedEnrollment(
+  db: DbExecutor,
+  classroomId: number,
+  userId: number,
+  email: string
+): Promise<boolean> {
+  const key = `${classroomId}:${userId}`;
+  const now = Date.now();
+  const cached = enrollmentCache.get(key);
+  if (cached && now - cached.cachedAt < QUIZ_META_CACHE_TTL_MS) {
+    return cached.enrolled;
+  }
+  const row = await db.get(
+    `SELECT id FROM students
+     WHERE classroom_id = ? AND (user_id = ? OR (user_id IS NULL AND LOWER(email) = LOWER(?)))`,
+    classroomId,
+    userId,
+    email
+  );
+  const enrolled = Boolean(row);
+  if (enrollmentCache.size >= 300) {
+    const oldestKey = enrollmentCache.keys().next().value;
+    if (oldestKey !== undefined) enrollmentCache.delete(oldestKey);
+  }
+  enrollmentCache.set(key, { enrolled, cachedAt: now });
+  return enrolled;
+}
 
 function createSeededRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -80,15 +181,9 @@ export async function GET(
   const isTeacherOwner =
     isAdminRole(user.role) || (user.role === "teacher" && game.teacher_id === user.id);
 
-  // If student, verify membership in this classroom
+  // If student, verify membership in this classroom (cached 60s to avoid 500 reads/min while polling)
   if (!isTeacherOwner) {
-    const enrolled = await db.get(
-      `SELECT id FROM students
-       WHERE classroom_id = ? AND (user_id = ? OR (user_id IS NULL AND LOWER(email) = LOWER(?)))`,
-      game.classroom_id,
-      user.id,
-      user.email
-    );
+    const enrolled = await getCachedEnrollment(db, game.classroom_id, user.id, user.email);
 
     if (!enrolled) {
       return NextResponse.json(
@@ -104,55 +199,10 @@ export async function GET(
         { status: 403 }
       );
     }
-
-    // Auto-register participant on first open while game is waiting (lobby) or active
-    const existingP = await db.get(
-      "SELECT id FROM quiz_game_participants WHERE game_id = ? AND student_user_id = ?",
-      game.id,
-      user.id
-    );
-    if (!existingP && (game.status === "waiting" || game.status === "active")) {
-      await db.run(
-        `INSERT OR IGNORE INTO quiz_game_participants
-         (game_id, student_user_id, student_name, student_class, joined_at)
-         VALUES (?, ?, ?, ?, ?)`,
-        game.id,
-        user.id,
-        user.name,
-        game.classroom_name,
-        now
-      );
-    }
   }
 
-  const [rawQuestions, participants, rosterCountRow] = await Promise.all([
-    db.all<{
-      id: number;
-      order_index: number;
-      part: string;
-      question_type: "multiple_choice" | "true_false" | "short_answer";
-      content: string;
-      option_a: string;
-      option_b: string;
-      option_c: string;
-      option_d: string;
-      points: number;
-      correct_option?: string;
-    }>(
-      isLite
-        ? `SELECT id, order_index, part, question_type, points
-                  ${isTeacherOwner ? ", correct_option" : ""}
-           FROM quiz_game_questions
-           WHERE game_id = ?
-           ORDER BY order_index ASC`
-        : `SELECT id, order_index, part, question_type, content,
-                  option_a, option_b, option_c, option_d, points
-                  ${isTeacherOwner ? ", correct_option" : ""}
-           FROM quiz_game_questions
-           WHERE game_id = ?
-           ORDER BY order_index ASC`,
-      game.id
-    ),
+  const [rawQuestions, participants, rosterCount] = await Promise.all([
+    getCachedQuizGameQuestions(db, game.id, isLite, isTeacherOwner),
     db.all<RawParticipantRow>(
       `SELECT id, student_user_id, student_name, student_class, answers_json,
               answered_count, correct_count, streak, max_streak,
@@ -162,11 +212,27 @@ export async function GET(
        ORDER BY grade_score DESC, correct_count DESC, speed_score DESC, total_time_ms ASC, joined_at ASC`,
       game.id
     ),
-    db.get<{ c: number }>(
-      "SELECT COUNT(*) as c FROM students WHERE classroom_id = ?",
-      game.classroom_id
-    ),
+    getCachedRosterCount(db, game.classroom_id),
   ]);
+
+  // Auto-register participant on first open while game is waiting (lobby) or active (avoids extra SELECT on every poll)
+  if (
+    !isTeacherOwner &&
+    (game.status === "waiting" || game.status === "active") &&
+    !participants.some((p) => p.student_user_id === user.id)
+  ) {
+    await db.run(
+      `INSERT OR IGNORE INTO quiz_game_participants
+       (game_id, student_user_id, student_name, student_class, joined_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      game.id,
+      user.id,
+      user.name,
+      game.classroom_name,
+      now
+    );
+  }
+  const rosterCountRow = { c: rosterCount };
 
   const controlMode: "auto" | "teacher" =
     game.control_mode === "teacher" ? "teacher" : "auto";

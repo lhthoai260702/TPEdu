@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
-import { clearClientCache } from "@/lib/client-cache";
+import { clearClientCache, getCached, setCached } from "@/lib/client-cache";
 import {
   EMPTY_TEACHER_PERMISSIONS,
   hasAnyPaperExamPermission,
@@ -123,7 +123,8 @@ function isRouteAllowed(pathname: string, permissions: TeacherPermissions): bool
   return true;
 }
 
-let cachedAdminUser: TeacherUserInfo | null = null;
+const ADMIN_USER_CACHE_KEY = "__admin_shell_user__";
+const ADMIN_USER_CACHE_TTL_MS = 5 * 60_000;
 
 export default function AdminShell({
   children,
@@ -134,8 +135,12 @@ export default function AdminShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [user, setUser] = useState<TeacherUserInfo | null>(cachedAdminUser);
-  const [loaded, setLoaded] = useState<boolean>(Boolean(cachedAdminUser));
+  const initialCachedUser = getCached<TeacherUserInfo>(
+    ADMIN_USER_CACHE_KEY,
+    ADMIN_USER_CACHE_TTL_MS
+  );
+  const [user, setUser] = useState<TeacherUserInfo | null>(initialCachedUser);
+  const [loaded, setLoaded] = useState<boolean>(Boolean(initialCachedUser));
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -144,17 +149,17 @@ export default function AdminShell({
         .then((r) => r.json())
         .then((data) => {
           if (!data.user) {
-            cachedAdminUser = null;
+            clearClientCache();
             setUser(null);
             setLoaded(true);
             router.replace("/login");
           } else if (data.user.role === "admin" || data.user.role === "superadmin") {
-            cachedAdminUser = null;
+            clearClientCache();
             setUser(null);
             setLoaded(true);
             router.replace("/admin/users");
           } else if (data.user.role !== "teacher") {
-            cachedAdminUser = null;
+            clearClientCache();
             setUser(null);
             setLoaded(true);
             router.replace("/student");
@@ -163,26 +168,35 @@ export default function AdminShell({
               ...data.user,
               permissions: data.user.permissions || EMPTY_TEACHER_PERMISSIONS,
             };
-            cachedAdminUser = teacherUser;
+            const prevCached = getCached<TeacherUserInfo>(
+              ADMIN_USER_CACHE_KEY,
+              ADMIN_USER_CACHE_TTL_MS
+            );
+            if (prevCached && prevCached.id !== teacherUser.id) {
+              clearClientCache();
+            }
+            setCached(ADMIN_USER_CACHE_KEY, teacherUser);
             setUser(teacherUser);
             setLoaded(true);
           }
         })
         .catch(() => {
-          cachedAdminUser = null;
+          clearClientCache();
           setUser(null);
           setLoaded(true);
           router.replace("/login");
         });
     };
 
-    loadMe();
+    const freshCached = getCached<TeacherUserInfo>(ADMIN_USER_CACHE_KEY, 60_000);
+    if (!freshCached) {
+      loadMe();
+    }
     window.addEventListener("user-profile-updated", loadMe);
     return () => window.removeEventListener("user-profile-updated", loadMe);
   }, [router]);
 
   async function handleLogout() {
-    cachedAdminUser = null;
     clearClientCache();
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");

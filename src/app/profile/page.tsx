@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AdminShell from "@/components/AdminShell";
+import { clearClientCache } from "@/lib/client-cache";
 import {
   User,
   Lock,
@@ -176,6 +177,7 @@ export default function ProfilePage() {
   }
 
   async function handleLogout() {
+    clearClientCache();
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();

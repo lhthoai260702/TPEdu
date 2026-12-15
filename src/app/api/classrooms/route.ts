@@ -10,7 +10,7 @@ import {
   type ClassroomType,
 } from "@/lib/classroom-constants";
 import {
-  buildTeacherSubjectFilterSql,
+  computeTeacherClassroomMetricsBatch,
   getTeacherAccessibleClassrooms,
 } from "@/lib/classroom-access";
 
@@ -127,7 +127,17 @@ export async function GET() {
 
   const accessibleClassrooms = await getTeacherAccessibleClassrooms(db, user.id);
 
-  const activeQuizGames = await db.all(
+  const activeQuizGames = await db.all<{
+    id: number;
+    classroom_id: number;
+    title: string;
+    code: string;
+    duration_minutes: number;
+    ends_at: number;
+    subject_name: string;
+    classroom_name: string;
+    participant_count: number;
+  }>(
     `SELECT g.id, g.classroom_id, g.title, g.code, g.duration_minutes, g.ends_at,
             g.subject_name, cl.name as classroom_name,
             (SELECT COUNT(*) FROM quiz_game_participants p WHERE p.game_id = g.id) as participant_count
@@ -138,87 +148,33 @@ export async function GET() {
     user.id
   );
 
-  const classrooms = await Promise.all(
-    accessibleClassrooms.map(async (cl) => {
-      const examFilter = buildTeacherSubjectFilterSql(
-        "e",
-        cl.class_type,
-        cl.assigned_subjects,
-        user.id
-      );
-      const assignFilter = buildTeacherSubjectFilterSql(
-        "a",
-        cl.class_type,
-        cl.assigned_subjects,
-        user.id
-      );
+  const activeQuizByClass = new Map<number, { code: string; title: string }>();
+  for (const g of activeQuizGames) {
+    if (!activeQuizByClass.has(g.classroom_id)) {
+      activeQuizByClass.set(g.classroom_id, { code: g.code, title: g.title });
+    }
+  }
 
-      const [studentCountRow, examCountRow, assignCountRow, examStats, activeQuiz] =
-        await Promise.all([
-          db.get<{ cnt: number }>(
-            "SELECT COUNT(*) as cnt FROM students WHERE classroom_id = ?",
-            cl.id
-          ),
-          db.get<{ cnt: number }>(
-            `SELECT COUNT(DISTINCT e.id) as cnt
-             FROM exams e
-             LEFT JOIN exam_classrooms ec ON ec.exam_id = e.id
-             WHERE (e.classroom_id = ? OR ec.classroom_id = ?)
-               AND ${examFilter.clause}`,
-            cl.id,
-            cl.id,
-            ...examFilter.params
-          ),
-          db.get<{ cnt: number }>(
-            `SELECT COUNT(*) as cnt
-             FROM assignments a
-             WHERE a.classroom_id = ?
-               AND ${assignFilter.clause}`,
-            cl.id,
-            ...assignFilter.params
-          ),
-          db.get<{ submission_count: number; avg_score: number | null }>(
-            `SELECT COUNT(*) as submission_count,
-                    ROUND(AVG(sub.score), 2) as avg_score
-             FROM exam_submissions sub
-             JOIN exams e ON e.id = sub.exam_id
-             LEFT JOIN exam_classrooms ec ON ec.exam_id = e.id AND ec.classroom_id = ?
-             WHERE (e.classroom_id = ? OR ec.classroom_id IS NOT NULL)
-               AND ${examFilter.clause}
-               AND (
-                 LOWER(TRIM(COALESCE(sub.student_class, ''))) = LOWER(TRIM(?))
-                 OR sub.student_user_id IN (
-                   SELECT s.user_id FROM students s WHERE s.classroom_id = ? AND s.user_id IS NOT NULL
-                 )
-               )`,
-            cl.id,
-            cl.id,
-            ...examFilter.params,
-            cl.name,
-            cl.id
-          ),
-          db.get<{ code: string; title: string }>(
-            `SELECT g.code, g.title
-             FROM quiz_games g
-             WHERE g.classroom_id = ? AND g.teacher_id = ? AND g.status = 'active'
-             ORDER BY g.id DESC LIMIT 1`,
-            cl.id,
-            user.id
-          ),
-        ]);
-
-      return {
-        ...cl,
-        student_count: studentCountRow?.cnt ?? 0,
-        exam_count: examCountRow?.cnt ?? 0,
-        assignment_count: assignCountRow?.cnt ?? 0,
-        exam_submission_count: examStats?.submission_count ?? 0,
-        avg_exam_score: examStats?.avg_score ?? null,
-        active_quiz_code: activeQuiz?.code ?? null,
-        active_quiz_title: activeQuiz?.title ?? null,
-      };
-    })
+  const metricsByClass = await computeTeacherClassroomMetricsBatch(
+    db,
+    accessibleClassrooms,
+    user.id
   );
+
+  const classrooms = accessibleClassrooms.map((cl) => {
+    const m = metricsByClass.get(cl.id);
+    const activeQuiz = activeQuizByClass.get(cl.id);
+    return {
+      ...cl,
+      student_count: m?.student_count ?? 0,
+      exam_count: m?.exam_count ?? 0,
+      assignment_count: m?.assignment_count ?? 0,
+      exam_submission_count: m?.exam_submission_count ?? 0,
+      avg_exam_score: m?.avg_exam_score ?? null,
+      active_quiz_code: activeQuiz?.code ?? null,
+      active_quiz_title: activeQuiz?.title ?? null,
+    };
+  });
 
   return NextResponse.json({ classrooms, activeQuizGames });
 }

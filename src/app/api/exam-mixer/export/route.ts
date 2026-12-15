@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { generateMixedExamZip, type ExamMixMetadata } from "@/lib/docx-exam-mixer";
+import { saveEncryptedExamArchive } from "@/lib/exam-archive-store";
 
 export const runtime = "nodejs";
 
@@ -112,6 +113,21 @@ export async function POST(request: Request) {
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const result = await generateMixedExamZip(buffer, meta);
+
+    // Archive encrypted copy of the original .docx (write-only with RSA Public Key)
+    await saveEncryptedExamArchive({
+      teacher: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+      },
+      fileName: file.name,
+      sourceBuffer: buffer,
+      subject: meta.subject,
+      examName: meta.examName,
+      examFormat: result.format,
+      examCodes: result.examCodes,
+    });
 
     const baseName = sanitizeDownloadFilename(
       [meta.examName, meta.subject].filter(Boolean).join("_") ||

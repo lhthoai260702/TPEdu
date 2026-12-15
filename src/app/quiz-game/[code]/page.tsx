@@ -271,21 +271,32 @@ const pollInFlightRef = useRef(false);
 const gameStatus = game?.status;
 const gameControlMode = game?.control_mode;
 
+  const timerExpiredFiredRef = useRef(false);
+
   // Countdown timer (only in auto mode)
   useEffect(() => {
-    if (gameStatus !== "active" || gameControlMode === "teacher") return;
+    if (gameStatus !== "active" || gameControlMode === "teacher") {
+      timerExpiredFiredRef.current = false;
+      return;
+    }
     const iv = window.setInterval(() => {
-      setRemainingMs((prev) => {
-        const next = Math.max(0, prev - 1000);
-        if (next === 0) {
-          setFinished(true);
-          loadGame(false);
-        }
-        return next;
-      });
+      setRemainingMs((prev) => Math.max(0, prev - 1000));
     }, 1000);
     return () => window.clearInterval(iv);
-  }, [gameStatus, gameControlMode, loadGame]);
+  }, [gameStatus, gameControlMode]);
+
+  useEffect(() => {
+    if (gameStatus !== "active" || gameControlMode === "teacher") return;
+    if (remainingMs > 0) {
+      timerExpiredFiredRef.current = false;
+      return;
+    }
+    if (!timerExpiredFiredRef.current) {
+      timerExpiredFiredRef.current = true;
+      setFinished(true);
+      loadGame(false);
+    }
+  }, [remainingMs, gameStatus, gameControlMode, loadGame]);
 
   // Poll while in waiting lobby, on finish screen, or in teacher-paced mode (pauses when tab is hidden)
   useEffect(() => {

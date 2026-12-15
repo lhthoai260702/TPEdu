@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/utils";
+import { clearClientCache } from "@/lib/client-cache";
 import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
 import { type AssetItem } from "@/components/AzotaRichText";
 import ExamReviewList from "@/components/ExamReviewList";
@@ -248,20 +249,30 @@ export default function StudentPortalPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => r.json())
-      .then((d) => {
-        if (!d.user) {
+    let active = true;
+    Promise.all([
+      fetch("/api/auth/me").then((r) => r.json()),
+      fetch("/api/student/overview").then(async (r) => (r.ok ? r.json() : null)),
+    ])
+      .then(([authData, overviewData]) => {
+        if (!active) return;
+        if (!authData?.user) {
           router.replace("/login");
-        } else {
-          setUser(d.user);
-          loadOverview();
+          return;
         }
+        setUser(authData.user);
+        if (overviewData) {
+          setData(overviewData);
+        }
+        setLoading(false);
       })
       .catch(() => {
-        router.replace("/login");
+        if (active) router.replace("/login");
       });
-  }, [router, loadOverview]);
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   const openReview = useCallback(
     async (subId: number, options?: { pushHistory?: boolean }) => {
@@ -326,6 +337,7 @@ export default function StudentPortalPage() {
   }, [openReview]);
 
   async function handleLogout() {
+    clearClientCache();
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();

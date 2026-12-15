@@ -8,6 +8,7 @@ import {
   getSchoolRegularClassrooms,
   getTeacherAccessibleClassrooms,
 } from "@/lib/classroom-access";
+import { finalizeExpiredAttemptsForExam } from "@/lib/exam-attempt-finalize";
 
 interface AssignedStudentRow {
   id: number;
@@ -74,6 +75,8 @@ export async function GET(
   if (!exam) {
     return NextResponse.json({ error: "Không tìm thấy đề thi." }, { status: 404 });
   }
+
+  await finalizeExpiredAttemptsForExam(db, examId);
 
   const assignedClassrooms = await db.all<{ id: number; name: string }>(
     `SELECT cl.id, cl.name
@@ -149,11 +152,12 @@ export async function PATCH(
     shuffle_parts_json: string | null;
     max_attempts: number;
     classroom_id: number | null;
+    subject_name: string | null;
     duration_minutes: number;
     start_time: string;
     due_date: string;
   }>(
-    "SELECT id, is_published, show_answers, shuffle_questions, shuffle_parts_json, max_attempts, classroom_id, duration_minutes, start_time, due_date FROM exams WHERE id = ? AND teacher_id = ?",
+    "SELECT id, is_published, show_answers, shuffle_questions, shuffle_parts_json, max_attempts, classroom_id, subject_name, duration_minutes, start_time, due_date FROM exams WHERE id = ? AND teacher_id = ?",
     examId,
     user.id
   );
@@ -235,7 +239,7 @@ export async function PATCH(
   let subjectName =
     body.subject_name !== undefined
       ? String(body.subject_name || "").trim()
-      : String((existing as Record<string, unknown>).subject_name || "");
+      : String(existing.subject_name || "");
 
   const targetClassroomIds: number[] | null = Array.isArray(body.classroom_ids)
     ? body.classroom_ids

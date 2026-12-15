@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, AtSign } from "lucide-react";
+import { clearClientCache } from "@/lib/client-cache";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -27,6 +28,7 @@ export default function LoginPage() {
         setLoading(false);
         return;
       }
+      clearClientCache();
       if (data.user.role === "admin" || data.user.role === "superadmin") {
         router.push("/admin/users");
       } else if (data.user.role === "teacher") {
