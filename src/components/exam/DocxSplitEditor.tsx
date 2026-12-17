@@ -50,6 +50,7 @@ interface DocxSplitEditorProps {
   schoolClassrooms?: PickerClassroomOption[];
   canCreateSchoolExam?: boolean;
   onSwitchManual?: () => void;
+  onSwitchBank?: () => void;
   mode?: "exam" | "question_bank";
   bankTarget?: QuestionBankImportTarget;
 }
@@ -59,6 +60,7 @@ export default function DocxSplitEditor({
   schoolClassrooms = [],
   canCreateSchoolExam = false,
   onSwitchManual,
+  onSwitchBank,
   mode = "exam",
   bankTarget,
 }: DocxSplitEditorProps) {
@@ -498,6 +500,16 @@ export default function DocxSplitEditor({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {onSwitchBank && (
+                <button
+                  type="button"
+                  onClick={onSwitchBank}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>Tạo từ Kho đề</span>
+                </button>
+              )}
               {onSwitchManual && (
                 <button
                   type="button"

@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import AdminShell from "@/components/AdminShell";
-import { useDialog } from "@/components/DialogProvider";
-import { getCached, setCached } from "@/lib/client-cache";
-import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
+import AdminShell from "@/components/layout/AdminShell";
+import { useDialog } from "@/components/layout/DialogProvider";
+import { getCached, setCached } from "@/lib/shared/client-cache";
+import { getUrlSearchParams, pushUrlParams } from "@/lib/shared/url-history";
 import {
   FileText,
+  BookOpen,
   Plus,
   Clock,
   Trash2,
@@ -347,13 +348,22 @@ export default function AdminExamsPage() {
               Tạo đề trắc nghiệm, phân loại theo lớp và xem bảng điểm chấm tự động.
             </p>
           </div>
-          <Link
-            href="/admin/exams/new"
-            className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm transition"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tạo đề thi mới</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/admin/exams/new?mode=bank"
+              className="inline-flex items-center justify-center gap-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-sm font-semibold px-4 py-2.5 rounded-xl transition"
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>Tạo từ Kho đề</span>
+            </Link>
+            <Link
+              href="/admin/exams/new"
+              className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm transition"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tạo đề thi mới</span>
+            </Link>
+          </div>
         </div>
 
         {/* View Mode Tabs + Search */}

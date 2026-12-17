@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import AdminShell from "@/components/AdminShell";
+import AdminShell from "@/components/layout/AdminShell";
 
-const DocxSplitEditor = dynamic(() => import("@/components/DocxSplitEditor"), {
+const DocxSplitEditor = dynamic(() => import("@/components/exam/DocxSplitEditor"), {
   ssr: false,
   loading: () => (
     <div className="p-8 text-center text-sm text-slate-400">Đang tải trình tách đề Word...</div>
@@ -15,9 +15,10 @@ const DocxSplitEditor = dynamic(() => import("@/components/DocxSplitEditor"), {
 import ExamClassroomScopePicker, {
   type ExamScope,
   type PickerClassroomOption,
-} from "@/components/ExamClassroomScopePicker";
-import { ArrowLeft, Award, Clock, Eye, EyeOff, Plus, Trash2, Save, CheckCircle2, Upload } from "lucide-react";
-import { type ExamResultMode } from "@/lib/utils";
+} from "@/components/exam/ExamClassroomScopePicker";
+import { ArrowLeft, Award, BookOpen, Clock, Eye, EyeOff, Plus, Trash2, Save, CheckCircle2, Upload } from "lucide-react";
+import ExamFromBankBuilder from "@/components/exam/ExamFromBankBuilder";
+import { type ExamResultMode } from "@/lib/shared/utils";
 
 interface QuestionDraft {
   content: string;
@@ -41,7 +42,7 @@ function emptyQuestion(): QuestionDraft {
 
 export default function NewExamPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<"docx" | "manual">("docx");
+  const [mode, setMode] = useState<"docx" | "manual" | "bank">("docx");
   const [classrooms, setClassrooms] = useState<PickerClassroomOption[]>([]);
   const [schoolClassrooms, setSchoolClassrooms] = useState<PickerClassroomOption[]>([]);
   const [canCreateSchoolExam, setCanCreateSchoolExam] = useState(false);
@@ -77,8 +78,14 @@ export default function NewExamPage() {
         setSchoolClassrooms(d.school_classrooms || []);
       });
 
-    if (typeof window !== "undefined" && window.location.search.includes("mode=manual")) {
-      setMode("manual");
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const queryMode = params.get("mode");
+      if (queryMode === "manual") {
+        setMode("manual");
+      } else if (queryMode === "bank") {
+        setMode("bank");
+      }
     }
   }, []);
 
@@ -88,6 +95,19 @@ export default function NewExamPage() {
         classrooms={classrooms}
         schoolClassrooms={schoolClassrooms}
         canCreateSchoolExam={canCreateSchoolExam}
+        onSwitchManual={() => setMode("manual")}
+        onSwitchBank={() => setMode("bank")}
+      />
+    );
+  }
+
+  if (mode === "bank") {
+    return (
+      <ExamFromBankBuilder
+        classrooms={classrooms}
+        schoolClassrooms={schoolClassrooms}
+        canCreateSchoolExam={canCreateSchoolExam}
+        onSwitchDocx={() => setMode("docx")}
         onSwitchManual={() => setMode("manual")}
       />
     );
@@ -119,35 +139,54 @@ export default function NewExamPage() {
     }
 
     setSaving(true);
-    const res = await fetch("/api/exams", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title,
-        description,
-        classroom_ids: classroomIds,
-        scope,
-        target_grade: targetGrade,
-        subject_name: subjectName,
-        duration_minutes: durationMinutes,
-        is_published: isPublished,
-        show_answers: showAnswers,
-        shuffle_questions: shuffleQuestions && shuffleParts.length > 0,
-        shuffle_parts: shuffleQuestions ? shuffleParts : [],
-        max_attempts: maxAttempts,
-        start_time: startTime,
-        due_date: dueDate,
-        questions,
-      }),
-    });
-    const data = await res.json();
-    setSaving(false);
+    try {
+      const res = await fetch("/api/exams", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          description,
+          classroom_ids: classroomIds,
+          scope,
+          target_grade: targetGrade,
+          subject_name: subjectName,
+          duration_minutes: durationMinutes,
+          is_published: isPublished,
+          show_answers: showAnswers,
+          shuffle_questions: shuffleQuestions && shuffleParts.length > 0,
+          shuffle_parts: shuffleQuestions ? shuffleParts : [],
+          max_attempts: maxAttempts,
+          start_time: startTime,
+          due_date: dueDate,
+          questions,
+        }),
+      });
+      const text = await res.text();
+      let data: Record<string, any> = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = {};
+      }
 
-    if (!res.ok) {
-      setError(data.error || "Không thể tạo đề thi.");
-      return;
+      if (!res.ok) {
+        if (res.status === 413) {
+          setError("Nội dung đề thi quá lớn. Vui lòng giảm kích thước ảnh hoặc số câu hỏi.");
+        } else if (res.status === 429) {
+          setError("Hệ thống đang nhận quá nhiều yêu cầu. Vui lòng thử lại sau vài giây.");
+        } else if (res.status >= 500) {
+          setError(data.error || "Máy chủ đang bận hoặc quá tải tạm thời. Vui lòng thử lưu lại.");
+        } else {
+          setError(data.error || "Không thể tạo đề thi.");
+        }
+        return;
+      }
+      router.push(`/admin/exams/${data.exam.id}`);
+    } catch {
+      setError("Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.");
+    } finally {
+      setSaving(false);
     }
-    router.push(`/admin/exams/${data.exam.id}`);
   }
 
   return (
@@ -161,7 +200,15 @@ export default function NewExamPage() {
             <ArrowLeft className="w-4 h-4" />
             <span>Quay lại danh sách đề thi</span>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMode("bank")}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold hover:bg-emerald-100 transition cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>Tạo đề từ Kho đề</span>
+            </button>
             <button
               type="button"
               onClick={() => setMode("docx")}
