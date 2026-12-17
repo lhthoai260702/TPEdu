@@ -3,7 +3,7 @@ title: 'Automated exam generation from Question Bank and snapshot save'
 type: feature
 ticket: '3'
 created: '2026-12-17'
-status: built
+status: done
 baseline_revision: '8ca77cdbac3d3ebaf116dafbe4edd025890ba0b1'
 route: full
 route_source: auto

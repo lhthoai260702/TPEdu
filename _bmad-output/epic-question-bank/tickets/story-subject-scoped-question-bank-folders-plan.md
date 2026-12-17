@@ -3,7 +3,7 @@ title: 'Subject-scoped Question Bank folders and Superadmin visibility'
 type: feature
 ticket: '1'
 created: '2026-12-17'
-status: built
+status: done
 baseline_revision: '53fea45076114e5be90c37e3f24c53189b0339f5'
 route: full
 route_source: auto

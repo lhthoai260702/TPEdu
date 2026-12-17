@@ -3,7 +3,7 @@ title: 'Bulk DOCX import and question maintenance in Bank Folders'
 type: feature
 ticket: '2'
 created: '2026-12-17'
-status: built
+status: done
 baseline_revision: 'd5a3415904160e788183c7377588b0af2dfc68ad'
 route: full
 route_source: auto

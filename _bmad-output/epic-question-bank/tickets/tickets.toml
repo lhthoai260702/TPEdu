@@ -1,0 +1,67 @@
+# Epic: Kho đề (Question / Exam Bank)
+# Table order is build order. `id` is permanent, never reused.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Subject-scoped Question Bank folders and Superadmin visibility"
+description = "Teachers manage private flat Bank Folders bound to one Subject from the new Question Bank admin tab, while Superadmin inspects all teachers' banks read-only."
+verify = "A teacher creates, filters, renames, and deletes a subject-bound folder (blocked without subject); another teacher cannot see it; Superadmin views it read-only."
+covers = ["REQ-01", "REQ-02", "REQ-03", "REQ-04", "REQ-05", "REQ-06", "REQ-23"]
+invariants = ["INV-1", "INV-4"]
+context = [
+  "_bmad-output/prd-epic-question-bank/prd-epic-question-bank.md",
+  "_bmad-output/arch-epic-question-bank/arch-epic-question-bank.md",
+]
+references = [
+  "parent — _bmad-output/epic-question-bank/epic-question-bank.md, section Requirements",
+  "architecture — _bmad-output/arch-epic-question-bank/arch-epic-question-bank.md, section Data schema and migrations (AD-2, AD-6)",
+]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Bulk DOCX import and question maintenance in Bank Folders"
+description = "Teachers import DOCX or markup exam files into a Bank Folder via the existing split-editor flow, auto-classifying Parts I-IV and Shared Context Groups, then preview, edit, or delete stored questions with import audit logging."
+verify = "A teacher imports a multi-part DOCX with images and a [[CTX]] group into a folder, sees questions grouped with per-question assets, edits and deletes one, and sees the question_bank.import audit log."
+covers = ["REQ-07", "REQ-08", "REQ-09", "REQ-10", "REQ-11", "REQ-24"]
+okrs = ["OKR-1"]
+invariants = ["INV-1", "INV-4"]
+context = [
+  "_bmad-output/prd-epic-question-bank/prd-epic-question-bank.md",
+  "_bmad-output/arch-epic-question-bank/arch-epic-question-bank.md",
+]
+references = [
+  "parent — _bmad-output/epic-question-bank/epic-question-bank.md, section Requirements",
+  "architecture — _bmad-output/arch-epic-question-bank/arch-epic-question-bank.md, section Story seam contracts (AD-1, AD-5)",
+]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Automated exam generation from Question Bank and snapshot save"
+description = "Teachers generate Exams from owned same-subject Bank Folders in Exam Creator by Part I-IV with atomic [[CTX]] non-duplicate drawing, point overrides, preview/swap/regenerate, independent snapshot saving, and generation audit logging."
+verify = "A teacher generates an exam from 2 folders of one subject containing images and [[CTX]] groups, swaps an item, overrides points, saves, then deletes the source folder and verifies the saved exam and images still load intact."
+covers = ["REQ-12", "REQ-13", "REQ-14", "REQ-15", "REQ-16", "REQ-17", "REQ-18", "REQ-19", "REQ-20", "REQ-21", "REQ-22", "REQ-25"]
+okrs = ["OKR-2"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-5"]
+context = [
+  "_bmad-output/prd-epic-question-bank/prd-epic-question-bank.md",
+  "_bmad-output/arch-epic-question-bank/arch-epic-question-bank.md",
+]
+references = [
+  "parent — _bmad-output/epic-question-bank/epic-question-bank.md, section Requirements",
+  "architecture — _bmad-output/arch-epic-question-bank/arch-epic-question-bank.md, section Component and state flows (AD-1, AD-3, AD-4)",
+]
+after = [1, 2]
+hitl = false
+risk = "high"
+refine = true
