@@ -4,40 +4,49 @@ import { useEffect, useState, useCallback } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { formatDateTime } from "@/lib/utils";
-import { clearClientCache } from "@/lib/client-cache";
-import { getUrlSearchParams, pushUrlParams } from "@/lib/url-history";
-import { useDialog } from "@/components/DialogProvider";
+import { formatDateTime } from "@/lib/shared/utils";
+import { clearClientCache } from "@/lib/shared/client-cache";
+import { getUrlSearchParams, pushUrlParams } from "@/lib/shared/url-history";
+import { useDialog } from "@/components/layout/DialogProvider";
 import type {
   SuperAdminClassroom,
   SuperAdminExam,
   SuperAdminAssignment,
-} from "@/components/SuperAdminResourcesPanel";
+} from "@/components/super-admin/SuperAdminResourcesPanel";
 
-const SuperAdminResourcesPanel = dynamic(() => import("@/components/SuperAdminResourcesPanel"), {
+const SuperAdminResourcesPanel = dynamic(() => import("@/components/super-admin/SuperAdminResourcesPanel"), {
   ssr: false,
   loading: () => (
     <div className="p-8 text-center text-sm text-slate-400">Đang tải quản lý tài nguyên...</div>
   ),
 });
-const AdminClassroomsPanel = dynamic(() => import("@/components/AdminClassroomsPanel"), {
+const AdminClassroomsPanel = dynamic(() => import("@/components/classroom/AdminClassroomsPanel"), {
   ssr: false,
   loading: () => (
     <div className="p-8 text-center text-sm text-slate-400">Đang tải danh sách lớp học...</div>
   ),
 });
-const SuperAdminAuditLogsPanel = dynamic(() => import("@/components/SuperAdminAuditLogsPanel"), {
+const SuperAdminAuditLogsPanel = dynamic(() => import("@/components/super-admin/SuperAdminAuditLogsPanel"), {
   ssr: false,
   loading: () => (
     <div className="p-8 text-center text-sm text-slate-400">Đang tải nhật ký hệ thống...</div>
   ),
 });
 const SuperAdminExamArchivesPanel = dynamic(
-  () => import("@/components/SuperAdminExamArchivesPanel"),
+  () => import("@/components/super-admin/SuperAdminExamArchivesPanel"),
   {
     ssr: false,
     loading: () => (
       <div className="p-8 text-center text-sm text-slate-400">Đang tải kho đề mã hóa...</div>
+    ),
+  }
+);
+const QuestionBankManager = dynamic(
+  () => import("@/components/exam/QuestionBankManager"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-8 text-center text-sm text-slate-400">Đang tải kho đề giáo viên...</div>
     ),
   }
 );
@@ -48,7 +57,7 @@ import {
   countEnabledTeacherPermissions,
   type TeacherPermissionKey,
   type TeacherPermissions,
-} from "@/lib/teacher-permissions";
+} from "@/lib/auth/teacher-permissions";
 import {
   ShieldCheck,
   UserPlus,
@@ -72,6 +81,7 @@ import {
   Pencil,
   Activity,
   Lock,
+  FolderKanban,
 } from "lucide-react";
 
 interface UserRecord {
@@ -200,11 +210,20 @@ export default function AdminUsersPage() {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<UserRecord | null>(null);
   const [mainTab, setMainTabState] = useState<
-    "users" | "classrooms" | "exams" | "assignments" | "audit_logs" | "exam_archives"
+    "users" | "classrooms" | "exams" | "assignments" | "question_bank" | "audit_logs" | "exam_archives"
   >("users");
 
   const setMainTab = useCallback(
-    (next: "users" | "classrooms" | "exams" | "assignments" | "audit_logs" | "exam_archives") => {
+    (
+      next:
+        | "users"
+        | "classrooms"
+        | "exams"
+        | "assignments"
+        | "question_bank"
+        | "audit_logs"
+        | "exam_archives"
+    ) => {
       setMainTabState(next);
       pushUrlParams({
         tab: next === "users" ? null : next,
@@ -225,6 +244,7 @@ export default function AdminUsersPage() {
         tabParam === "classrooms" ||
         tabParam === "exams" ||
         tabParam === "assignments" ||
+        tabParam === "question_bank" ||
         tabParam === "audit_logs" ||
         tabParam === "exam_archives"
       ) {
@@ -239,6 +259,7 @@ export default function AdminUsersPage() {
   }, []);
   const [auditLogCount, setAuditLogCount] = useState<number | null>(null);
   const [examArchiveCount, setExamArchiveCount] = useState<number | null>(null);
+  const [questionBankCount, setQuestionBankCount] = useState<number | null>(null);
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [allClassrooms, setAllClassrooms] = useState<SuperAdminClassroom[]>([]);
   const [classroomCount, setClassroomCount] = useState<number>(0);
@@ -608,6 +629,12 @@ export default function AdminUsersPage() {
                       icon: ClipboardList,
                     },
                     {
+                      id: "question_bank" as const,
+                      label: "Kho đề",
+                      count: questionBankCount,
+                      icon: FolderKanban,
+                    },
+                    {
                       id: "audit_logs" as const,
                       label: "Nhật ký hoạt động",
                       count: auditLogCount,
@@ -655,6 +682,8 @@ export default function AdminUsersPage() {
         {mainTab === "classrooms" &&
         (currentUser?.role === "superadmin" || currentUser?.role === "admin") ? (
           <AdminClassroomsPanel onCountChange={setClassroomCount} />
+        ) : mainTab === "question_bank" && currentUser?.role === "superadmin" ? (
+          <QuestionBankManager isSuperAdminView onCountChange={setQuestionBankCount} />
         ) : mainTab === "exam_archives" && currentUser?.role === "superadmin" ? (
           <SuperAdminExamArchivesPanel
             onCountChange={setExamArchiveCount}
