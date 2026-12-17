@@ -14,6 +14,38 @@ export interface QuestionBankFolderRow {
   teacher_email?: string;
 }
 
+export interface QuestionBankQuestionRow {
+  id: number;
+  folder_id: number;
+  teacher_id: number;
+  part: "I" | "II" | "III" | "IV";
+  question_type: "multiple_choice" | "true_false" | "short_answer" | "essay";
+  context_group_key: string;
+  context_order: number;
+  content: string;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+  correct_option: string;
+  explanation: string;
+  points: number;
+  assets_json: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type QuestionAccessResult =
+  | {
+      ok: true;
+      question: QuestionBankQuestionRow;
+    }
+  | {
+      ok: false;
+      status: 403 | 404;
+      error: string;
+    };
+
 export type QuestionBankActorResult =
   | {
       ok: true;
@@ -141,4 +173,33 @@ export async function assertFolderReadable(
   }
 
   return { ok: true, folder, readOnly: false };
+}
+
+export async function assertQuestionOwner(
+  db: DbClient,
+  questionId: number,
+  user: AuthUser
+): Promise<QuestionAccessResult> {
+  const question = await db.get<QuestionBankQuestionRow>(
+    `SELECT id, folder_id, teacher_id, part, question_type, context_group_key, context_order,
+            content, option_a, option_b, option_c, option_d, correct_option, explanation,
+            points, assets_json, created_at, updated_at
+     FROM question_bank_questions
+     WHERE id = ?`,
+    questionId
+  );
+
+  if (!question) {
+    return { ok: false, status: 404, error: "Không tìm thấy câu hỏi trong kho đề." };
+  }
+
+  if (question.teacher_id !== user.id) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Bạn không có quyền chỉnh sửa hoặc xóa câu hỏi của giáo viên khác.",
+    };
+  }
+
+  return { ok: true, question };
 }

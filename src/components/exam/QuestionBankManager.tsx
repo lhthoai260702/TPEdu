@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { DEFAULT_THPT_SUBJECTS } from "@/lib/classroom/classroom-constants";
 import { useDialog } from "@/components/layout/DialogProvider";
 import AzotaRichText, { type AssetItem } from "@/components/layout/AzotaRichText";
@@ -20,6 +21,7 @@ import {
   CheckCircle2,
   RefreshCw,
   FileQuestion,
+  ArrowUpRight,
 } from "lucide-react";
 
 export interface QuestionBankFolderItem {
@@ -582,9 +584,18 @@ export default function QuestionBankManager({
                   </span>
                 </div>
 
-                <h3 className="font-bold text-slate-900 text-base leading-snug line-clamp-2">
-                  {folder.name}
-                </h3>
+                {!readOnly ? (
+                  <Link
+                    href={`/admin/question-bank/${folder.id}`}
+                    className="block font-bold text-slate-900 hover:text-blue-700 text-base leading-snug line-clamp-2 transition"
+                  >
+                    {folder.name}
+                  </Link>
+                ) : (
+                  <h3 className="font-bold text-slate-900 text-base leading-snug line-clamp-2">
+                    {folder.name}
+                  </h3>
+                )}
 
                 {folder.description && (
                   <p className="text-xs text-slate-500 mt-1.5 line-clamp-2">
@@ -632,17 +643,37 @@ export default function QuestionBankManager({
                   Cập nhật {formatDateTime(folder.updated_at || folder.created_at)}
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openPreview(folder)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-xs font-semibold transition cursor-pointer"
-                    title="Xem câu hỏi trong thư mục"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Xem</span>
-                  </button>
+                  {!readOnly ? (
+                    <Link
+                      href={`/admin/question-bank/${folder.id}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
+                      title="Mở thư mục để nhập và quản lý câu hỏi"
+                    >
+                      <span>Mở</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openPreview(folder)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                      title="Xem câu hỏi trong thư mục"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Xem</span>
+                    </button>
+                  )}
                   {!readOnly && (
                     <>
+                      <button
+                        type="button"
+                        onClick={() => openPreview(folder)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                        title="Xem nhanh câu hỏi"
+                        aria-label="Xem nhanh câu hỏi"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => openRenameModal(folder)}
